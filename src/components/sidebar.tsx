@@ -26,12 +26,12 @@ export default function Sidebar() {
       icon: TrendingUp,
       href: "#",
     },
-    {
-      id: "logout",
-      label: "Logout",
-      icon: LogOut,
-      href: "/",
-    },
+    // {
+    //   id: "logout",
+    //   label: "Logout",
+    //   icon: LogOut,
+    //   href: "/",
+    // },
     {
       id: "login",
       label: "login",
@@ -45,7 +45,7 @@ export default function Sidebar() {
       <div className="flex flex-col h-full">
         <div className="p-4 border-b border-gray-200">
           <div className="text-sm text-gray-500">Logged in as:</div>
-          <div className="font-medium">Loading SV</div>
+          <div className="font-medium">User</div>
         </div>
         <nav className="flex-1 p-4">
           <ul className="space-y-1">

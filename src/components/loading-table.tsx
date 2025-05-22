@@ -1,4 +1,5 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import Link from "next/link"
 
 const loadingData = [
   {
@@ -42,7 +43,11 @@ export default function LoadingTable() {
         <TableBody>
           {loadingData.map((row, index) => (
             <TableRow key={index}>
-              <TableCell>{row.vehicleNo}</TableCell>
+              <TableCell>
+                <Link href="/loading-details" className="text-blue-600 hover:underline">
+                  {row.vehicleNo}
+                </Link>
+              </TableCell>
               <TableCell>{row.invoiceNo}</TableCell>
               <TableCell>{row.duration}</TableCell>
               <TableCell>{row.tonage}</TableCell>
