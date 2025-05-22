@@ -7,24 +7,28 @@ const loadingData = [
     invoiceNo: "AC5123",
     duration: "59m",
     tonage: "30",
+    status: "completed",
   },
   {
     vehicleNo: "MH12 FX 3535",
     invoiceNo: "AC5133",
     duration: "61m",
     tonage: "33",
+    status: "in-progress",
   },
   {
     vehicleNo: "MH12 FX 3540",
     invoiceNo: "AC5143",
     duration: "55m",
     tonage: "30",
+    status: "completed",
   },
   {
     vehicleNo: "MH12 FX 3545",
     invoiceNo: "AC5153",
     duration: "58m",
     tonage: "30",
+    status: "completed",
   },
 ]
 
@@ -38,19 +42,37 @@ export default function LoadingTable() {
             <TableHead className="font-medium">Invoice No</TableHead>
             <TableHead className="font-medium">Duration</TableHead>
             <TableHead className="font-medium">Tonage</TableHead>
+            <TableHead className="font-medium">Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {loadingData.map((row, index) => (
             <TableRow key={index}>
               <TableCell>
-                <Link href="/loading-details" className="text-blue-600 hover:underline">
-                  {row.vehicleNo}
-                </Link>
+                {row.status === "in-progress" ? (
+                  <Link href="/loading-timer" className="text-blue-600 hover:underline">
+                    {row.vehicleNo}
+                  </Link>
+                ) : (
+                  <Link href="/loading-details" className="text-blue-600 hover:underline">
+                    {row.vehicleNo}
+                  </Link>
+                )}
               </TableCell>
               <TableCell>{row.invoiceNo}</TableCell>
               <TableCell>{row.duration}</TableCell>
               <TableCell>{row.tonage}</TableCell>
+              <TableCell>
+                {row.status === "in-progress" ? (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                    In Progress
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                    Completed
+                  </span>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

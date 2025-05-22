@@ -2,10 +2,17 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { LogOut, LayoutDashboard, TrendingUp, Truck } from "lucide-react"
+import { usePathname } from "next/navigation"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User } from "lucide-react"
 
 export default function Sidebar() {
-  const [activeItem, setActiveItem] = useState("loading")
+  const pathname = usePathname()
+  const [activeItem, setActiveItem] = useState(() => {
+    if (pathname.includes("/dashboard")) return "loading"
+    if (pathname.includes("/performance")) return "performance"
+    if (pathname.includes("/profile")) return "profile"
+    return "loading"
+  })
 
   const menuItems = [
     {
@@ -24,17 +31,17 @@ export default function Sidebar() {
       id: "performance",
       label: "My Performance",
       icon: TrendingUp,
-      href: "#",
+      href: "/performance",
     },
-    // {
-    //   id: "logout",
-    //   label: "Logout",
-    //   icon: LogOut,
-    //   href: "/",
-    // },
     {
-      id: "login",
-      label: "login",
+      id: "profile",
+      label: "Profile",
+      icon: User,
+      href: "/profile",
+    },
+    {
+      id: "logout",
+      label: "Logout",
       icon: LogOut,
       href: "/",
     },
@@ -45,7 +52,7 @@ export default function Sidebar() {
       <div className="flex flex-col h-full">
         <div className="p-4 border-b border-gray-200">
           <div className="text-sm text-gray-500">Logged in as:</div>
-          <div className="font-medium">User</div>
+          <div className="font-medium">Loading SV</div>
         </div>
         <nav className="flex-1 p-4">
           <ul className="space-y-1">
