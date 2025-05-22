@@ -54,7 +54,8 @@ export default function LoginForm() {
       // Simulate API call
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      // router.push("/dashboard")
+      // Navigate to dashboard after login
+      router.push("/dashboard")
     } catch (error) {
       console.error("Login failed:", error)
     } finally {
