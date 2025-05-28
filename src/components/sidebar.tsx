@@ -18,6 +18,8 @@ export default function Sidebar() {
     return "dashboard"
   })
 
+  console.log("the user is ",useUser())
+
   const loadingSupervisorItems = [
     {
       id: "dashboard",

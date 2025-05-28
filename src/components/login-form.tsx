@@ -10,6 +10,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { supabase } from "@/lib/supabaseClient"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
@@ -33,6 +34,24 @@ export default function LoginForm() {
   const router = useRouter()
   const { setUser } = useUser()
 
+function normalizeRole(dbRole: string): UserRole {
+  switch (dbRole.toLowerCase()) {
+    case "do supervisor":
+      return "do_supervisor"
+    case "loading sv":
+      return "loading_supervisor"
+    case "admin":
+      return "admin"
+    case "readonly":
+      return "viewer"
+    case "warehouse incharge":
+      return "Warehouse Incharge"
+    default:
+      return "viewer"
+  }
+}
+
+
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -42,40 +61,55 @@ export default function LoginForm() {
     },
   })
 
-  async function onSubmit(values: z.infer<typeof formSchema>) {
-    setIsLoading(true)
 
-    try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+async function onSubmit(values: z.infer<typeof formSchema>) {
+  setIsLoading(true)
 
-      // Determine user role based on employee ID (for demo)
-      const isDOSupervisor =
-        values.employeeId.toLowerCase().includes("do") || values.employeeId.toLowerCase().includes("dos")
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: values.employeeId,
+      password: values.password,
+    })
 
-      const user = {
-        id: "1",
-        name: isDOSupervisor ? "DO Supervisor" : "Loading SV",
-        role: isDOSupervisor ? "do_supervisor" : "loading_supervisor",
-        employeeId: values.employeeId,
-      }
+    if (error) throw error
 
-      setUser(user)
+    const { user } = data
 
-      toast.success("Login Successful!", {
-        description: `Welcome back, ${user.name}`,
-      })
+    const { data: userProfile, error: userProfileError } = await supabase
+      .from("users")
+      .select("*")
+      .eq("auth_id", user.id)
+      .single()
 
-      router.push("/dashboard")
-    } catch (error) {
-      console.error("Login failed:", error)
-      toast.error("Login Failed", {
-        description: "Please check your credentials and try again.",
-      })
-    } finally {
-      setIsLoading(false)
+    if (userProfileError) throw userProfileError
+
+    const userData = {
+      id: user.id,
+      name: userProfile.name,
+      role: normalizeRole(userProfile.role),
+      employeeId: userProfile.emp_id,
+      shift: values.shift,
+      phone: userProfile.phone_number,
+      teamPriority: userProfile.team_priority,
     }
+
+    setUser(userData)
+    console.log("the final user data be",userData)
+
+    toast.success("Login Successful!", {
+      description: `Welcome back, ${userData.name}`,
+    })
+
+    router.push("/dashboard")
+  } catch (error: any) {
+    console.error("Login failed:", error)
+    toast.error("Login Failed", {
+      description: error?.message || "Please check your credentials and try again.",
+    })
+  } finally {
+    setIsLoading(false)
   }
+}
 
   return (
     <Form {...form}>
