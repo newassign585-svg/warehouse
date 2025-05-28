@@ -8,7 +8,8 @@ import { useUser } from "@/lib/user-context"
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const { user, isLoadingSupervisor, isDOSupervisor } = useUser()
+  const { user, isLoadingSupervisor, isDOSupervisor, isWareHouseIncharge } = useUser()
+
   const [activeItem, setActiveItem] = useState(() => {
     if (pathname.includes("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
@@ -18,21 +19,23 @@ export default function Sidebar() {
     return "dashboard"
   })
 
-  console.log("the user is ",useUser())
-
   const loadingSupervisorItems = [
     {
       id: "dashboard",
-      label: "Loading Dashboard",
+      label: isWareHouseIncharge ? "Dashboard" : "Loading Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
     },
-    {
-      id: "unloading",
-      label: "Unloading Dashboard",
-      icon: Truck,
-      href: "#",
-    },
+    ...(!isWareHouseIncharge
+      ? [
+          {
+            id: "unloading",
+            label: "Unloading Dashboard",
+            icon: Truck,
+            href: "#",
+          },
+        ]
+      : []),
     {
       id: "performance",
       label: "My Performance",
@@ -108,7 +111,9 @@ export default function Sidebar() {
                 <Link
                   href={item.href}
                   className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
-                    activeItem === item.id ? "bg-gray-100 text-gray-900 font-medium" : "text-gray-700 hover:bg-gray-50"
+                    activeItem === item.id
+                      ? "bg-gray-100 text-gray-900 font-medium"
+                      : "text-gray-700 hover:bg-gray-50"
                   }`}
                   onClick={() => setActiveItem(item.id)}
                 >

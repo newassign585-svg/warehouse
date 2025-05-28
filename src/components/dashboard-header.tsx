@@ -1,12 +1,20 @@
+'use client'
 import { Bell, Info } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
+import { useUser } from "@/lib/user-context"
+
 
 interface DashboardHeaderProps {
   title?: string
 }
 
 export default function DashboardHeader({ title = "Loading Dashboard" }: DashboardHeaderProps) {
+    const { user, isWareHouseIncharge } = useUser()
+    if(isWareHouseIncharge){
+      title="Dashboard"
+    }
+  
   return (
     <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
       <h1 className="text-xl font-semibold text-gray-900">{title}</h1>

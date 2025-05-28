@@ -1,9 +1,13 @@
+'use client'
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import Sidebar from "@/components/sidebar"
+import { useUser, } from "@/lib/user-context"
 import Link from "next/link"
 
 export default function LoadingDashboard() {
+    const { user, isWareHouseIncharge } = useUser()
+  
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
@@ -19,11 +23,11 @@ export default function LoadingDashboard() {
             <div className="p-6">
               <div className="flex flex-col space-y-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                  <Link href="/loading-form">
+                  {!isWareHouseIncharge && <Link href="/loading-form">
                     <button className="bg-blue-100 text-blue-800 px-6 py-2 rounded-md font-medium hover:bg-blue-200 transition-colors">
                       Start New Loading
                     </button>
-                  </Link>
+                  </Link>}
                   <div className="flex items-center gap-2">
                     <div className="relative">
                       <input
