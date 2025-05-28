@@ -1,8 +1,13 @@
-'use client'
+"use client"
 
 import { useEffect, useState } from "react"
 import { useUser } from "@/lib/user-context"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Card, CardContent } from "@/components/ui/card"
+import { Loader2, User, Calendar, Truck, MapPin, Clock, Package } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
@@ -13,44 +18,49 @@ type DOEntry = {
   vehicle_no: string
   bay_no: string
   is_assigned: boolean
+  assigned_to?: string
 }
-
-const loadingData = [
-  {
-    vehicleNo: "MH12 FX 3520",
-    invoiceNo: "AC5123",
-    duration: "59m",
-    tonage: "30",
-    status: "completed",
-  },
-  {
-    vehicleNo: "MH12 FX 3535",
-    invoiceNo: "AC5133",
-    duration: "61m",
-    tonage: "33",
-    status: "in-progress",
-  },
-  {
-    vehicleNo: "MH12 FX 3540",
-    invoiceNo: "AC5143",
-    duration: "55m",
-    tonage: "30",
-    status: "completed",
-  },
-  {
-    vehicleNo: "MH12 FX 3545",
-    invoiceNo: "AC5153",
-    duration: "58m",
-    tonage: "30",
-    status: "completed",
-  },
-]
 
 export default function LoadingTable() {
   const { user, isWareHouseIncharge } = useUser()
   const supabase = createClientComponentClient()
   const [warehouseDOData, setWarehouseDOData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(false)
+  const [assignModalOpen, setAssignModalOpen] = useState(false)
+  const [selectedDO, setSelectedDO] = useState<DOEntry | null>(null)
+  const [loadingSupervisors, setLoadingSupervisors] = useState<any[]>([])
+  const [assigning, setAssigning] = useState(false)
+
+  const loadingData = [
+    {
+      vehicleNo: "MH12 FX 3520",
+      invoiceNo: "AC5123",
+      duration: "59m",
+      tonage: "30",
+      status: "completed",
+    },
+    {
+      vehicleNo: "MH12 FX 3535",
+      invoiceNo: "AC5133",
+      duration: "61m",
+      tonage: "33",
+      status: "in-progress",
+    },
+    {
+      vehicleNo: "MH12 FX 3540",
+      invoiceNo: "AC5143",
+      duration: "55m",
+      tonage: "30",
+      status: "completed",
+    },
+    {
+      vehicleNo: "MH12 FX 3545",
+      invoiceNo: "AC5153",
+      duration: "58m",
+      tonage: "30",
+      status: "completed",
+    },
+  ]
 
   useEffect(() => {
     const fetchDOs = async () => {
@@ -71,92 +81,296 @@ export default function LoadingTable() {
     fetchDOs()
   }, [isWareHouseIncharge])
 
+  const handleAssignClick = async (doEntry: DOEntry) => {
+    setSelectedDO(doEntry)
+    setAssignModalOpen(true)
+
+    const { data, error } = await supabase.from("users").select("*").eq("role", "Loading SV")
+
+    if (error) {
+      console.error("Error fetching supervisors:", error.message)
+    } else {
+      setLoadingSupervisors(data)
+    }
+  }
+
+  const assignToSupervisor = async (user: any) => {
+    if (!selectedDO) return
+
+    setAssigning(true)
+    const { error } = await supabase
+      .from("do_master")
+      .update({ is_assigned: true, assigned_to: user.id })
+      .eq("id", selectedDO.id)
+
+    if (error) {
+      console.error("Assignment failed:", error.message)
+    } else {
+      setAssignModalOpen(false)
+      setSelectedDO(null)
+
+      const { data } = await supabase.from("do_master").select("*")
+      setWarehouseDOData(data as DOEntry[])
+    }
+    setAssigning(false)
+  }
+
   if (!user) {
-    return <div className="p-4 text-gray-500">Loading user...</div>
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="flex items-center space-x-2 text-gray-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Loading user...</span>
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div className="border border-gray-200 rounded-md overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-gray-50">
-            {isWareHouseIncharge ? (
-              <>
-                <TableHead>DO Number</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Vehicle No</TableHead>
-                <TableHead>Bay No</TableHead>
-                <TableHead>Status</TableHead>
-              </>
-            ) : (
-              <>
-                <TableHead>Vehicle No</TableHead>
-                <TableHead>Invoice No</TableHead>
-                <TableHead>Duration</TableHead>
-                <TableHead>Tonage</TableHead>
-                <TableHead>Status</TableHead>
-              </>
+    <>
+      <Card className="border-0 shadow-sm">
+        <CardContent className="p-0">
+          <div className="overflow-hidden rounded-lg border border-gray-200">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
+                  {isWareHouseIncharge ? (
+                    <>
+                      <TableHead className="font-semibold text-gray-700 py-4">
+                        <div className="flex items-center space-x-2">
+                          <Package className="h-4 w-4" />
+                          <span>DO Number</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">
+                        <div className="flex items-center space-x-2">
+                          <Calendar className="h-4 w-4" />
+                          <span>Date</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">
+                        <div className="flex items-center space-x-2">
+                          <Truck className="h-4 w-4" />
+                          <span>Vehicle No</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">
+                        <div className="flex items-center space-x-2">
+                          <MapPin className="h-4 w-4" />
+                          <span>Bay No</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">Status</TableHead>
+                    </>
+                  ) : (
+                    <>
+                      <TableHead className="font-semibold text-gray-700 py-4">
+                        <div className="flex items-center space-x-2">
+                          <Truck className="h-4 w-4" />
+                          <span>Vehicle No</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">
+                        <div className="flex items-center space-x-2">
+                          <Package className="h-4 w-4" />
+                          <span>Invoice No</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">
+                        <div className="flex items-center space-x-2">
+                          <Clock className="h-4 w-4" />
+                          <span>Duration</span>
+                        </div>
+                      </TableHead>
+                      <TableHead className="font-semibold text-gray-700">Tonnage</TableHead>
+                      <TableHead className="font-semibold text-gray-700">Status</TableHead>
+                    </>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isWareHouseIncharge
+                  ? warehouseDOData.map((row, index) => (
+                      <TableRow
+                        key={row.id}
+                        className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
+                      >
+                        <TableCell className="font-medium py-4">{row.do_number}</TableCell>
+                        <TableCell className="text-gray-600">
+                          {new Date(row.do_date).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </TableCell>
+                        <TableCell>
+                          <Link
+                            href={row.is_assigned ? "/loading-timer" : "/loading-details"}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
+                          >
+                            {row.vehicle_no}
+                          </Link>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                            {row.bay_no}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {row.is_assigned ? (
+                            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+                              <div className="flex items-center space-x-1">
+                                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                <span>Assigned</span>
+                              </div>
+                            </Badge>
+                          ) : (
+                            <Button
+                              onClick={() => handleAssignClick(row)}
+                              variant="outline"
+                              size="sm"
+                              className="text-blue-600 border-blue-200 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                            >
+                              <User className="h-3 w-3 mr-1" />
+                              Assign
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  : loadingData.map((row, index) => (
+                      <TableRow
+                        key={index}
+                        className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
+                      >
+                        <TableCell className="py-4">
+                          <Link
+                            href={row.status === "in-progress" ? "/loading-timer" : "/loading-details"}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
+                          >
+                            {row.vehicleNo}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="font-medium">{row.invoiceNo}</TableCell>
+                        <TableCell className="text-gray-600">{row.duration}</TableCell>
+                        <TableCell className="font-medium">{row.tonage}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={row.status === "in-progress" ? "secondary" : "default"}
+                            className={
+                              row.status === "in-progress"
+                                ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                                : "bg-green-100 text-green-800 hover:bg-green-100"
+                            }
+                          >
+                            <div className="flex items-center space-x-1">
+                              <div
+                                className={`w-2 h-2 rounded-full ${
+                                  row.status === "in-progress" ? "bg-yellow-500" : "bg-green-500"
+                                }`}
+                              ></div>
+                              <span>{row.status === "in-progress" ? "In Progress" : "Completed"}</span>
+                            </div>
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+              </TableBody>
+            </Table>
+            {isWareHouseIncharge && loading && (
+              <div className="flex items-center justify-center p-6 bg-gray-50 border-t">
+                <div className="flex items-center space-x-2 text-gray-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span className="text-sm">Loading DOs from database...</span>
+                </div>
+              </div>
             )}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {isWareHouseIncharge
-            ? warehouseDOData.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{row.do_number}</TableCell>
-                  <TableCell>{new Date(row.do_date).toLocaleString()}</TableCell>
-                  <TableCell>
-                    <Link
-                      href={row.is_assigned ? "/loading-timer" : "/loading-details"}
-                      className="text-blue-600 hover:underline"
-                    >
-                      {row.vehicle_no}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{row.bay_no}</TableCell>
-                  <TableCell>
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        row.is_assigned ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"
-                      }`}
-                    >
-                      {row.is_assigned ? "Assigned" : "Not Assigned"}
-                    </span>
+            {isWareHouseIncharge && !loading && warehouseDOData.length === 0 && (
+              <div className="text-center p-8 text-gray-500 border-t">
+                <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                <p className="text-sm">No delivery orders found</p>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
-                  </TableCell>
-                </TableRow>
-              ))
-            : loadingData.map((row, index) => (
-                <TableRow key={index}>
-                  <TableCell>
-                    <Link
-                      href={row.status === "in-progress" ? "/loading-timer" : "/loading-details"}
-                      className="text-blue-600 hover:underline"
-                    >
-                      {row.vehicleNo}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{row.invoiceNo}</TableCell>
-                  <TableCell>{row.duration}</TableCell>
-                  <TableCell>{row.tonage}</TableCell>
-                  <TableCell>
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        row.status === "in-progress"
-                          ? "bg-yellow-100 text-yellow-800"
-                          : "bg-green-100 text-green-800"
-                      }`}
-                    >
-                      {row.status === "in-progress" ? "In Progress" : "Completed"}
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
-        </TableBody>
-      </Table>
-      {isWareHouseIncharge && loading && (
-        <div className="p-4 text-sm text-gray-500">Loading DOs from Supabase...</div>
-      )}
-    </div>
+      {/* Enhanced Modal */}
+      <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="space-y-3">
+            <DialogTitle className="flex items-center space-x-2 text-lg">
+              <User className="h-5 w-5 text-blue-600" />
+              <span>Assign Delivery Order</span>
+            </DialogTitle>
+            <DialogDescription className="text-sm text-gray-600">
+              Select a loading supervisor to assign DO:{" "}
+              <span className="font-semibold text-gray-900">{selectedDO?.do_number}</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-4">
+            {selectedDO && (
+              <Card className="mb-4 bg-blue-50 border-blue-200">
+                <CardContent className="p-4">
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <span className="text-gray-600">Vehicle:</span>
+                      <p className="font-medium">{selectedDO.vehicle_no}</p>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Bay:</span>
+                      <p className="font-medium">{selectedDO.bay_no}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {loadingSupervisors.length > 0 ? (
+                loadingSupervisors.map((supervisor) => (
+                  <Card key={supervisor.id} className="hover:shadow-sm transition-shadow">
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-3">
+                          <div className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center">
+                            <User className="h-4 w-4 text-gray-600" />
+                          </div>
+                          <div>
+                            <p className="font-medium text-gray-900">{supervisor.name || supervisor.email}</p>
+                            <p className="text-xs text-gray-500">Loading Supervisor</p>
+                          </div>
+                        </div>
+                        <Button
+                          onClick={() => assignToSupervisor(supervisor)}
+                          disabled={assigning}
+                          size="sm"
+                          className="bg-blue-600 hover:bg-blue-700"
+                        >
+                          {assigning ? (
+                            <>
+                              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                              Assigning...
+                            </>
+                          ) : (
+                            "Assign"
+                          )}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              ) : (
+                <div className="text-center py-8">
+                  <User className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                  <p className="text-gray-500 text-sm">No loading supervisors available</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
