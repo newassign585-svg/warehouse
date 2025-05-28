@@ -2,10 +2,14 @@ import { Bell, Info } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 
-export default function DashboardHeader() {
+interface DashboardHeaderProps {
+  title?: string
+}
+
+export default function DashboardHeader({ title = "Loading Dashboard" }: DashboardHeaderProps) {
   return (
     <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-      <h1 className="text-xl font-semibold text-gray-900">Loading Dashboard</h1>
+      <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
       <div className="flex items-center gap-4">
         <button className="relative text-gray-500 hover:text-gray-700">
           <Bell className="h-5 w-5" />

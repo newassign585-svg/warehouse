@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
+import { useUser } from "@/lib/user-context"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,6 +31,7 @@ const formSchema = z.object({
 export default function LoginForm() {
   const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
+  const { setUser } = useUser()
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -43,21 +46,32 @@ export default function LoginForm() {
     setIsLoading(true)
 
     try {
-      // Record user and timestamp in DB
-      console.log("Logging in with:", values)
-
-      // In a real app, you would:
-      // 1. Make an API call to authenticate
-      // 2. Record the login timestamp
-      // 3. Redirect to dashboard or home page
-
       // Simulate API call
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      // Navigate to dashboard after login
+      // Determine user role based on employee ID (for demo)
+      const isDOSupervisor =
+        values.employeeId.toLowerCase().includes("do") || values.employeeId.toLowerCase().includes("dos")
+
+      const user = {
+        id: "1",
+        name: isDOSupervisor ? "DO Supervisor" : "Loading SV",
+        role: isDOSupervisor ? "do_supervisor" : "loading_supervisor",
+        employeeId: values.employeeId,
+      }
+
+      setUser(user)
+
+      toast.success("Login Successful!", {
+        description: `Welcome back, ${user.name}`,
+      })
+
       router.push("/dashboard")
     } catch (error) {
       console.error("Login failed:", error)
+      toast.error("Login Failed", {
+        description: "Please check your credentials and try again.",
+      })
     } finally {
       setIsLoading(false)
     }
@@ -73,7 +87,7 @@ export default function LoginForm() {
             <FormItem>
               <FormLabel>Name/ Employee ID</FormLabel>
               <FormControl>
-                <Input placeholder="" {...field} />
+                <Input placeholder="Try 'DOS001' for DO Supervisor or 'LS001' for Loading Supervisor" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>

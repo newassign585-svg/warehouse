@@ -3,20 +3,24 @@
 import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus } from "lucide-react"
+import { useUser } from "@/lib/user-context"
 
 export default function Sidebar() {
   const pathname = usePathname()
+  const { user, isLoadingSupervisor, isDOSupervisor } = useUser()
   const [activeItem, setActiveItem] = useState(() => {
-    if (pathname.includes("/dashboard")) return "loading"
+    if (pathname.includes("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile")) return "profile"
-    return "loading"
+    if (pathname.includes("/do-management")) return "do-management"
+    if (pathname.includes("/create-do")) return "create-do"
+    return "dashboard"
   })
 
-  const menuItems = [
+  const loadingSupervisorItems = [
     {
-      id: "loading",
+      id: "dashboard",
       label: "Loading Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
@@ -47,12 +51,53 @@ export default function Sidebar() {
     },
   ]
 
+  const doSupervisorItems = [
+    {
+      id: "dashboard",
+      label: "DO Dashboard",
+      icon: LayoutDashboard,
+      href: "/dashboard",
+    },
+    {
+      id: "create-do",
+      label: "Create DO",
+      icon: Plus,
+      href: "/create-do",
+    },
+    {
+      id: "do-management",
+      label: "DO Management",
+      icon: FileText,
+      href: "/do-management",
+    },
+    {
+      id: "performance",
+      label: "My Performance",
+      icon: TrendingUp,
+      href: "/performance",
+    },
+    {
+      id: "profile",
+      label: "Profile",
+      icon: User,
+      href: "/profile",
+    },
+    {
+      id: "logout",
+      label: "Logout",
+      icon: LogOut,
+      href: "/",
+    },
+  ]
+
+  const menuItems = isDOSupervisor ? doSupervisorItems : loadingSupervisorItems
+
   return (
     <div className="w-64 border-r border-gray-200 bg-white">
       <div className="flex flex-col h-full">
         <div className="p-4 border-b border-gray-200">
           <div className="text-sm text-gray-500">Logged in as:</div>
-          <div className="font-medium">Loading SV</div>
+          <div className="font-medium">{user?.name}</div>
         </div>
         <nav className="flex-1 p-4">
           <ul className="space-y-1">
