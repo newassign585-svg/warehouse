@@ -94,26 +94,45 @@ export default function LoadingTable() {
     }
   }
 
-  const assignToSupervisor = async (user: any) => {
-    if (!selectedDO) return
+const assignToSupervisor = async (user: any) => {
+  if (!selectedDO) return
 
-    setAssigning(true)
-    const { error } = await supabase
-      .from("do_master")
-      .update({ is_assigned: true, assigned_to: user.id })
-      .eq("id", selectedDO.id)
+  setAssigning(true)
 
-    if (error) {
-      console.error("Assignment failed:", error.message)
-    } else {
-      setAssignModalOpen(false)
-      setSelectedDO(null)
+  const { error: updateError } = await supabase
+    .from("do_master")
+    .update({ is_assigned: true })
+    .eq("id", selectedDO.id)
 
-      const { data } = await supabase.from("do_master").select("*")
-      setWarehouseDOData(data as DOEntry[])
-    }
+  if (updateError) {
+    console.error("Assignment failed:", updateError.message)
     setAssigning(false)
+    return
   }
+
+  const { error: notifError } = await supabase.from("notifications").insert([
+    {
+      user_id: user.id,
+      do_id: selectedDO.id,
+      is_read: false, // optional, since default is false
+    },
+  ])
+
+  if (notifError) {
+    console.error("Notification creation failed:", notifError.message)
+    // Optional: Show toast or fallback action
+  }
+
+  // Refresh the data and close modal
+  setAssignModalOpen(false)
+  setSelectedDO(null)
+
+  const { data } = await supabase.from("do_master").select("*")
+  setWarehouseDOData(data as DOEntry[])
+
+  setAssigning(false)
+}
+
 
   if (!user) {
     return (
