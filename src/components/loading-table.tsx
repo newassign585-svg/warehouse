@@ -10,6 +10,8 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Loader2, User, Calendar, Truck, MapPin, Clock, Package} from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import { supabase } from "@/lib/supabaseClient";
+import dayjs from "dayjs";
 
 type DOEntry = {
   id: number
@@ -21,6 +23,70 @@ type DOEntry = {
   assigned_to?: string
 }
 
+
+
+export const fetchLoadingData = async (supervisorId: number) => {
+  // Step 1: Get loading forms for the supervisor
+const { data: loadingForms, error: loadingError } = await supabase
+  .from("loading_tasks")
+  .select(
+    `
+    id,
+    supervisor_id,
+    do_id,
+    invoice_number,
+    planned_start_time,
+    planned_end_time,
+    is_active,
+    do_master:do_id (
+      id,
+      vehicle_no,
+      do_master_products (
+        quantity,
+        product (
+          unit_weight
+        )
+      )
+    )
+  `
+  )
+  .eq("supervisor_id", supervisorId);
+
+
+  if (loadingError) {
+    console.error("Error fetching loading forms:", loadingError);
+    return [];
+  }
+
+  const loadingData = loadingForms.map((form) => {
+    console.log("the form is ",form)
+    const { do_master: doMaster, invoice_number, planned_start_time, planned_end_time, is_active } = form;
+
+    let tonage = 0;
+    doMaster?.do_master_products?.forEach((productEntry) => {
+      const weight = productEntry.product?.unit_weight ?? 0;
+      const quantity = productEntry.quantity ?? 0;
+      tonage += weight * quantity;
+    });
+
+    // Duration in minutes
+    const start = dayjs(planned_start_time);
+    const end = dayjs(planned_end_time);
+    const durationMinutes = end.diff(start, "minute");
+
+    return {
+      vehicleNo: doMaster?.vehicle_no ?? "N/A",
+      invoiceNo: invoice_number,
+      duration: `${durationMinutes}m`,
+      tonage: Math.round(tonage),
+      status: is_active ? "in-progress" : "completed",
+    };
+  });
+
+  return loadingData;
+};
+
+
 export default function LoadingTable() {
   const { user, isWareHouseIncharge } = useUser()
   const supabase = createClientComponentClient()
@@ -30,37 +96,69 @@ export default function LoadingTable() {
   const [selectedDO, setSelectedDO] = useState<DOEntry | null>(null)
   const [loadingSupervisors, setLoadingSupervisors] = useState<any[]>([])
   const [assigning, setAssigning] = useState(false)
+  const [loadingData, setLoadingData] = useState([]);
+  const [dbUser, setDbUser] = useState(null)
 
-  const loadingData = [
-    {
-      vehicleNo: "MH12 FX 3520",
-      invoiceNo: "AC5123",
-      duration: "59m",
-      tonage: "30",
-      status: "completed",
-    },
-    {
-      vehicleNo: "MH12 FX 3535",
-      invoiceNo: "AC5133",
-      duration: "61m",
-      tonage: "33",
-      status: "in-progress",
-    },
-    {
-      vehicleNo: "MH12 FX 3540",
-      invoiceNo: "AC5143",
-      duration: "55m",
-      tonage: "30",
-      status: "completed",
-    },
-    {
-      vehicleNo: "MH12 FX 3545",
-      invoiceNo: "AC5153",
-      duration: "58m",
-      tonage: "30",
-      status: "completed",
-    },
-  ]
+  // const loadingData = [
+  //   {
+  //     vehicleNo: "MH12 FX 3520",
+  //     invoiceNo: "AC5123",
+  //     duration: "59m",
+  //     tonage: "30",
+  //     status: "completed",
+  //   },
+  //   {
+  //     vehicleNo: "MH12 FX 3535",
+  //     invoiceNo: "AC5133",
+  //     duration: "61m",
+  //     tonage: "33",
+  //     status: "in-progress",
+  //   },
+  //   {
+  //     vehicleNo: "MH12 FX 3540",
+  //     invoiceNo: "AC5143",
+  //     duration: "55m",
+  //     tonage: "30",
+  //     status: "completed",
+  //   },
+  //   {
+  //     vehicleNo: "MH12 FX 3545",
+  //     invoiceNo: "AC5153",
+  //     duration: "58m",
+  //     tonage: "30",
+  //     status: "completed",
+  //   },
+  // ]
+
+      useEffect(() => {
+      const fetchDbUser = async () => {
+        if (!user) return
+  
+        const { data, error } = await supabase
+          .from('users')
+          .select('*')
+          .eq('auth_id', user.id)
+          .single()
+  
+        if (error) {
+          console.error('Error fetching DB user:', error)
+        } else {
+          setDbUser(data.id)
+        }
+      }
+  
+      fetchDbUser()
+    }, [user])
+
+
+  useEffect(() => {
+    const loadData = async () => {
+      const data = await fetchLoadingData(dbUser);
+      console.log("the data in load is ",data)
+      setLoadingData(data);
+    };
+    loadData();
+  }, [dbUser]);
 
   useEffect(() => {
     const fetchDOs = async () => {
