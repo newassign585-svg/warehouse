@@ -1,18 +1,50 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import { InvoiceSelect } from "./invoice-select"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
 export default function LoadingForm() {
+  const searchParams = useSearchParams()
+  const doId = searchParams.get("do_id")
+  const [loading, setLoading] = useState(false)
+  const [doData, setDoData] = useState<any>(null)
+
+  const supabase = createClientComponentClient()
+
   // Get today's date in the format DD-Mon-YYYY
   const today = new Date().toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   })
+
+  useEffect(() => {
+    if (!doId) return
+
+    const fetchDO = async () => {
+      setLoading(true)
+      const { data, error } = await supabase.from("do_master").select("*").eq("id", doId).single()
+
+      if (error) {
+        console.error("Error fetching DO data:", error.message)
+      } else {
+        setDoData(data)
+      }
+      setLoading(false)
+    }
+
+    fetchDO()
+  }, [doId, supabase])
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -45,6 +77,47 @@ export default function LoadingForm() {
           </div>
 
           <div className="p-6 space-y-6">
+            {/* DO Details Card - Show if DO ID is provided and data is loaded */}
+            {doId && doData && (
+              <Card className="bg-blue-50 border-blue-200">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center space-x-2">
+                    <span>📋</span>
+                    <span>Assigned Delivery Order</span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <span className="text-gray-600">DO Number:</span>
+                      <p className="font-medium">{doData.do_number}</p>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Vehicle:</span>
+                      <p className="font-medium">{doData.vehicle_no}</p>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Bay:</span>
+                      <p className="font-medium">{doData.bay_no}</p>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">DO Date:</span>
+                      <p className="font-medium">{new Date(doData.do_date).toLocaleDateString()}</p>
+                    </div>
+                  </div>
+                  <Badge className="mt-3 bg-green-100 text-green-800 hover:bg-green-100">Ready for Loading</Badge>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Loading state */}
+            {loading && (
+              <div className="flex items-center justify-center p-4">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+                <span className="ml-2 text-gray-600">Loading DO details...</span>
+              </div>
+            )}
+
             <div className="space-y-4">
               <div>
                 <Label htmlFor="date">Date</Label>
@@ -53,28 +126,44 @@ export default function LoadingForm() {
 
               <div>
                 <Label htmlFor="doNumber">DO number</Label>
-                <Select>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select DO number" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="do-123">DO-123</SelectItem>
-                    <SelectItem value="do-124">DO-124</SelectItem>
-                    <SelectItem value="do-125">DO-125</SelectItem>
-                  </SelectContent>
-                </Select>
+                {doData ? (
+                  <Input id="doNumber" value={doData.do_number} readOnly className="bg-gray-50 cursor-not-allowed" />
+                ) : (
+                  <Select>
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select DO number" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="do-123">DO-123</SelectItem>
+                      <SelectItem value="do-124">DO-124</SelectItem>
+                      <SelectItem value="do-125">DO-125</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
 
               <InvoiceSelect />
 
               <div>
                 <Label htmlFor="vehicleNo">Vehicle No</Label>
-                <Input id="vehicleNo" placeholder="Enter vehicle number" />
+                <Input
+                  id="vehicleNo"
+                  placeholder="Enter vehicle number"
+                  defaultValue={doData?.vehicle_no || ""}
+                  readOnly={!!doData}
+                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
+                />
               </div>
 
               <div>
                 <Label htmlFor="bayNo">Bay No</Label>
-                <Input id="bayNo" placeholder="Enter bay number" />
+                <Input
+                  id="bayNo"
+                  placeholder="Enter bay number"
+                  defaultValue={doData?.bay_no || ""}
+                  readOnly={!!doData}
+                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
+                />
               </div>
 
               <div>
@@ -93,7 +182,7 @@ export default function LoadingForm() {
             </div>
 
             <div className="flex justify-center pt-4">
-              <Link href="/dashboard">
+              <Link href="/loading-timer">
                 <Button className="w-32 rounded-full">Start</Button>
               </Link>
             </div>

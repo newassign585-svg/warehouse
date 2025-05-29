@@ -1,6 +1,6 @@
 "use client"
 
-import { Bell, Info, Calendar, Package, Truck } from "lucide-react"
+import { Bell, Info, Calendar, Package, Truck, Play } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -96,6 +96,10 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     })
   }
 
+  const handleStartLoading = (doId: number) => {
+    setShowModal(false) // Close the modal when navigating
+  }
+
   return (
     <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-white">
       <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
@@ -179,6 +183,19 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                   </Badge>
                                 </div>
                               )}
+                            </div>
+
+                            {/* Start New Loading Button */}
+                            <div className="pt-3 border-t border-gray-200">
+                              <Link
+                                href={`/loading-form?do_id=${note.do_master.id}`}
+                                onClick={() => handleStartLoading(note.do_master.id)}
+                              >
+                                <Button className="w-full bg-green-600 hover:bg-green-700 text-white" size="sm">
+                                  <Play className="h-4 w-4 mr-2" />
+                                  Start New Loading
+                                </Button>
+                              </Link>
                             </div>
                           </div>
                         )}
