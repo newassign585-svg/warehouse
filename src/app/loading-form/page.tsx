@@ -1,7 +1,9 @@
 "use client"
 
+import type React from "react"
+
 import { useEffect, useState } from "react"
-import { useSearchParams } from "next/navigation"
+import { useSearchParams, useRouter } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -10,14 +12,30 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { InvoiceSelect } from "./invoice-select"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import { toast } from "sonner"
+import { useUser } from "@/lib/user-context"
 
 export default function LoadingForm() {
+  const { user, isWareHouseIncharge } = useUser()
   const searchParams = useSearchParams()
+  const router = useRouter()
   const doId = searchParams.get("do_id")
   const [loading, setLoading] = useState(false)
   const [doData, setDoData] = useState<any>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [dbUser, setDbUser] = useState(null)
+
+  // Form data state
+  const [formData, setFormData] = useState({
+    doNumber: "",
+    invoiceNumber: "",
+    vehicleNo: "",
+    bayNumber: "",
+    teamName: "",
+    plannedStartTime: "",
+    plannedEndTime: "",
+  })
 
   const supabase = createClientComponentClient()
 
@@ -39,12 +57,114 @@ export default function LoadingForm() {
         console.error("Error fetching DO data:", error.message)
       } else {
         setDoData(data)
+        // Pre-fill form data when DO data is loaded
+        setFormData((prev) => ({
+          ...prev,
+          doNumber: data.do_number || "",
+          vehicleNo: data.vehicle_no || "",
+        }))
       }
       setLoading(false)
     }
 
     fetchDO()
   }, [doId, supabase])
+
+    useEffect(() => {
+    const fetchDbUser = async () => {
+      if (!user) return
+
+      const { data, error } = await supabase
+        .from('users') // public.user table
+        .select('*')
+        .eq('auth_id', user.id) // match auth_id to Supabase Auth user ID
+        .single()
+
+      if (error) {
+        console.error('Error fetching DB user:', error)
+      } else {
+        setDbUser(data.id)
+      }
+    }
+
+    fetchDbUser()
+  }, [user])
+
+  const handleInputChange = (field: string, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }))
+  }
+
+  const handleSubmit = async (e: React.MouseEvent) => {
+    e.preventDefault()
+
+    // Validate required fields
+    if (
+      !formData.doNumber ||
+      !formData.invoiceNumber ||
+      !formData.vehicleNo ||
+      !formData.bayNumber ||
+      !formData.teamName ||
+      !formData.plannedStartTime ||
+      !formData.plannedEndTime
+    ) {
+      toast.error("Validation Error", {
+        description: "Please fill in all required fields.",
+      })
+      return
+    }
+
+    if (!doId) {
+      toast.error("Error", {
+        description: "No delivery order selected.",
+      })
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      const today = new Date()
+      const startDateTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
+      const endDateTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
+
+      const { error } = await supabase.from("loading_tasks").insert([
+        {
+          do_id: Number(doId),
+          loading_date: new Date(),
+          invoice_number: formData.invoiceNumber,
+          bay_number: formData.bayNumber,
+          team_name: formData.teamName,
+          planned_start_time: startDateTime.toISOString(),
+          planned_end_time: endDateTime.toISOString(),
+          is_active: true,
+          supervisor_id:dbUser
+        },
+      ])
+
+      if (error) {
+        console.error("Failed to create loading task:", error.message)
+        toast.error("Failed to create loading task", {
+          description: error.message,
+        })
+      } else {
+        toast.success("Loading task created successfully", {
+          description: "Redirecting to loading timer...",
+        })
+
+        // Navigate to loading timer after successful submission
+        setTimeout(() => {
+          router.push("/loading-timer")
+        }, 1000)
+      }
+    } catch (error) {
+      console.error("Unexpected error:", error)
+      toast.error("Unexpected Error", {
+        description: "An unexpected error occurred. Please try again.",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -97,8 +217,8 @@ export default function LoadingForm() {
                       <p className="font-medium">{doData.vehicle_no}</p>
                     </div>
                     <div>
-                      <span className="text-gray-600">Bay:</span>
-                      <p className="font-medium">{doData.bay_no}</p>
+                      <span className="text-gray-600">Client Name:</span>
+                      <p className="font-medium">{doData.client_name}</p>
                     </div>
                     <div>
                       <span className="text-gray-600">DO Date:</span>
@@ -127,9 +247,9 @@ export default function LoadingForm() {
               <div>
                 <Label htmlFor="doNumber">DO number</Label>
                 {doData ? (
-                  <Input id="doNumber" value={doData.do_number} readOnly className="bg-gray-50 cursor-not-allowed" />
+                  <Input id="doNumber" value={formData.doNumber} readOnly className="bg-gray-50 cursor-not-allowed" />
                 ) : (
-                  <Select>
+                  <Select value={formData.doNumber} onValueChange={(value) => handleInputChange("doNumber", value)}>
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="Select DO number" />
                     </SelectTrigger>
@@ -142,33 +262,80 @@ export default function LoadingForm() {
                 )}
               </div>
 
-              <InvoiceSelect />
+              <div>
+                <Label htmlFor="invoiceNumber">Invoice No</Label>
+                <Input
+                  id="invoiceNumber"
+                  value={formData.invoiceNumber}
+                  onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
+                  placeholder="Enter invoice number"
+                  disabled={isSubmitting}
+                />
+              </div>
 
               <div>
                 <Label htmlFor="vehicleNo">Vehicle No</Label>
                 <Input
                   id="vehicleNo"
+                  value={formData.vehicleNo}
+                  onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
                   placeholder="Enter vehicle number"
-                  defaultValue={doData?.vehicle_no || ""}
                   readOnly={!!doData}
                   className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
+                  disabled={isSubmitting}
                 />
               </div>
 
               <div>
-                <Label htmlFor="bayNo">Bay No</Label>
-                <Input
-                  id="bayNo"
-                  placeholder="Enter bay number"
-                  defaultValue={doData?.bay_no || ""}
-                  readOnly={!!doData}
-                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
-                />
+                <Label htmlFor="bayNumber">Select Bay</Label>
+                <Select
+                  value={formData.bayNumber}
+                  onValueChange={(value) => handleInputChange("bayNumber", value)}
+                  disabled={isSubmitting}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select Bay" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="bay-1">Bay 1</SelectItem>
+                    <SelectItem value="bay-2">Bay 2</SelectItem>
+                    <SelectItem value="bay-3">Bay 3</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="plannedStartTime">Planned Start Time</Label>
+                  <Input
+                    id="plannedStartTime"
+                    type="time"
+                    value={formData.plannedStartTime}
+                    onChange={(e) => handleInputChange("plannedStartTime", e.target.value)}
+                    disabled={isSubmitting}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="plannedEndTime">Planned End Time</Label>
+                  <Input
+                    id="plannedEndTime"
+                    type="time"
+                    value={formData.plannedEndTime}
+                    onChange={(e) => handleInputChange("plannedEndTime", e.target.value)}
+                    disabled={isSubmitting}
+                    required
+                  />
+                </div>
               </div>
 
               <div>
-                <Label htmlFor="team">Select Team</Label>
-                <Select>
+                <Label htmlFor="teamName">Select Team</Label>
+                <Select
+                  value={formData.teamName}
+                  onValueChange={(value) => handleInputChange("teamName", value)}
+                  disabled={isSubmitting}
+                >
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select team" />
                   </SelectTrigger>
@@ -182,9 +349,9 @@ export default function LoadingForm() {
             </div>
 
             <div className="flex justify-center pt-4">
-              <Link href="/loading-timer">
-                <Button className="w-32 rounded-full">Start</Button>
-              </Link>
+              <Button className="w-32 rounded-full" onClick={handleSubmit} disabled={isSubmitting}>
+                {isSubmitting ? "Starting..." : "Start"}
+              </Button>
             </div>
           </div>
         </div>

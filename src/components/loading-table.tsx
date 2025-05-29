@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Card, CardContent } from "@/components/ui/card"
-import { Loader2, User, Calendar, Truck, MapPin, Clock, Package } from "lucide-react"
+import { Loader2, User, Calendar, Truck, MapPin, Clock, Package} from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
@@ -16,7 +16,7 @@ type DOEntry = {
   do_number: string
   do_date: string
   vehicle_no: string
-  bay_no: string
+  client_name: string
   is_assigned: boolean
   assigned_to?: string
 }
@@ -175,8 +175,8 @@ const assignToSupervisor = async (user: any) => {
                       </TableHead>
                       <TableHead className="font-semibold text-gray-700">
                         <div className="flex items-center space-x-2">
-                          <MapPin className="h-4 w-4" />
-                          <span>Bay No</span>
+                          <User className="h-4 w-4" />
+                          <span>Client Name</span>
                         </div>
                       </TableHead>
                       <TableHead className="font-semibold text-gray-700">Status</TableHead>
@@ -232,7 +232,7 @@ const assignToSupervisor = async (user: any) => {
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-                            {row.bay_no}
+                            {row.client_name}
                           </Badge>
                         </TableCell>
                         <TableCell>

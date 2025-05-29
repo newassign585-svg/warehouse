@@ -168,8 +168,8 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                 <p className="font-medium">{note.do_master.vehicle_no}</p>
                               </div>
                               <div>
-                                <span className="text-gray-500">Bay:</span>
-                                <p className="font-medium">{note.do_master.bay_no}</p>
+                                <span className="text-gray-500">Client Name:</span>
+                                <p className="font-medium">{note.do_master.client_name}</p>
                               </div>
                               <div>
                                 <span className="text-gray-500">Date:</span>
