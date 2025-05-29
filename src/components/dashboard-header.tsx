@@ -69,7 +69,8 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
           *,
           do_master (*)
         `)
-        .eq('user_id', publicUserId) // match the foreign key
+        .eq('user_id', publicUserId)
+        .eq('is_read',false)
         .order('created_at', { ascending: false })
 
       if (notifError) {
@@ -96,9 +97,23 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     })
   }
 
-  const handleStartLoading = (doId: number) => {
-    setShowModal(false) // Close the modal when navigating
+const handleStartLoading = async ( notificationId: number) => {
+  console.log(" the notificationId is ",notificationId)
+  try {
+    const { error } = await supabase
+      .from("notifications")
+      .update({ is_read: true })
+      .eq("do_id", notificationId)
+
+    if (error) {
+      console.error("Failed to mark notification as read:", error.message)
+    }
+  } catch (err) {
+    console.error("Error updating notification:", err)
+  } finally {
+    setShowModal(false) 
   }
+}
 
   return (
     <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-white">

@@ -1,11 +1,237 @@
-import { ArrowLeft, Edit } from "lucide-react"
+"use client"
+
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { ArrowLeft, Edit, Package, CheckCircle, AlertCircle } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent } from "@/components/ui/card"
+import { supabase } from "@/lib/supabaseClient"
+
+interface LoadingTaskData {
+  id: number
+  loading_date: string
+  planned_start_time: string
+  planned_end_time: string
+  bay_number: string
+  team_name: string
+  invoice_number: string
+  is_active: boolean
+  do_master: {
+    id: number
+    do_number: string
+    vehicle_no: string
+    do_date: string
+  }
+}
+
+interface ProductData {
+  id: number
+  product: {
+    id: number
+    name: string
+    unit_weight: number
+  }
+  do_quantity: number
+  actual_quantity: number | null
+  tonnage_do: number
+  tonnage_actual: number
+}
+
+interface SubmissionData {
+  id: number
+  submit_time: string
+  remark: string | null
+}
 
 export default function LoadingDetails() {
+  const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
+  const [products, setProducts] = useState<ProductData[]>([])
+  const [submission, setSubmission] = useState<SubmissionData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const searchParams = useSearchParams()
+  const taskId = searchParams.get("id")
+
+  useEffect(() => {
+    if (!taskId) {
+      setError("No task ID provided")
+      setLoading(false)
+      return
+    }
+
+    fetchLoadingDetails()
+  }, [taskId])
+
+  const fetchLoadingDetails = async () => {
+    try {
+      setLoading(true)
+
+      // Fetch loading task with DO master data
+      const { data: task, error: taskError } = await supabase
+        .from("loading_tasks")
+        .select(`
+        id,
+        loading_date,
+        planned_start_time,
+        planned_end_time,
+        bay_number,
+        team_name,
+        invoice_number,
+        is_active,
+        do_master:do_id (
+          id,
+          do_number,
+          vehicle_no,
+          do_date
+        )
+      `)
+        .eq("id", taskId)
+        .single()
+
+      if (taskError) {
+        throw new Error(taskError.message)
+      }
+
+      setTaskData(task)
+
+      console.log("the task data is ",task)
+
+      // Fetch DO products (original quantities)
+      const { data: doProducts, error: doProductsError } = await supabase
+        .from("do_master_products")
+        .select(`
+        id,
+        quantity,
+        product (
+          id,
+          name,
+          unit_weight
+        )
+      `)
+        .eq("do_master_id", task.do_master.id)
+
+      if (doProductsError) {
+        throw new Error(doProductsError.message)
+      }
+      console.log("the do product is ",doProducts)
+
+      // yah tak theek hai.
+      // Fetch submission data if exists
+      const { data: submissionData, error: submissionError } = await supabase
+        .from("loading_task_submissions")
+        .select(`
+        id,
+        submit_time,
+        remark
+      `)
+        .eq("loading_task_id", taskId)
+        .single()
+
+      // Don't throw error if no submission found
+      if (!submissionError) {
+        setSubmission(submissionData)
+
+        // Fetch actual quantities from submission using product.id
+        const { data: submissionProducts, error: submissionProductsError } = await supabase
+          .from("loading_task_submission_products")
+          .select(`
+          product_id,
+          quantity
+        `)
+          .eq("loading_task_submission_id", submissionData.id)
+
+        if (!submissionProductsError) {
+          // Combine DO products with actual quantities using product.id
+          const combinedProducts = doProducts.map((doProduct) => {
+            const actualProduct = submissionProducts.find((sp) => sp.product_id === doProduct.product.id)
+            console.log("the actualProduct is ",actualProduct)
+            const actualQuantity = actualProduct ? actualProduct.quantity : null
+
+            return {
+              id: doProduct.id,
+              product: doProduct.product,
+              do_quantity: doProduct.quantity,
+              actual_quantity: actualQuantity,
+              tonnage_do: doProduct.quantity * doProduct.product.unit_weight,
+              tonnage_actual: actualQuantity ? actualQuantity * doProduct.product.unit_weight : 0,
+            }
+          })
+
+          setProducts(combinedProducts)
+        }
+      } else {
+        // No submission yet, just show DO quantities
+        const productsWithoutActual = doProducts.map((doProduct) => ({
+          id: doProduct.id,
+          product: doProduct.product,
+          do_quantity: doProduct.quantity,
+          actual_quantity: null,
+          tonnage_do: doProduct.quantity * doProduct.product.unit_weight,
+          tonnage_actual: 0,
+        }))
+
+        setProducts(productsWithoutActual)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to fetch loading details")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const getQuantityStatus = (doQty: number, actualQty: number | null) => {
+    if (actualQty === null) return "pending"
+    if (actualQty === doQty) return "match"
+    if (actualQty < doQty) return "shortage"
+    return "excess"
+  }
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "match":
+        return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Perfect Match</Badge>
+      case "shortage":
+        return <Badge className="bg-red-100 text-red-800 hover:bg-red-100">Shortage</Badge>
+      case "excess":
+        return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100">Excess</Badge>
+      default:
+        return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100">Pending</Badge>
+    }
+  }
+
+  const totalDoTonnage = products.reduce((sum, p) => sum + p.tonnage_do, 0)
+  const totalActualTonnage = products.reduce((sum, p) => sum + p.tonnage_actual, 0)
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading details...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !taskData) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
+          <p className="text-gray-600 mb-4">{error || "Loading task not found"}</p>
+          <Link href="/dashboard" className="text-blue-600 hover:underline">
+            Return to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-4xl mx-auto p-4">
@@ -16,6 +242,12 @@ export default function LoadingDetails() {
                 <ArrowLeft className="h-5 w-5" />
               </Link>
               <h1 className="text-xl font-semibold text-gray-900">Loading Details</h1>
+              {submission && (
+                <Badge className="bg-green-100 text-green-800 hover:bg-green-100 ml-2">
+                  <CheckCircle className="h-3 w-3 mr-1" />
+                  Submitted
+                </Badge>
+              )}
             </div>
             <div className="flex items-center gap-4">
               <button className="relative text-gray-500 hover:text-gray-700">
@@ -31,27 +263,37 @@ export default function LoadingDetails() {
           </div>
 
           <div className="p-6">
+            {/* Task Information */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
               <div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-gray-500 text-xs">DO Date</Label>
-                    <p className="text-sm font-medium">6th Dec 2022</p>
+                    <p className="text-sm font-medium">
+                      {new Date(taskData.do_master.do_date).toLocaleDateString("en-US", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">DO No</Label>
-                    <p className="text-sm font-medium">X123</p>
+                    <p className="text-sm font-medium">{taskData.do_master.do_number}</p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">Loading Date</Label>
-                    <p className="text-sm font-medium">10th Dec 2022</p>
+                    <p className="text-sm font-medium">
+                      {new Date(taskData.loading_date).toLocaleDateString("en-US", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </p>
                   </div>
-                  <div className="relative">
+                  <div>
                     <Label className="text-gray-500 text-xs">Vehicle No</Label>
-                    <div className="flex items-center">
-                      <Input value="MH 12 FX 3535" className="h-7 py-1 text-sm font-medium" />
-                      <Edit className="h-3.5 w-3.5 text-gray-500 absolute right-2" />
-                    </div>
+                    <p className="text-sm font-medium">{taskData.do_master.vehicle_no}</p>
                   </div>
                 </div>
               </div>
@@ -59,74 +301,304 @@ export default function LoadingDetails() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-gray-500 text-xs">Start Time</Label>
-                    <p className="text-sm font-medium">12PM</p>
+                    <p className="text-sm font-medium">
+                      {new Date(taskData.planned_start_time).toLocaleTimeString("en-US", {
+                        hour: "numeric",
+                        minute: "2-digit",
+                        hour12: true,
+                      })}
+                    </p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">End Time</Label>
-                    <p className="text-sm font-medium">1PM</p>
+                    <p className="text-sm font-medium">
+                      {new Date(taskData.planned_end_time).toLocaleTimeString("en-US", {
+                        hour: "numeric",
+                        minute: "2-digit",
+                        hour12: true,
+                      })}
+                    </p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">Status</Label>
-                    <p className="text-sm font-medium">Shutdown</p>
+                    <Badge
+                      variant="outline"
+                      className={
+                        taskData.is_active
+                          ? "bg-yellow-50 text-yellow-700 border-yellow-200"
+                          : "bg-green-50 text-green-700 border-green-200"
+                      }
+                    >
+                      {taskData.is_active ? "In Progress" : "Completed"}
+                    </Badge>
                   </div>
-                  <div className="relative">
+                  <div>
                     <Label className="text-gray-500 text-xs">Bay No</Label>
-                    <div className="flex items-center">
-                      <Input value="5" className="h-7 py-1 text-sm font-medium" />
-                      <Edit className="h-3.5 w-3.5 text-gray-500 absolute right-2" />
-                    </div>
+                    <p className="text-sm font-medium">{taskData.bay_number}</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="border rounded-md mb-8">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-gray-50">
-                    <th className="px-4 py-2 text-left font-medium text-gray-500">Product</th>
-                    <th className="px-4 py-2 text-left font-medium text-gray-500">Invoice Qty</th>
-                    <th className="px-4 py-2 text-left font-medium text-gray-500">Loading Qty</th>
-                    <th className="px-4 py-2 text-left font-medium text-gray-500">Unit</th>
-                    <th className="px-4 py-2 text-left font-medium text-gray-500">Tonnage</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b">
-                    <td className="px-4 py-3">Steel Coil 7kg</td>
-                    <td className="px-4 py-3">5</td>
-                    <td className="px-4 py-3">5</td>
-                    <td className="px-4 py-3">Box</td>
-                    <td className="px-4 py-3">35</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3">Viro Bar</td>
-                    <td className="px-4 py-3">1</td>
-                    <td className="px-4 py-3">1</td>
-                    <td className="px-4 py-3">Box</td>
-                    <td className="px-4 py-3">31</td>
-                  </tr>
-                </tbody>
-              </table>
+            {/* Team and Invoice Info */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+              <div>
+                <Label className="text-gray-500 text-xs">Team Name</Label>
+                <p className="text-sm font-medium">{taskData.team_name}</p>
+              </div>
+              <div>
+                <Label className="text-gray-500 text-xs">Invoice Number</Label>
+                <p className="text-sm font-medium">{taskData.invoice_number}</p>
+              </div>
             </div>
 
+            {/* Products Table */}
+            <div className="mb-8">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-medium flex items-center gap-2">
+                  <Package className="h-5 w-5" />
+                  Product Details
+                </h2>
+                <div className="text-sm text-gray-600">
+                  <div className="flex flex-col items-end">
+                    <div>
+                      DO Total: <span className="font-semibold text-blue-600">{totalDoTonnage.toFixed(2)} tons</span>
+                    </div>
+                    {submission && (
+                      <div>
+                        Actual Total:{" "}
+                        <span className="font-semibold text-green-600">{totalActualTonnage.toFixed(2)} tons</span>
+                      </div>
+                    )}
+                    {submission && totalDoTonnage !== totalActualTonnage && (
+                      <div className="text-xs">
+                        Difference:{" "}
+                        <span
+                          className={`font-semibold ${totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}`}
+                        >
+                          {totalActualTonnage > totalDoTonnage ? "+" : ""}
+                          {(totalActualTonnage - totalDoTonnage).toFixed(2)} tons
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="border rounded-md overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-gray-50">
+                      <th className="px-4 py-3 text-left font-medium text-gray-500">Product</th>
+                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                        <div className="flex flex-col">
+                          <span>DO Quantity</span>
+                          <span className="text-xs text-blue-600 font-normal">(Original)</span>
+                        </div>
+                      </th>
+                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                        <div className="flex flex-col">
+                          <span>Actual Quantity</span>
+                          <span className="text-xs text-green-600 font-normal">(Loaded)</span>
+                        </div>
+                      </th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500">Unit</th>
+                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                        <div className="flex flex-col">
+                          <span>DO Tonnage</span>
+                          <span className="text-xs text-blue-600 font-normal">(Original)</span>
+                        </div>
+                      </th>
+                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                        <div className="flex flex-col">
+                          <span>Actual Tonnage</span>
+                          <span className="text-xs text-green-600 font-normal">(Loaded)</span>
+                        </div>
+                      </th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map((product, index) => {
+                      const status = getQuantityStatus(product.do_quantity, product.actual_quantity)
+                      const quantityDiff = product.actual_quantity ? product.actual_quantity - product.do_quantity : 0
+
+                      return (
+                        <tr
+                          key={product.id}
+                          className={index < products.length - 1 ? "border-b hover:bg-gray-25" : "hover:bg-gray-25"}
+                        >
+                          <td className="px-4 py-3 font-medium">{product.product.name}</td>
+
+                          {/* DO Quantity */}
+                          <td className="px-4 py-3 text-center">
+                            <div className="bg-blue-50 text-blue-800 px-3 py-1 rounded-md text-center min-w-[60px] inline-block font-medium">
+                              {product.do_quantity}
+                            </div>
+                          </td>
+
+                          {/* Actual Quantity */}
+                          <td className="px-4 py-3 text-center">
+                            {product.actual_quantity !== null ? (
+                              <div className="flex flex-col items-center gap-1">
+                                <div
+                                  className={`px-3 py-1 rounded-md text-center min-w-[60px] inline-block font-medium ${
+                                    status === "match"
+                                      ? "bg-green-50 text-green-800 border border-green-200"
+                                      : status === "shortage"
+                                        ? "bg-red-50 text-red-800 border border-red-200"
+                                        : status === "excess"
+                                          ? "bg-orange-50 text-orange-800 border border-orange-200"
+                                          : "bg-gray-50 text-gray-800 border border-gray-200"
+                                  }`}
+                                >
+                                  {product.actual_quantity}
+                                </div>
+                                {quantityDiff !== 0 && (
+                                  <div
+                                    className={`text-xs font-medium ${quantityDiff > 0 ? "text-orange-600" : "text-red-600"}`}
+                                  >
+                                    {quantityDiff > 0 ? "+" : ""}
+                                    {quantityDiff}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="bg-gray-100 text-gray-500 px-3 py-1 rounded-md text-center min-w-[60px] inline-block">
+                                Pending
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 text-gray-600">Box</td>
+
+                          {/* DO Tonnage */}
+                          <td className="px-4 py-3 text-center">
+                            <div className="bg-blue-50 text-blue-800 px-2 py-1 rounded text-center font-medium">
+                              {product.tonnage_do.toFixed(2)}
+                            </div>
+                          </td>
+
+                          {/* Actual Tonnage */}
+                          <td className="px-4 py-3 text-center">
+                            {product.actual_quantity !== null ? (
+                              <div className="flex flex-col items-center gap-1">
+                                <div
+                                  className={`px-2 py-1 rounded text-center font-medium ${
+                                    status === "match"
+                                      ? "bg-green-50 text-green-800"
+                                      : status === "shortage"
+                                        ? "bg-red-50 text-red-800"
+                                        : status === "excess"
+                                          ? "bg-orange-50 text-orange-800"
+                                          : "bg-gray-50 text-gray-800"
+                                  }`}
+                                >
+                                  {product.tonnage_actual.toFixed(2)}
+                                </div>
+                                {Math.abs(product.tonnage_actual - product.tonnage_do) > 0.01 && (
+                                  <div
+                                    className={`text-xs font-medium ${product.tonnage_actual > product.tonnage_do ? "text-orange-600" : "text-red-600"}`}
+                                  >
+                                    {product.tonnage_actual > product.tonnage_do ? "+" : ""}
+                                    {(product.tonnage_actual - product.tonnage_do).toFixed(2)}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="bg-gray-100 text-gray-500 px-2 py-1 rounded text-center">0.00</div>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3">{getStatusBadge(status)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Legend */}
+              <div className="mt-3 flex items-center gap-6 text-xs text-gray-500">
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-blue-50 border border-blue-200 rounded"></div>
+                  <span>Original DO</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-green-50 border border-green-200 rounded"></div>
+                  <span>Perfect Match</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-red-50 border border-red-200 rounded"></div>
+                  <span>Shortage</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-orange-50 border border-orange-200 rounded"></div>
+                  <span>Excess</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-gray-100 border border-gray-200 rounded"></div>
+                  <span>Pending</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Submission Details */}
+            {submission && (
+              <Card className="mb-8 bg-green-50 border-green-200">
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <CheckCircle className="h-5 w-5 text-green-600" />
+                    <h3 className="font-medium text-green-800">Submission Details</h3>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <span className="text-green-700">Submitted At:</span>
+                      <p className="font-medium text-green-900">
+                        {new Date(submission.submit_time).toLocaleString("en-US", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                          hour12: true,
+                        })}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-green-700">Total Products:</span>
+                      <p className="font-medium text-green-900">{products.length} items</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Remark */}
             <div className="mb-8">
               <div className="flex items-center gap-2 mb-2">
                 <Label className="text-gray-700">Remark</Label>
-                <Edit className="h-4 w-4 text-gray-500" />
+                {!submission && <Edit className="h-4 w-4 text-gray-500" />}
               </div>
-              <Textarea defaultValue="Truck was late as team member was sick" className="min-h-[80px] text-sm" />
+              <Textarea
+                value={submission?.remark || "No remarks provided"}
+                readOnly={!!submission}
+                className={`min-h-[80px] text-sm ${submission ? "bg-gray-50 cursor-not-allowed" : ""}`}
+              />
             </div>
 
+            {/* Action Buttons */}
             <div className="flex justify-center gap-4">
               <Link href="/dashboard">
                 <Button variant="outline" className="w-24">
-                  Cancel
+                  {submission ? "Back" : "Cancel"}
                 </Button>
               </Link>
-              <Link href="/dashboard">
-                <Button className="w-24">Submit</Button>
-              </Link>
+              {!submission && (
+                <Link href={`/loading-timer?id=${taskId}`}>
+                  <Button className="w-24">Edit</Button>
+                </Link>
+              )}
             </div>
           </div>
         </div>
