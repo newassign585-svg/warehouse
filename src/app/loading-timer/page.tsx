@@ -1,3 +1,7 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { ArrowLeft, Plus, Edit, Clock } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -5,11 +9,167 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { supabase } from "@/lib/supabaseClient"
+
+interface TaskData {
+  id: number
+  loading_date: string
+  planned_start_time: string
+  planned_end_time: string
+  do_master: {
+    id: number
+    do_number: string
+    vehicle_no: string
+  }
+}
+
+interface Product {
+  id: string
+  originalQuantity: number
+  actualQuantity: number
+  product: {
+    name: string
+    unit_weight: number
+  }
+}
 
 export default function LoadingTimer() {
+  const [taskData, setTaskData] = useState<TaskData | null>(null)
+  const [products, setProducts] = useState<Product[]>([])
+  const [elapsedTime, setElapsedTime] = useState("00:00:00")
+  const [loading, setLoading] = useState(true)
+  const params = useSearchParams()
+  const taskId = params.get("id")
+
+  useEffect(() => {
+    if (!taskId) return
+
+    async function fetchData() {
+      setLoading(true)
+
+      const { data: task, error } = await supabase
+        .from("loading_tasks")
+        .select(`
+          id,
+          loading_date,
+          planned_start_time,
+          planned_end_time,
+          do_master:do_id (
+            id,
+            do_number,
+            vehicle_no
+          )
+        `)
+        .eq("id", taskId)
+        .single()
+
+      if (error) {
+        console.error("Task fetch error", error)
+        setLoading(false)
+        return
+      }
+
+      setTaskData(task)
+
+      const { data: productRows, error: prodError } = await supabase
+        .from("do_master_products")
+        .select(`
+          id,
+          quantity,
+          product (
+            name,
+            unit_weight
+          )
+        `)
+        .eq("do_master_id", task.do_master.id)
+
+      if (prodError) {
+        console.error("Products fetch error", prodError)
+      } else {
+        // Initialize products with original quantity as actual quantity
+        const initialProducts = (productRows || []).map((row, index) => ({
+          id: row.id || `product-${index}`,
+          originalQuantity: row.quantity,
+          actualQuantity: row.quantity, // Start with same as original
+          product: row.product,
+        }))
+        setProducts(initialProducts)
+      }
+
+      setLoading(false)
+    }
+
+    fetchData()
+  }, [taskId])
+
+  // Timer effect
+  useEffect(() => {
+    if (!taskData?.planned_start_time) return
+
+    const timer = setInterval(() => {
+      const startTime = new Date(taskData.planned_start_time)
+      const currentTime = new Date()
+      const diffMs = currentTime.getTime() - startTime.getTime()
+
+      if (diffMs > 0) {
+        const hours = Math.floor(diffMs / (1000 * 60 * 60))
+        const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
+        const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
+
+        setElapsedTime(
+          `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`,
+        )
+      } else {
+        setElapsedTime("00:00:00")
+      }
+    }, 1000)
+
+    return () => clearInterval(timer)
+  }, [taskData?.planned_start_time])
+
+  // Handle quantity change
+  const handleQuantityChange = (productId: string, newQuantity: number) => {
+    setProducts((prevProducts) =>
+      prevProducts.map((product) =>
+        product.id === productId ? { ...product, actualQuantity: Math.max(0, newQuantity) } : product,
+      ),
+    )
+  }
+
+  // Calculate total tonnage
+  const totalTonnage = products.reduce((total, product) => {
+    return total + product.actualQuantity * product.product.unit_weight
+  }, 0)
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading task data...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!taskData) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <p className="text-gray-600">Task not found</p>
+          <Link href="/dashboard" className="text-blue-600 hover:underline mt-2 inline-block">
+            Return to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const { loading_date, planned_start_time, do_master } = taskData
+
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="relative max-w-3xl mx-auto p-4">
+      <div className="relative max-w-4xl mx-auto p-4">
         <div className="absolute -top-16 left-1/2 -translate-x-1/2">
           <div className="flex items-center justify-center w-16 h-16 rounded-full border-2 border-gray-300 bg-white">
             <span className="text-xl font-medium text-gray-700">2.2</span>
@@ -19,10 +179,10 @@ export default function LoadingTimer() {
         <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
           <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
             <div className="flex items-center gap-2">
-              <Link href="/loading-form" className="text-gray-500 hover:text-gray-700 md:hidden">
+              <Link href="/dashboard" className="text-gray-500 hover:text-gray-700 md:hidden">
                 <ArrowLeft className="h-5 w-5" />
               </Link>
-              <h1 className="text-xl font-semibold text-gray-900">Loading Task: Timer</h1>
+              <h1 className="text-xl font-semibold text-gray-900">Loading Task</h1>
             </div>
             <div className="flex items-center gap-4">
               <Link href="/account" className="text-blue-500 hover:text-blue-700">
@@ -36,26 +196,38 @@ export default function LoadingTimer() {
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <div>
                 <Label className="text-xs text-gray-500">Date</Label>
-                <p className="text-sm font-medium">6th Dec 2022</p>
+                <p className="text-sm font-medium">
+                  {new Date(loading_date).toLocaleDateString("en-US", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </p>
               </div>
               <div>
                 <Label className="text-xs text-gray-500">Start Time</Label>
                 <div className="flex items-center gap-1">
-                  <p className="text-sm font-medium">12AM</p>
+                  <p className="text-sm font-medium">
+                    {new Date(planned_start_time).toLocaleTimeString("en-US", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                      hour12: true,
+                    })}
+                  </p>
                   <Clock className="h-3.5 w-3.5 text-blue-500" />
                 </div>
               </div>
               <div>
                 <Label className="text-xs text-gray-500">DO No</Label>
                 <div className="flex items-center gap-1">
-                  <p className="text-sm font-medium">X123</p>
+                  <p className="text-sm font-medium">{do_master?.do_number}</p>
                   <Edit className="h-3.5 w-3.5 text-gray-500" />
                 </div>
               </div>
               <div>
                 <Label className="text-xs text-gray-500">Vehicle No</Label>
                 <div className="flex items-center gap-1">
-                  <p className="text-sm font-medium">MH 12 FX 3535</p>
+                  <p className="text-sm font-medium">{do_master?.vehicle_no}</p>
                   <Edit className="h-3.5 w-3.5 text-gray-500" />
                 </div>
               </div>
@@ -76,51 +248,88 @@ export default function LoadingTimer() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-base font-medium">Dispatch Details</h2>
-                <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-600">
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add row
-                </Button>
+                <div className="flex items-center gap-4">
+                  <div className="text-sm text-gray-600">
+                    Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
+                  </div>
+                  <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-600">
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Add row
+                  </Button>
+                </div>
               </div>
               <div className="border rounded-md overflow-hidden">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-gray-50 border-b">
                       <th className="px-3 py-2 text-left font-medium text-gray-500">Product</th>
-                      <th className="px-3 py-2 text-left font-medium text-gray-500">Qty</th>
+                      <th className="px-3 py-2 text-left font-medium text-gray-500">DO Qty</th>
+                      <th className="px-3 py-2 text-left font-medium text-gray-500">Loading Qty</th>
                       <th className="px-3 py-2 text-left font-medium text-gray-500">Unit</th>
                       <th className="px-3 py-2 text-left font-medium text-gray-500">Tonnage</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="border-b">
-                      <td className="px-3 py-2">
-                        <Input value="Steel" className="h-8 text-sm" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input type="number" value="5" className="h-8 text-sm w-16" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input value="Box" className="h-8 text-sm w-16" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input value="35" className="h-8 text-sm w-20" />
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="px-3 py-2">
-                        <Input value="Viro" className="h-8 text-sm" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input type="number" value="1" className="h-8 text-sm w-16" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input value="Box" className="h-8 text-sm w-16" />
-                      </td>
-                      <td className="px-3 py-2">
-                        <Input value="31" className="h-8 text-sm w-20" />
-                      </td>
-                    </tr>
+                    {products.length > 0 ? (
+                      products.map((product, idx) => (
+                        <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
+                          <td className="px-3 py-2">
+                            <div className="text-sm font-medium">{product.product.name}</div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[60px]">
+                              {product.originalQuantity}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Input
+                              type="number"
+                              value={product.actualQuantity}
+                              onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
+                              className={`h-8 text-sm w-20 text-center ${
+                                product.actualQuantity !== product.originalQuantity
+                                  ? product.actualQuantity > product.originalQuantity
+                                    ? "border-orange-300 bg-orange-50"
+                                    : "border-red-300 bg-red-50"
+                                  : "border-green-300 bg-green-50"
+                              }`}
+                              min="0"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="text-sm text-gray-600">Box</div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="text-sm font-medium">
+                              {(product.actualQuantity * product.product.unit_weight).toFixed(2)}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-4 text-center text-gray-500">
+                          No products found
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Legend */}
+              <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-green-50 border border-green-300 rounded"></div>
+                  <span>Matches DO</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-red-50 border border-red-300 rounded"></div>
+                  <span>Less than DO</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-orange-50 border border-orange-300 rounded"></div>
+                  <span>More than DO</span>
+                </div>
               </div>
             </div>
 
@@ -128,7 +337,7 @@ export default function LoadingTimer() {
             <div className="bg-blue-50 border border-blue-100 rounded-md p-3 flex items-center justify-center">
               <div className="text-center">
                 <p className="text-sm text-blue-700 mb-1">Elapsed Time</p>
-                <p className="text-2xl font-bold text-blue-800">00:45:12</p>
+                <p className="text-2xl font-bold text-blue-800">{elapsedTime}</p>
               </div>
             </div>
 
