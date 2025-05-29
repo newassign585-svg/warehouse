@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { supabase } from "@/lib/supabaseClient"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 interface TaskData {
   id: number
@@ -25,6 +27,7 @@ interface TaskData {
 
 interface Product {
   id: string
+  product_id:number
   originalQuantity: number
   actualQuantity: number
   product: {
@@ -40,6 +43,11 @@ export default function LoadingTimer() {
   const [loading, setLoading] = useState(true)
   const params = useSearchParams()
   const taskId = params.get("id")
+
+  const [remark, setRemark] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const router = useRouter()
 
   useEffect(() => {
     if (!taskId) return
@@ -74,7 +82,7 @@ export default function LoadingTimer() {
       const { data: productRows, error: prodError } = await supabase
         .from("do_master_products")
         .select(`
-          id,
+          product_id,
           quantity,
           product (
             name,
@@ -87,8 +95,9 @@ export default function LoadingTimer() {
         console.error("Products fetch error", prodError)
       } else {
         // Initialize products with original quantity as actual quantity
+        console.log('the product row is ',productRows)
         const initialProducts = (productRows || []).map((row, index) => ({
-          id: row.id || `product-${index}`,
+          id: row.product_id || `product-${index}`,
           originalQuantity: row.quantity,
           actualQuantity: row.quantity, // Start with same as original
           product: row.product,
@@ -140,6 +149,78 @@ export default function LoadingTimer() {
   const totalTonnage = products.reduce((total, product) => {
     return total + product.actualQuantity * product.product.unit_weight
   }, 0)
+
+  // Handle submission
+  const handleSubmit = async () => {
+    if (!taskData?.id) {
+      toast.error("Error", { description: "No task data available" })
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      // Step 1: Insert into loading_task_submissions
+      const { data: submission, error: submissionError } = await supabase
+        .from("loading_task_submissions")
+        .insert([
+          {
+            loading_task_id: taskData.id,
+            submit_time: new Date().toISOString(),
+            remark: remark || null,
+          },
+        ])
+        .select()
+        .single()
+
+      if (submissionError) {
+        console.error("Submission error:", submissionError)
+        toast.error("Submission Failed", {
+          description: submissionError.message || "Failed to submit loading task",
+        })
+        setIsSubmitting(false)
+        return
+      }
+
+      // Step 2: Insert products into loading_task_submission_products
+      console.log("the products is ",products)
+      const productSubmissions = products.map((product) => ({
+        loading_task_submission_id: submission.id,
+        product_id: product.id,
+        quantity: product.actualQuantity,
+      }))
+
+      const { error: productsError } = await supabase
+        .from("loading_task_submission_products")
+        .insert(productSubmissions)
+
+      if (productsError) {
+        console.error("Products submission error:", productsError)
+        toast.error("Products Submission Failed", {
+          description: productsError.message || "Failed to submit product quantities",
+        })
+        setIsSubmitting(false)
+        return
+      }
+
+      // Success
+      toast.success("Loading Task Submitted Successfully!", {
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
+      })
+
+      // Redirect after a short delay
+      setTimeout(() => {
+        router.push("/dashboard")
+      }, 1500)
+    } catch (error) {
+      console.error("Unexpected submission error:", error)
+      toast.error("Unexpected Error", {
+        description: "An unexpected error occurred during submission",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -344,16 +425,20 @@ export default function LoadingTimer() {
             {/* Remark */}
             <div>
               <Label htmlFor="remark">Remark</Label>
-              <Textarea id="remark" placeholder="Add any remarks here..." className="min-h-[80px]" />
+              <Textarea
+                id="remark"
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="Add any remarks here..."
+                className="min-h-[80px]"
+              />
             </div>
 
             {/* Action Buttons */}
             <div className="flex justify-center gap-4 pt-2">
-              <Link href="/dashboard">
-                <Button variant="outline" className="w-28">
-                  Submit
-                </Button>
-              </Link>
+              <Button variant="outline" className="w-28" onClick={handleSubmit} disabled={isSubmitting}>
+                {isSubmitting ? "Submitting..." : "Submit"}
+              </Button>
               <Link href="/dashboard">
                 <Button className="w-28">Complete</Button>
               </Link>
