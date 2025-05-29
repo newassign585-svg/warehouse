@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeft, Edit, Package, CheckCircle, AlertCircle } from "lucide-react"
+import { ArrowLeft, Edit, Package, CheckCircle, AlertCircle, Clock, TrendingUp, TrendingDown } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { supabase } from "@/lib/supabaseClient"
 
 interface LoadingTaskData {
@@ -47,10 +47,17 @@ interface SubmissionData {
   remark: string | null
 }
 
+interface TimingAnalysis {
+  status: "early" | "on-time" | "late"
+  timeDifference: string
+  minutesDifference: number
+}
+
 export default function LoadingDetails() {
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
   const [submission, setSubmission] = useState<SubmissionData | null>(null)
+  const [timingAnalysis, setTimingAnalysis] = useState<TimingAnalysis | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,6 +73,43 @@ export default function LoadingDetails() {
 
     fetchLoadingDetails()
   }, [taskId])
+
+  const analyzeSubmissionTiming = (submissionTime: string, plannedEndTime: string): TimingAnalysis => {
+    const submissionDate = new Date(submissionTime)
+    const plannedEndDate = new Date(plannedEndTime)
+
+    const diffMs = submissionDate.getTime() - plannedEndDate.getTime()
+    const diffMinutes = Math.round(diffMs / (1000 * 60))
+
+    let status: "early" | "on-time" | "late"
+    let timeDifference: string
+
+    if (diffMinutes < -5) {
+      status = "early"
+      const absDiff = Math.abs(diffMinutes)
+      if (absDiff >= 60) {
+        const hours = Math.floor(absDiff / 60)
+        const mins = absDiff % 60
+        timeDifference = `${hours}h ${mins}m early`
+      } else {
+        timeDifference = `${absDiff}m early`
+      }
+    } else if (diffMinutes <= 5) {
+      status = "on-time"
+      timeDifference = "On time"
+    } else {
+      status = "late"
+      if (diffMinutes >= 60) {
+        const hours = Math.floor(diffMinutes / 60)
+        const mins = diffMinutes % 60
+        timeDifference = `${hours}h ${mins}m late`
+      } else {
+        timeDifference = `${diffMinutes}m late`
+      }
+    }
+
+    return { status, timeDifference, minutesDifference: diffMinutes }
+  }
 
   const fetchLoadingDetails = async () => {
     try {
@@ -99,8 +143,6 @@ export default function LoadingDetails() {
 
       setTaskData(task)
 
-      console.log("the task data is ",task)
-
       // Fetch DO products (original quantities)
       const { data: doProducts, error: doProductsError } = await supabase
         .from("do_master_products")
@@ -118,9 +160,7 @@ export default function LoadingDetails() {
       if (doProductsError) {
         throw new Error(doProductsError.message)
       }
-      console.log("the do product is ",doProducts)
 
-      // yah tak theek hai.
       // Fetch submission data if exists
       const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
@@ -136,6 +176,10 @@ export default function LoadingDetails() {
       if (!submissionError) {
         setSubmission(submissionData)
 
+        // Analyze timing
+        const timing = analyzeSubmissionTiming(submissionData.submit_time, task.planned_end_time)
+        setTimingAnalysis(timing)
+
         // Fetch actual quantities from submission using product.id
         const { data: submissionProducts, error: submissionProductsError } = await supabase
           .from("loading_task_submission_products")
@@ -149,7 +193,6 @@ export default function LoadingDetails() {
           // Combine DO products with actual quantities using product.id
           const combinedProducts = doProducts.map((doProduct) => {
             const actualProduct = submissionProducts.find((sp) => sp.product_id === doProduct.product.id)
-            console.log("the actualProduct is ",actualProduct)
             const actualQuantity = actualProduct ? actualProduct.quantity : null
 
             return {
@@ -201,6 +244,32 @@ export default function LoadingDetails() {
         return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100">Excess</Badge>
       default:
         return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100">Pending</Badge>
+    }
+  }
+
+  const getTimingBadge = (status: "early" | "on-time" | "late") => {
+    switch (status) {
+      case "early":
+        return (
+          <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">
+            <TrendingUp className="h-3 w-3 mr-1" />
+            Early Completion
+          </Badge>
+        )
+      case "on-time":
+        return (
+          <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+            <CheckCircle className="h-3 w-3 mr-1" />
+            On Time
+          </Badge>
+        )
+      case "late":
+        return (
+          <Badge className="bg-red-100 text-red-800 hover:bg-red-100">
+            <TrendingDown className="h-3 w-3 mr-1" />
+            Late Submission
+          </Badge>
+        )
     }
   }
 
@@ -543,31 +612,124 @@ export default function LoadingDetails() {
               </div>
             </div>
 
-            {/* Submission Details */}
-            {submission && (
-              <Card className="mb-8 bg-green-50 border-green-200">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <CheckCircle className="h-5 w-5 text-green-600" />
-                    <h3 className="font-medium text-green-800">Submission Details</h3>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <span className="text-green-700">Submitted At:</span>
-                      <p className="font-medium text-green-900">
-                        {new Date(submission.submit_time).toLocaleString("en-US", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                          hour: "numeric",
-                          minute: "2-digit",
-                          hour12: true,
-                        })}
-                      </p>
+            {/* Enhanced Submission Details */}
+            {submission && timingAnalysis && (
+              <Card className="mb-8 border-2 border-green-200 shadow-lg">
+                <CardHeader className="bg-gradient-to-r from-green-50 to-blue-50 border-b border-green-200">
+                  <CardTitle className="flex items-center gap-3 text-green-800">
+                    <div className="bg-green-100 p-2 rounded-full">
+                      <CheckCircle className="h-5 w-5 text-green-600" />
                     </div>
-                    <div>
-                      <span className="text-green-700">Total Products:</span>
-                      <p className="font-medium text-green-900">{products.length} items</p>
+                    <span>Task Completion Summary</span>
+                    {getTimingBadge(timingAnalysis.status)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-6">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {/* Timing Analysis */}
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-4 w-4 text-gray-500" />
+                        <span className="text-sm font-medium text-gray-700">Timing Analysis</span>
+                      </div>
+                      <div className="bg-white border border-gray-200 rounded-lg p-4">
+                        <div className="text-center">
+                          <div
+                            className={`text-2xl font-bold mb-1 ${
+                              timingAnalysis.status === "early"
+                                ? "text-blue-600"
+                                : timingAnalysis.status === "on-time"
+                                  ? "text-green-600"
+                                  : "text-red-600"
+                            }`}
+                          >
+                            {timingAnalysis.timeDifference}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {timingAnalysis.status === "early"
+                              ? "Ahead of schedule"
+                              : timingAnalysis.status === "on-time"
+                                ? "Perfect timing"
+                                : "Behind schedule"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Submission Details */}
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Package className="h-4 w-4 text-gray-500" />
+                        <span className="text-sm font-medium text-gray-700">Submission Info</span>
+                      </div>
+                      <div className="space-y-2 text-sm">
+                        <div>
+                          <span className="text-gray-600">Submitted At:</span>
+                          <p className="font-medium text-gray-900">
+                            {new Date(submission.submit_time).toLocaleString("en-US", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
+                            })}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-gray-600">Planned End:</span>
+                          <p className="font-medium text-gray-900">
+                            {new Date(taskData.planned_end_time).toLocaleString("en-US", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
+                            })}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Performance Metrics */}
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <TrendingUp className="h-4 w-4 text-gray-500" />
+                        <span className="text-sm font-medium text-gray-700">Performance</span>
+                      </div>
+                      <div className="space-y-2 text-sm">
+                        <div>
+                          <span className="text-gray-600">Total Products:</span>
+                          <p className="font-medium text-gray-900">{products.length} items</p>
+                        </div>
+                        <div>
+                          <span className="text-gray-600">Tonnage Accuracy:</span>
+                          <p className="font-medium text-gray-900">
+                            {totalDoTonnage === totalActualTonnage ? (
+                              <span className="text-green-600">100% Match</span>
+                            ) : (
+                              <span
+                                className={totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}
+                              >
+                                {((totalActualTonnage / totalDoTonnage) * 100).toFixed(1)}%
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-gray-600">Efficiency:</span>
+                          <p className="font-medium text-gray-900">
+                            {timingAnalysis.status === "early" ? (
+                              <span className="text-blue-600">Excellent</span>
+                            ) : timingAnalysis.status === "on-time" ? (
+                              <span className="text-green-600">Good</span>
+                            ) : (
+                              <span className="text-red-600">Needs Improvement</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </CardContent>
