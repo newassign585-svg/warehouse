@@ -151,76 +151,91 @@ export default function LoadingTimer() {
   }, 0)
 
   // Handle submission
-  const handleSubmit = async () => {
-    if (!taskData?.id) {
+const handleSubmit = async () => {
+  if (!taskData?.id) {
       toast.error("Error", { description: "No task data available" })
       return
-    }
+  }
 
     setIsSubmitting(true)
 
-    try {
-      // Step 1: Insert into loading_task_submissions
-      const { data: submission, error: submissionError } = await supabase
-        .from("loading_task_submissions")
-        .insert([
-          {
-            loading_task_id: taskData.id,
-            submit_time: new Date().toISOString(),
-            remark: remark || null,
-          },
-        ])
-        .select()
+  try {
+    // Step 1: Insert into loading_task_submissions
+    const { data: submission, error: submissionError } = await supabase
+      .from("loading_task_submissions")
+      .insert([
+        {
+          loading_task_id: taskData.id,
+          submit_time: new Date().toISOString(),
+          remark: remark || null,
+        },
+      ])
+      .select()
         .single()
 
-      if (submissionError) {
+    if (submissionError) {
         console.error("Submission error:", submissionError)
-        toast.error("Submission Failed", {
-          description: submissionError.message || "Failed to submit loading task",
+      toast.error("Submission Failed", {
+        description: submissionError.message || "Failed to submit loading task",
         })
         setIsSubmitting(false)
         return
-      }
+    }
 
-      // Step 2: Insert products into loading_task_submission_products
-      console.log("the products is ",products)
-      const productSubmissions = products.map((product) => ({
-        loading_task_submission_id: submission.id,
-        product_id: product.id,
-        quantity: product.actualQuantity,
-      }))
+    // Step 2: Insert products into loading_task_submission_products
+    const productSubmissions = products.map((product) => ({
+      loading_task_submission_id: submission.id,
+      product_id: product.id,
+      quantity: product.actualQuantity,
+    }));
 
-      const { error: productsError } = await supabase
-        .from("loading_task_submission_products")
+    const { error: productsError } = await supabase
+      .from("loading_task_submission_products")
         .insert(productSubmissions)
 
-      if (productsError) {
-        console.error("Products submission error:", productsError)
-        toast.error("Products Submission Failed", {
-          description: productsError.message || "Failed to submit product quantities",
-        })
-        setIsSubmitting(false)
-        return
-      }
-
-      // Success
-      toast.success("Loading Task Submitted Successfully!", {
-        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
-      })
-
-      // Redirect after a short delay
-      setTimeout(() => {
-        router.push("/dashboard")
-      }, 1500)
-    } catch (error) {
-      console.error("Unexpected submission error:", error)
-      toast.error("Unexpected Error", {
-        description: "An unexpected error occurred during submission",
-      })
-    } finally {
-      setIsSubmitting(false)
+    if (productsError) {
+      console.error("Products submission error:", productsError);
+      toast.error("Products Submission Failed", {
+        description: productsError.message || "Failed to submit product quantities",
+      });
+      setIsSubmitting(false);
+      return;
     }
+
+    // ✅ Step 3: Update loading_tasks table to set is_active = false
+    const { error: updateError } = await supabase
+      .from("loading_tasks")
+      .update({ is_active: false })
+      .eq("id", taskData.id);
+
+    if (updateError) {
+      console.error("Failed to update task status:", updateError);
+      toast.error("Task Status Update Failed", {
+        description: updateError.message || "Failed to deactivate the loading task",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Success
+    toast.success("Loading Task Submitted Successfully!", {
+      description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
+    });
+
+    // Redirect after a short delay
+    setTimeout(() => {
+      router.push("/dashboard");
+    }, 1500);
+  } catch (error) {
+    console.error("Unexpected submission error:", error);
+    toast.error("Unexpected Error", {
+      description: "An unexpected error occurred during submission",
+    });
+  } finally {
+    setIsSubmitting(false);
   }
+};
+
 
   if (loading) {
     return (
