@@ -124,8 +124,13 @@ export default function LoadingForm() {
 
     try {
       const today = new Date()
-      const startDateTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
-      const endDateTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
+      const startTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
+      const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000) 
+
+      const endTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
+      const endDateTime = new Date(endTime.getTime() - endTime.getTimezoneOffset() * 60000)
+
+
 
       const { data, error } = await supabase.from("loading_tasks").insert([
         {
