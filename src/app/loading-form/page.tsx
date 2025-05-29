@@ -127,7 +127,7 @@ export default function LoadingForm() {
       const startDateTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
       const endDateTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
 
-      const { error } = await supabase.from("loading_tasks").insert([
+      const { data, error } = await supabase.from("loading_tasks").insert([
         {
           do_id: Number(doId),
           loading_date: new Date(),
@@ -137,9 +137,10 @@ export default function LoadingForm() {
           planned_start_time: startDateTime.toISOString(),
           planned_end_time: endDateTime.toISOString(),
           is_active: true,
-          supervisor_id:dbUser
+          supervisor_id: dbUser,
         },
-      ])
+      ]).select("id") 
+
 
       if (error) {
         console.error("Failed to create loading task:", error.message)
@@ -151,9 +152,8 @@ export default function LoadingForm() {
           description: "Redirecting to loading timer...",
         })
 
-        // Navigate to loading timer after successful submission
         setTimeout(() => {
-          router.push("/loading-timer")
+            router.push(`/loading-timer?id=${data[0].id}`)
         }, 1000)
       }
     } catch (error) {

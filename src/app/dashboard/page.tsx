@@ -1,14 +1,15 @@
+'use client'
 import LoadingDashboard from "@/components/loading-dashboard"
 import DODashboard from "@/components/do-dashboard"
+import { useUser } from "@/lib/user-context"
 
 export default function Dashboard() {
   return <DashboardContent />
 }
 
 function DashboardContent() {
-  // For demo purposes, we'll determine the role based on a simple check
-  // In a real app, this would come from authentication
-  const isDOSupervisor = typeof window !== "undefined" && localStorage.getItem("userRole") === "do_supervisor"
+  const { user, isDOSupervisor } = useUser()
+  console.log("the user data is ",useUser())
 
   if (isDOSupervisor) {
     return <DODashboard />

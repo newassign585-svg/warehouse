@@ -70,12 +70,6 @@ export default function Sidebar() {
       href: "/create-do",
     },
     {
-      id: "do-management",
-      label: "DO Management",
-      icon: FileText,
-      href: "/do-management",
-    },
-    {
       id: "performance",
       label: "My Performance",
       icon: TrendingUp,
