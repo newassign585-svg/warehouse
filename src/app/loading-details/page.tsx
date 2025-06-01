@@ -53,6 +53,28 @@ interface TimingAnalysis {
   minutesDifference: number
 }
 
+interface SnapshotData {
+  id: number
+  snapshot_time: string
+  product_id: number
+  quantity: number
+  product: {
+    name: string
+    unit_weight: number
+  }
+}
+
+interface GroupedSnapshot {
+  snapshot_time: string
+  products: {
+    product_id: number
+    product_name: string
+    quantity: number
+    tonnage: number
+  }[]
+  total_tonnage: number
+}
+
 export default function LoadingDetails() {
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
@@ -60,6 +82,8 @@ export default function LoadingDetails() {
   const [timingAnalysis, setTimingAnalysis] = useState<TimingAnalysis | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [snapshots, setSnapshots] = useState<GroupedSnapshot[]>([])
+  const [showSnapshots, setShowSnapshots] = useState(false)
 
   const searchParams = useSearchParams()
   const taskId = searchParams.get("id")
@@ -111,6 +135,61 @@ export default function LoadingDetails() {
     return { status, timeDifference, minutesDifference: diffMinutes }
   }
 
+  const fetchSnapshots = async () => {
+    if (!taskId) return
+
+    const { data: snapshotData, error } = await supabase
+      .from("loading_snapshots")
+      .select(`
+        id,
+        snapshot_time,
+        product_id,
+        quantity,
+        product (
+          name,
+          unit_weight
+        )
+      `)
+      .eq("loading_task_id", taskId)
+      .order("snapshot_time", { ascending: true })
+
+    if (error) {
+      console.error("Snapshots fetch error:", error)
+      return
+    }
+
+    // Group snapshots by time
+    const groupedSnapshots: GroupedSnapshot[] = []
+    const timeGroups = new Map<string, SnapshotData[]>()
+
+    snapshotData?.forEach((snapshot) => {
+      const timeKey = snapshot.snapshot_time
+      if (!timeGroups.has(timeKey)) {
+        timeGroups.set(timeKey, [])
+      }
+      timeGroups.get(timeKey)?.push(snapshot)
+    })
+
+    timeGroups.forEach((snapshots, time) => {
+      const products = snapshots.map((s) => ({
+        product_id: s.product_id,
+        product_name: s.product.name,
+        quantity: s.quantity,
+        tonnage: s.quantity * s.product.unit_weight,
+      }))
+
+      const total_tonnage = products.reduce((sum, p) => sum + p.tonnage, 0)
+
+      groupedSnapshots.push({
+        snapshot_time: time,
+        products,
+        total_tonnage,
+      })
+    })
+
+    setSnapshots(groupedSnapshots)
+  }
+
   const fetchLoadingDetails = async () => {
     try {
       setLoading(true)
@@ -119,21 +198,21 @@ export default function LoadingDetails() {
       const { data: task, error: taskError } = await supabase
         .from("loading_tasks")
         .select(`
-        id,
-        loading_date,
-        planned_start_time,
-        planned_end_time,
-        bay_number,
-        team_name,
-        invoice_number,
-        is_active,
-        do_master:do_id (
           id,
-          do_number,
-          vehicle_no,
-          do_date
-        )
-      `)
+          loading_date,
+          planned_start_time,
+          planned_end_time,
+          bay_number,
+          team_name,
+          invoice_number,
+          is_active,
+          do_master:do_id (
+            id,
+            do_number,
+            vehicle_no,
+            do_date
+          )
+        `)
         .eq("id", taskId)
         .single()
 
@@ -147,14 +226,14 @@ export default function LoadingDetails() {
       const { data: doProducts, error: doProductsError } = await supabase
         .from("do_master_products")
         .select(`
-        id,
-        quantity,
-        product (
           id,
-          name,
-          unit_weight
-        )
-      `)
+          quantity,
+          product (
+            id,
+            name,
+            unit_weight
+          )
+        `)
         .eq("do_master_id", task.do_master.id)
 
       if (doProductsError) {
@@ -165,10 +244,10 @@ export default function LoadingDetails() {
       const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
         .select(`
-        id,
-        submit_time,
-        remark
-      `)
+          id,
+          submit_time,
+          remark
+        `)
         .eq("loading_task_id", taskId)
         .single()
 
@@ -184,9 +263,9 @@ export default function LoadingDetails() {
         const { data: submissionProducts, error: submissionProductsError } = await supabase
           .from("loading_task_submission_products")
           .select(`
-          product_id,
-          quantity
-        `)
+            product_id,
+            quantity
+          `)
           .eq("loading_task_submission_id", submissionData.id)
 
         if (!submissionProductsError) {
@@ -220,6 +299,9 @@ export default function LoadingDetails() {
 
         setProducts(productsWithoutActual)
       }
+
+      // Fetch snapshots
+      await fetchSnapshots()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch loading details")
     } finally {
@@ -611,6 +693,197 @@ export default function LoadingDetails() {
                 </div>
               </div>
             </div>
+
+            {/* Loading Progress Snapshots */}
+            {snapshots.length > 0 && (
+              <div className="mb-8">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-medium flex items-center gap-2">
+                    <Clock className="h-5 w-5" />
+                    Loading Progress Timeline
+                  </h2>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowSnapshots(!showSnapshots)}
+                    className="text-sm"
+                  >
+                    {showSnapshots ? "Hide Timeline" : "Show Timeline"}
+                  </Button>
+                </div>
+
+                {showSnapshots && (
+                  <div className="space-y-4">
+                    {/* Progress Overview */}
+                    <div className="bg-gradient-to-r from-blue-50 to-green-50 border border-blue-200 rounded-lg p-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
+                        <div>
+                          <div className="text-2xl font-bold text-blue-600">{snapshots.length}</div>
+                          <div className="text-sm text-gray-600">Snapshots Taken</div>
+                        </div>
+                        <div>
+                          <div className="text-2xl font-bold text-green-600">
+                            {snapshots[snapshots.length - 1]?.total_tonnage.toFixed(2) || "0.00"}
+                          </div>
+                          <div className="text-sm text-gray-600">Final Tonnage (tons)</div>
+                        </div>
+                        <div>
+                          <div className="text-2xl font-bold text-purple-600">
+                            {snapshots.length > 1
+                              ? `${(
+                                  (snapshots[snapshots.length - 1]?.total_tonnage || 0) /
+                                    ((new Date(snapshots[snapshots.length - 1]?.snapshot_time).getTime() -
+                                      new Date(snapshots[0]?.snapshot_time).getTime()) /
+                                      (1000 * 60 * 60))
+                                ).toFixed(1)}`
+                              : "0.0"}
+                          </div>
+                          <div className="text-sm text-gray-600">Avg Rate (tons/hr)</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Timeline */}
+                    <div className="space-y-3">
+                      {snapshots.map((snapshot, index) => (
+                        <Card key={index} className="border-l-4 border-l-blue-500">
+                          <CardContent className="p-4">
+                            <div className="flex items-center justify-between mb-3">
+                              <div className="flex items-center gap-3">
+                                <div className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">
+                                  Snapshot {index + 1}
+                                </div>
+                                <div className="text-sm text-gray-600">
+                                  {new Date(snapshot.snapshot_time).toLocaleString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                    hour12: true,
+                                  })}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-lg font-bold text-green-600">
+                                  {snapshot.total_tonnage.toFixed(2)} tons
+                                </div>
+                                {index > 0 && (
+                                  <div className="text-sm text-gray-500">
+                                    +{(snapshot.total_tonnage - snapshots[index - 1].total_tonnage).toFixed(2)} tons
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Progress Bar */}
+                            <div className="mb-3">
+                              <div className="flex justify-between text-xs text-gray-500 mb-1">
+                                <span>Progress</span>
+                                <span>
+                                  {totalDoTonnage > 0
+                                    ? ((snapshot.total_tonnage / totalDoTonnage) * 100).toFixed(1)
+                                    : 0}
+                                  %
+                                </span>
+                              </div>
+                              <div className="w-full bg-gray-200 rounded-full h-2">
+                                <div
+                                  className="bg-gradient-to-r from-blue-500 to-green-500 h-2 rounded-full transition-all duration-300"
+                                  style={{
+                                    width: `${totalDoTonnage > 0 ? Math.min((snapshot.total_tonnage / totalDoTonnage) * 100, 100) : 0}%`,
+                                  }}
+                                ></div>
+                              </div>
+                            </div>
+
+                            {/* Product Details */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                              {snapshot.products.map((product) => (
+                                <div
+                                  key={product.product_id}
+                                  className="bg-gray-50 border border-gray-200 rounded-lg p-3"
+                                >
+                                  <div className="text-sm font-medium text-gray-900 mb-1">{product.product_name}</div>
+                                  <div className="flex justify-between items-center">
+                                    <div className="text-sm text-gray-600">
+                                      <span className="font-medium">{product.quantity}</span> boxes
+                                    </div>
+                                    <div className="text-sm font-medium text-blue-600">
+                                      {product.tonnage.toFixed(2)}t
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Time since last snapshot */}
+                            {index > 0 && (
+                              <div className="mt-3 pt-3 border-t border-gray-200">
+                                <div className="text-xs text-gray-500 flex items-center gap-2">
+                                  <Clock className="h-3 w-3" />
+                                  <span>
+                                    {Math.round(
+                                      (new Date(snapshot.snapshot_time).getTime() -
+                                        new Date(snapshots[index - 1].snapshot_time).getTime()) /
+                                        (1000 * 60),
+                                    )}{" "}
+                                    minutes since last snapshot
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      ))}
+                    </div>
+
+                    {/* Loading Rate Chart */}
+                    {snapshots.length > 1 && (
+                      <Card>
+                        <CardHeader>
+                          <CardTitle className="text-base">Loading Rate Analysis</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="space-y-4">
+                            {snapshots.slice(1).map((snapshot, index) => {
+                              const prevSnapshot = snapshots[index]
+                              const timeDiff =
+                                (new Date(snapshot.snapshot_time).getTime() -
+                                  new Date(prevSnapshot.snapshot_time).getTime()) /
+                                (1000 * 60 * 60) // hours
+                              const tonnageDiff = snapshot.total_tonnage - prevSnapshot.total_tonnage
+                              const rate = timeDiff > 0 ? tonnageDiff / timeDiff : 0
+
+                              return (
+                                <div
+                                  key={index}
+                                  className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0"
+                                >
+                                  <div className="text-sm text-gray-600">Interval {index + 1}</div>
+                                  <div className="flex items-center gap-4">
+                                    <div className="text-sm">
+                                      <span className="text-gray-500">+</span>
+                                      <span className="font-medium">{tonnageDiff.toFixed(2)} tons</span>
+                                    </div>
+                                    <div className="text-sm">
+                                      <span className="text-gray-500">in </span>
+                                      <span className="font-medium">{(timeDiff * 60).toFixed(0)} min</span>
+                                    </div>
+                                    <div className="text-sm font-bold text-blue-600 min-w-[80px] text-right">
+                                      {rate.toFixed(1)} t/hr
+                                    </div>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Enhanced Submission Details */}
             {submission && timingAnalysis && (

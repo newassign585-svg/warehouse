@@ -1,15 +1,15 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X } from "lucide-react"
 import { useUser } from "@/lib/user-context"
+import { Button } from "@/components/ui/button"
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const { user, isLoadingSupervisor, isDOSupervisor, isWareHouseIncharge } = useUser()
-
+  const { user, isLoadingSupervisor, isDOSupervisor } = useUser()
   const [activeItem, setActiveItem] = useState(() => {
     if (pathname.includes("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
@@ -19,23 +19,39 @@ export default function Sidebar() {
     return "dashboard"
   })
 
+  // Add state for mobile sidebar visibility
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
+
+  // Close sidebar when route changes on mobile
+  useEffect(() => {
+    setIsMobileOpen(false)
+  }, [pathname])
+
+  // Close sidebar when screen size changes from mobile to desktop
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 768) {
+        setIsMobileOpen(false)
+      }
+    }
+
+    window.addEventListener("resize", handleResize)
+    return () => window.removeEventListener("resize", handleResize)
+  }, [])
+
   const loadingSupervisorItems = [
     {
       id: "dashboard",
-      label: isWareHouseIncharge ? "Dashboard" : "Loading Dashboard",
+      label: "Loading Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
     },
-    ...(!isWareHouseIncharge
-      ? [
-          {
-            id: "unloading",
-            label: "Unloading Dashboard",
-            icon: Truck,
-            href: "#",
-          },
-        ]
-      : []),
+    {
+      id: "unloading",
+      label: "Unloading Dashboard",
+      icon: Truck,
+      href: "#",
+    },
     {
       id: "performance",
       label: "My Performance",
@@ -70,6 +86,12 @@ export default function Sidebar() {
       href: "/create-do",
     },
     {
+      id: "do-management",
+      label: "DO Management",
+      icon: FileText,
+      href: "/do-management",
+    },
+    {
       id: "performance",
       label: "My Performance",
       icon: TrendingUp,
@@ -92,34 +114,61 @@ export default function Sidebar() {
   const menuItems = isDOSupervisor ? doSupervisorItems : loadingSupervisorItems
 
   return (
-    <div className="w-64 border-r border-gray-200 bg-white">
-      <div className="flex flex-col h-full">
-        <div className="p-4 border-b border-gray-200">
-          <div className="text-sm text-gray-500">Logged in as:</div>
-          <div className="font-medium">{user?.name}</div>
-        </div>
-        <nav className="flex-1 p-4">
-          <ul className="space-y-1">
-            {menuItems.map((item, index) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
-                    activeItem === item.id
-                      ? "bg-gray-100 text-gray-900 font-medium"
-                      : "text-gray-700 hover:bg-gray-50"
-                  }`}
-                  onClick={() => setActiveItem(item.id)}
-                >
-                  <span className="flex-none">{index + 1}.</span>
-                  <item.icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
+    <>
+      {/* Mobile hamburger menu button */}
+      <div className="md:hidden fixed top-4 left-4 z-30">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="p-2 bg-white border border-gray-200 shadow-sm rounded-md"
+          onClick={() => setIsMobileOpen(!isMobileOpen)}
+        >
+          {isMobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </Button>
       </div>
-    </div>
+
+      {/* Overlay for mobile */}
+      {isMobileOpen && (
+        <div className="md:hidden fixed inset-0 bg-black/50 z-20" onClick={() => setIsMobileOpen(false)} />
+      )}
+
+      {/* Sidebar */}
+      <div
+        className={`fixed md:static inset-y-0 left-0 z-20 w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out ${
+          isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+        }`}
+      >
+        <div className="flex flex-col h-full">
+          <div className="p-4 border-b border-gray-200">
+            <div className="text-sm text-gray-500">Logged in as:</div>
+            <div className="font-medium">{user?.name}</div>
+          </div>
+          <nav className="flex-1 p-4 overflow-y-auto">
+            <ul className="space-y-1">
+              {menuItems.map((item, index) => (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
+                      activeItem === item.id
+                        ? "bg-gray-100 text-gray-900 font-medium"
+                        : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                    onClick={() => {
+                      setActiveItem(item.id)
+                      setIsMobileOpen(false)
+                    }}
+                  >
+                    <span className="flex-none">{index + 1}.</span>
+                    <item.icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+      </div>
+    </>
   )
 }

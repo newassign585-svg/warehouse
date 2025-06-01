@@ -146,10 +146,10 @@ export default function DOTable({ dateFilter }: DOTableProps) {
 
   if (loading) {
     return (
-      <div className="border border-gray-200 rounded-md p-8 flex items-center justify-center">
+      <div className="border border-gray-200 rounded-md p-4 md:p-8 flex items-center justify-center">
         <div className="flex items-center space-x-2">
           <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
-          <span className="text-gray-500">Loading delivery orders...</span>
+          <span className="text-gray-500 text-sm md:text-base">Loading delivery orders...</span>
         </div>
       </div>
     )
@@ -157,20 +157,20 @@ export default function DOTable({ dateFilter }: DOTableProps) {
 
   if (error) {
     return (
-      <div className="border border-gray-200 rounded-md p-8 text-center">
-        <div className="text-red-500 mb-2">Error loading data</div>
-        <div className="text-sm text-gray-500">{error}</div>
+      <div className="border border-gray-200 rounded-md p-4 md:p-8 text-center">
+        <div className="text-red-500 mb-2 text-sm md:text-base">Error loading data</div>
+        <div className="text-xs md:text-sm text-gray-500">{error}</div>
       </div>
     )
   }
 
   if (doData.length === 0) {
     return (
-      <div className="border border-gray-200 rounded-md p-8 text-center">
-        <div className="text-gray-500">
+      <div className="border border-gray-200 rounded-md p-4 md:p-8 text-center">
+        <div className="text-gray-500 text-sm md:text-base">
           {dateFilter ? "No delivery orders found for the selected date" : "No delivery orders found"}
         </div>
-        <Link href="/create-do" className="text-blue-600 hover:underline text-sm mt-2 inline-block">
+        <Link href="/create-do" className="text-blue-600 hover:underline text-xs md:text-sm mt-2 inline-block">
           Create your first DO
         </Link>
       </div>
@@ -178,82 +178,150 @@ export default function DOTable({ dateFilter }: DOTableProps) {
   }
 
   return (
-    <div className="border border-gray-200 rounded-md overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-gray-50">
-            <TableHead className="font-medium">DO Number</TableHead>
-            <TableHead className="font-medium">DO Date</TableHead>
-            <TableHead className="font-medium">Vehicle No</TableHead>
-            <TableHead className="font-medium">Client Name</TableHead>
-            <TableHead className="font-medium">Loading Status</TableHead>
-            <TableHead className="font-medium">Assignment</TableHead>
-            {/* <TableHead className="font-medium">Actions</TableHead> */}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {doData.map((row) => (
-            <TableRow key={row.id} className="hover:bg-gray-50 transition-colors">
-              <TableCell>
-                <Link href={`/do-details/${row.id}`} className="text-blue-600 hover:underline font-medium">
-                  {row.do_number}
-                </Link>
-              </TableCell>
-              <TableCell className="text-gray-600">
-                {row.do_date
-                  ? new Date(row.do_date).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })
-                  : "N/A"}
-              </TableCell>
-              <TableCell className="font-medium">{row.vehicle_no || "N/A"}</TableCell>
-              <TableCell>
-                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+    <div className="w-full">
+      {/* Mobile Card Layout - Hidden on desktop */}
+      <div className="block md:hidden space-y-4">
+        {doData.map((row) => (
+          <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+            <div className="flex justify-between items-start mb-3">
+              <Link href={`/do-details/${row.id}`} className="text-blue-600 hover:underline font-semibold text-lg">
+                {row.do_number}
+              </Link>
+              {getStatusBadge(row.loading_status)}
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Date:</span>
+                <span className="font-medium">
+                  {row.do_date
+                    ? new Date(row.do_date).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
+                    : "N/A"}
+                </span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-gray-500">Vehicle:</span>
+                <span className="font-medium">{row.vehicle_no || "N/A"}</span>
+              </div>
+
+              <div className="flex justify-between items-center">
+                <span className="text-gray-500">Client:</span>
+                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
                   {row.client_name || "N/A"}
                 </Badge>
-              </TableCell>
-              <TableCell>{getStatusBadge(row.loading_status)}</TableCell>
-              <TableCell>
+              </div>
+
+              <div className="flex justify-between items-center">
+                <span className="text-gray-500">Assignment:</span>
                 {row.is_assigned ? (
-                  <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+                  <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">
                     <div className="flex items-center space-x-1">
                       <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                       <span>Assigned</span>
                     </div>
                   </Badge>
                 ) : (
-                  <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100">
+                  <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100 text-xs">
                     <div className="flex items-center space-x-1">
                       <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
                       <span>Unassigned</span>
                     </div>
                   </Badge>
                 )}
-              </TableCell>
-              <TableCell>
-                {/* {!row.is_assigned && (
-                  <button
-                    onClick={() => handleAssign(row.id)}
-                    className="text-blue-600 hover:underline text-sm font-medium"
-                  >
-                    Assign
-                  </button>
-                )} */}
-                {row.loading_status === "in-progress" && (
-                  <Link
-                    href={`/loading-timer?id=${row.id}`}
-                    className="text-green-600 hover:underline text-sm font-medium ml-2"
-                  >
-                    View
-                  </Link>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              </div>
+            </div>
+
+            {row.loading_status === "in-progress" && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <Link
+                  href={`/loading-timer?id=${row.id}`}
+                  className="text-green-600 hover:underline text-sm font-medium"
+                >
+                  View Loading Progress →
+                </Link>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop Table Layout - Hidden on mobile */}
+      <div className="hidden md:block border border-gray-200 rounded-md overflow-hidden">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-gray-50">
+                <TableHead className="font-medium whitespace-nowrap">DO Number</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">DO Date</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">Vehicle No</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">Client Name</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">Loading Status</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">Assignment</TableHead>
+                <TableHead className="font-medium whitespace-nowrap">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {doData.map((row) => (
+                <TableRow key={row.id} className="hover:bg-gray-50 transition-colors">
+                  <TableCell className="whitespace-nowrap">
+                    <Link href={`/do-details/${row.id}`} className="text-blue-600 hover:underline font-medium">
+                      {row.do_number}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-gray-600 whitespace-nowrap">
+                    {row.do_date
+                      ? new Date(row.do_date).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })
+                      : "N/A"}
+                  </TableCell>
+                  <TableCell className="font-medium whitespace-nowrap">{row.vehicle_no || "N/A"}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                      {row.client_name || "N/A"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">{getStatusBadge(row.loading_status)}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {row.is_assigned ? (
+                      <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+                        <div className="flex items-center space-x-1">
+                          <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                          <span>Assigned</span>
+                        </div>
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100">
+                        <div className="flex items-center space-x-1">
+                          <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
+                          <span>Unassigned</span>
+                        </div>
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {row.loading_status === "in-progress" && (
+                      <Link
+                        href={`/loading-timer?id=${row.id}`}
+                        className="text-green-600 hover:underline text-sm font-medium"
+                      >
+                        View
+                      </Link>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
     </div>
   )
 }

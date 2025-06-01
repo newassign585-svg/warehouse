@@ -27,7 +27,7 @@ interface TaskData {
 
 interface Product {
   id: string
-  product_id:number
+  product_id: number
   originalQuantity: number
   actualQuantity: number
   product: {
@@ -46,6 +46,7 @@ export default function LoadingTimer() {
 
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isTakingSnapshot, setIsTakingSnapshot] = useState(false)
 
   const router = useRouter()
 
@@ -95,7 +96,7 @@ export default function LoadingTimer() {
         console.error("Products fetch error", prodError)
       } else {
         // Initialize products with original quantity as actual quantity
-        console.log('the product row is ',productRows)
+        console.log("the product row is ", productRows)
         const initialProducts = (productRows || []).map((row, index) => ({
           id: row.product_id || `product-${index}`,
           originalQuantity: row.quantity,
@@ -151,91 +152,133 @@ export default function LoadingTimer() {
   }, 0)
 
   // Handle submission
-const handleSubmit = async () => {
-  if (!taskData?.id) {
+  const handleSubmit = async () => {
+    if (!taskData?.id) {
       toast.error("Error", { description: "No task data available" })
       return
-  }
+    }
 
     setIsSubmitting(true)
 
-  try {
-    // Step 1: Insert into loading_task_submissions
-    const { data: submission, error: submissionError } = await supabase
-      .from("loading_task_submissions")
-      .insert([
-        {
-          loading_task_id: taskData.id,
-          submit_time: new Date().toISOString(),
-          remark: remark || null,
-        },
-      ])
-      .select()
+    try {
+      // Step 1: Insert into loading_task_submissions
+      const { data: submission, error: submissionError } = await supabase
+        .from("loading_task_submissions")
+        .insert([
+          {
+            loading_task_id: taskData.id,
+            submit_time: new Date().toISOString(),
+            remark: remark || null,
+          },
+        ])
+        .select()
         .single()
 
-    if (submissionError) {
+      if (submissionError) {
         console.error("Submission error:", submissionError)
-      toast.error("Submission Failed", {
-        description: submissionError.message || "Failed to submit loading task",
+        toast.error("Submission Failed", {
+          description: submissionError.message || "Failed to submit loading task",
         })
         setIsSubmitting(false)
         return
-    }
+      }
 
-    // Step 2: Insert products into loading_task_submission_products
-    const productSubmissions = products.map((product) => ({
-      loading_task_submission_id: submission.id,
-      product_id: product.id,
-      quantity: product.actualQuantity,
-    }));
+      // Step 2: Insert products into loading_task_submission_products
+      const productSubmissions = products.map((product) => ({
+        loading_task_submission_id: submission.id,
+        product_id: product.id,
+        quantity: product.actualQuantity,
+      }))
 
-    const { error: productsError } = await supabase
-      .from("loading_task_submission_products")
+      const { error: productsError } = await supabase
+        .from("loading_task_submission_products")
         .insert(productSubmissions)
 
-    if (productsError) {
-      console.error("Products submission error:", productsError);
-      toast.error("Products Submission Failed", {
-        description: productsError.message || "Failed to submit product quantities",
-      });
-      setIsSubmitting(false);
-      return;
+      if (productsError) {
+        console.error("Products submission error:", productsError)
+        toast.error("Products Submission Failed", {
+          description: productsError.message || "Failed to submit product quantities",
+        })
+        setIsSubmitting(false)
+        return
+      }
+
+      // ✅ Step 3: Update loading_tasks table to set is_active = false
+      const { error: updateError } = await supabase
+        .from("loading_tasks")
+        .update({ is_active: false })
+        .eq("id", taskData.id)
+
+      if (updateError) {
+        console.error("Failed to update task status:", updateError)
+        toast.error("Task Status Update Failed", {
+          description: updateError.message || "Failed to deactivate the loading task",
+        })
+        setIsSubmitting(false)
+        return
+      }
+
+      // Success
+      toast.success("Loading Task Submitted Successfully!", {
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
+      })
+
+      // Redirect after a short delay
+      setTimeout(() => {
+        router.push("/dashboard")
+      }, 1500)
+    } catch (error) {
+      console.error("Unexpected submission error:", error)
+      toast.error("Unexpected Error", {
+        description: "An unexpected error occurred during submission",
+      })
+    } finally {
+      setIsSubmitting(false)
     }
-
-    // ✅ Step 3: Update loading_tasks table to set is_active = false
-    const { error: updateError } = await supabase
-      .from("loading_tasks")
-      .update({ is_active: false })
-      .eq("id", taskData.id);
-
-    if (updateError) {
-      console.error("Failed to update task status:", updateError);
-      toast.error("Task Status Update Failed", {
-        description: updateError.message || "Failed to deactivate the loading task",
-      });
-      setIsSubmitting(false);
-      return;
-    }
-
-    // Success
-    toast.success("Loading Task Submitted Successfully!", {
-      description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
-    });
-
-    // Redirect after a short delay
-    setTimeout(() => {
-      router.push("/dashboard");
-    }, 1500);
-  } catch (error) {
-    console.error("Unexpected submission error:", error);
-    toast.error("Unexpected Error", {
-      description: "An unexpected error occurred during submission",
-    });
-  } finally {
-    setIsSubmitting(false);
   }
-};
 
+  // Handle taking snapshot
+  const handleTakeSnapshot = async () => {
+    if (!taskData?.id) {
+      toast.error("Error", { description: "No task data available" })
+      return
+    }
+
+    setIsTakingSnapshot(true)
+
+    try {
+      // Prepare snapshot data for all products
+      const snapshotData = products.map((product) => ({
+        loading_task_id: taskData.id,
+        product_id: product.id, // Use the actual product_id from the database
+        quantity: product.actualQuantity,
+        snapshot_time: new Date().toISOString(),
+      }))
+
+      // Insert snapshots into loading_snapshots table
+      const { error: snapshotError } = await supabase.from("loading_snapshots").insert(snapshotData)
+
+      if (snapshotError) {
+        console.error("Snapshot error:", snapshotError)
+        toast.error("Snapshot Failed", {
+          description: snapshotError.message || "Failed to take snapshot",
+        })
+        return
+      }
+
+      // Success
+      toast.success("Snapshot Taken Successfully!", {
+        description: `Captured ${products.length} products at ${new Date().toLocaleTimeString()}`,
+      })
+    } catch (error) {
+      console.error("Unexpected snapshot error:", error)
+      toast.error("Unexpected Error", {
+        description: "An unexpected error occurred while taking snapshot",
+      })
+    } finally {
+      setIsTakingSnapshot(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -451,6 +494,14 @@ const handleSubmit = async () => {
 
             {/* Action Buttons */}
             <div className="flex justify-center gap-4 pt-2">
+              <Button
+                variant="secondary"
+                className="w-32"
+                onClick={handleTakeSnapshot}
+                disabled={isTakingSnapshot || products.length === 0}
+              >
+                {isTakingSnapshot ? "Taking..." : "Take Snapshot"}
+              </Button>
               <Button variant="outline" className="w-28" onClick={handleSubmit} disabled={isSubmitting}>
                 {isSubmitting ? "Submitting..." : "Submit"}
               </Button>
