@@ -2,13 +2,24 @@
 
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeft, Edit, Package, CheckCircle, AlertCircle, Clock, TrendingUp, TrendingDown } from "lucide-react"
+import {
+  ArrowLeft,
+  Edit,
+  Package,
+  CheckCircle,
+  AlertCircle,
+  Clock,
+  TrendingUp,
+  TrendingDown,
+  Users,
+} from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { supabase } from "@/lib/supabaseClient"
 
 interface LoadingTaskData {
@@ -17,7 +28,6 @@ interface LoadingTaskData {
   planned_start_time: string
   planned_end_time: string
   bay_number: string
-  team_name: string
   invoice_number: string
   is_active: boolean
   do_master: {
@@ -75,6 +85,18 @@ interface GroupedSnapshot {
   total_tonnage: number
 }
 
+interface AssignedLoader {
+  loader_id: number
+  assigned_at: string
+  loader: {
+    id: number
+    name: string
+    // phone?: string
+    // email?: string
+    is_active: boolean
+  }
+}
+
 export default function LoadingDetails() {
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
@@ -84,6 +106,7 @@ export default function LoadingDetails() {
   const [error, setError] = useState<string | null>(null)
   const [snapshots, setSnapshots] = useState<GroupedSnapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
+  const [assignedLoaders, setAssignedLoaders] = useState<AssignedLoader[]>([])
 
   const searchParams = useSearchParams()
   const taskId = searchParams.get("id")
@@ -190,6 +213,30 @@ export default function LoadingDetails() {
     setSnapshots(groupedSnapshots)
   }
 
+  const fetchAssignedLoaders = async () => {
+    if (!taskId) return
+
+    const { data, error } = await supabase
+      .from("loading_task_loaders")
+      .select(`
+        loader_id,
+        assigned_at,
+        loader:loaders (
+          id,
+          name,
+          is_active
+        )
+      `)
+      .eq("loading_task_id", taskId)
+      .order("assigned_at", { ascending: true })
+
+    if (error) {
+      console.error("Error fetching assigned loaders:", error)
+    } else {
+      setAssignedLoaders(data || [])
+    }
+  }
+
   const fetchLoadingDetails = async () => {
     try {
       setLoading(true)
@@ -203,7 +250,6 @@ export default function LoadingDetails() {
           planned_start_time,
           planned_end_time,
           bay_number,
-          team_name,
           invoice_number,
           is_active,
           do_master:do_id (
@@ -300,13 +346,22 @@ export default function LoadingDetails() {
         setProducts(productsWithoutActual)
       }
 
-      // Fetch snapshots
-      await fetchSnapshots()
+      // Fetch snapshots and assigned loaders
+      await Promise.all([fetchSnapshots(), fetchAssignedLoaders()])
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch loading details")
     } finally {
       setLoading(false)
     }
+  }
+
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
   }
 
   const getQuantityStatus = (doQty: number, actualQty: number | null) => {
@@ -491,11 +546,43 @@ export default function LoadingDetails() {
               </div>
             </div>
 
-            {/* Team and Invoice Info */}
+            {/* Team Members and Invoice Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
               <div>
-                <Label className="text-gray-500 text-xs">Team Name</Label>
-                <p className="text-sm font-medium">{taskData.team_name}</p>
+                <div className="flex items-center gap-2 mb-3">
+                  <Users className="h-4 w-4 text-gray-600" />
+                  <Label className="text-gray-500 text-xs">Team Members ({assignedLoaders.length})</Label>
+                </div>
+
+                {assignedLoaders.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {assignedLoaders.map((assignment) => (
+                      <Badge
+                        key={assignment.loader_id}
+                        variant="secondary"
+                        className="flex items-center gap-2 px-3 py-1.5"
+                      >
+                        <Avatar className="h-5 w-5">
+                          <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
+                        </Avatar>
+                        <span className="text-sm">{assignment.loader.name}</span>
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-500 italic">No team members assigned</p>
+                )}
+
+                {assignedLoaders.length > 0 && (
+                  <p className="text-xs text-gray-400 mt-2">
+                    Assigned on{" "}
+                    {new Date(assignedLoaders[0]?.assigned_at).toLocaleDateString("en-US", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </p>
+                )}
               </div>
               <div>
                 <Label className="text-gray-500 text-xs">Invoice Number</Label>

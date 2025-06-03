@@ -13,17 +13,6 @@ import { toast } from "sonner"
 import { supabase } from "@/lib/supabaseClient" 
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
-// const productCodes = [
-//   { value: "STEEL001", label: "Steel Coil 7kg" },
-//   { value: "STEEL002", label: "Steel Rod 12mm" },
-//   { value: "STEEL003", label: "Steel Plate 5mm" },
-//   { value: "VIRO001", label: "Viro Bar Standard" },
-//   { value: "VIRO002", label: "Viro Bar Heavy" },
-//   { value: "IRON001", label: "Iron Rod 8mm" },
-//   { value: "IRON002", label: "Iron Rod 10mm" },
-//   { value: "CEMENT001", label: "Portland Cement" },
-//   { value: "CEMENT002", label: "Quick Set Cement" },
-// ]
 
 const useProductCodes = () => {
   const [productCodes, setProductCodes] = useState<{ value: string, label: string }[]>([])
@@ -61,6 +50,7 @@ export default function CreateDO() {
     doDate: new Date().toISOString().split("T")[0],
     vehicleNo: "",
     clientName: "",
+    invoiceNumber:""
   })
 
   const [products, setProducts] = useState([{ id: 1, productCode: "", quantity: "" }])
@@ -92,6 +82,7 @@ export default function CreateDO() {
           do_date: formData.doDate,
           vehicle_no: formData.vehicleNo,
           client_name: formData.clientName,
+          invoice_number: formData.invoiceNumber
         },
       ])
       .select() // This is important to get back the inserted ID
@@ -145,6 +136,7 @@ export default function CreateDO() {
       doDate: new Date().toISOString().split("T")[0],
       vehicleNo: "",
       clientName: "",
+      invoiceNumber:" "
     })
     setProducts([{ id: 1, productCode: "", quantity: "" }])
 
@@ -250,6 +242,18 @@ export default function CreateDO() {
                       value={formData.clientName}
                       onChange={(e) => handleInputChange("clientName", e.target.value)}
                       placeholder="Enter client name"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="invoiceNumber">Invoice Number</Label>
+                    <Input
+                      id="Invoice Number"
+                      value={formData.invoiceNumber}
+                      onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
+                      placeholder="Enter invoice number"
                       required
                       disabled={isSubmitting}
                     />

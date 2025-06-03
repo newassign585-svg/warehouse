@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeft, Plus, Edit, Clock } from "lucide-react"
+import { ArrowLeft, Plus, Edit, Clock, Users, X } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { supabase } from "@/lib/supabaseClient"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -36,6 +39,20 @@ interface Product {
   }
 }
 
+interface Loader {
+  id: number
+  name: string
+  // phone?: string
+  // email?: string
+  is_active: boolean
+}
+
+interface AssignedLoader {
+  loader_id: number
+  assigned_at: string
+  loader: Loader
+}
+
 export default function LoadingTimer() {
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<Product[]>([])
@@ -43,6 +60,12 @@ export default function LoadingTimer() {
   const [loading, setLoading] = useState(true)
   const params = useSearchParams()
   const taskId = params.get("id")
+
+  // Team members state
+  const [assignedLoaders, setAssignedLoaders] = useState<AssignedLoader[]>([])
+  const [availableLoaders, setAvailableLoaders] = useState<Loader[]>([])
+  const [showLoaderSelector, setShowLoaderSelector] = useState(false)
+  const [loadersLoading, setLoadersLoading] = useState(false)
 
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -95,12 +118,10 @@ export default function LoadingTimer() {
       if (prodError) {
         console.error("Products fetch error", prodError)
       } else {
-        // Initialize products with original quantity as actual quantity
-        console.log("the product row is ", productRows)
         const initialProducts = (productRows || []).map((row, index) => ({
           id: row.product_id || `product-${index}`,
           originalQuantity: row.quantity,
-          actualQuantity: row.quantity, // Start with same as original
+          actualQuantity: row.quantity,
           product: row.product,
         }))
         setProducts(initialProducts)
@@ -111,6 +132,128 @@ export default function LoadingTimer() {
 
     fetchData()
   }, [taskId])
+
+  // Fetch assigned loaders
+  useEffect(() => {
+    if (!taskId) return
+
+    const fetchAssignedLoaders = async () => {
+      const { data, error } = await supabase
+        .from("loading_task_loaders")
+        .select(`
+          loader_id,
+          assigned_at,
+          loader:loaders (
+            id,
+            name,
+            is_active
+          )
+        `)
+        .eq("loading_task_id", taskId)
+
+      if (error) {
+        console.error("Error fetching assigned loaders:", error)
+      } else {
+        setAssignedLoaders(data || [])
+      }
+    }
+
+    fetchAssignedLoaders()
+  }, [taskId])
+
+  // Fetch available loaders when selector is opened
+  const fetchAvailableLoaders = async () => {
+    setLoadersLoading(true)
+
+    const { data: allLoaders, error } = await supabase.from("loaders").select("*").eq("is_active", true).order("name")
+
+    if (error) {
+      console.error("Error fetching loaders:", error)
+      toast.error("Failed to load available team members")
+    } else {
+      // Filter out already assigned loaders
+      const assignedLoaderIds = assignedLoaders.map((al) => al.loader_id)
+      const available = (allLoaders || []).filter((loader) => !assignedLoaderIds.includes(loader.id))
+      setAvailableLoaders(available)
+    }
+
+    setLoadersLoading(false)
+  }
+
+  // Handle opening loader selector
+  const handleOpenLoaderSelector = () => {
+    setShowLoaderSelector(true)
+    fetchAvailableLoaders()
+  }
+
+  // Add loader to task
+  const addLoaderToTask = async (loader: Loader) => {
+    try {
+      const { error } = await supabase.from("loading_task_loaders").insert({
+        loading_task_id: Number(taskId),
+        loader_id: loader.id,
+      })
+
+      if (error) {
+        console.error("Error adding loader:", error)
+        toast.error("Failed to add team member")
+        return
+      }
+
+      // Update local state
+      const newAssignment: AssignedLoader = {
+        loader_id: loader.id,
+        assigned_at: new Date().toISOString(),
+        loader: loader,
+      }
+
+      setAssignedLoaders((prev) => [...prev, newAssignment])
+      setAvailableLoaders((prev) => prev.filter((l) => l.id !== loader.id))
+      setShowLoaderSelector(false)
+
+      toast.success(`${loader.name} added to the team`)
+    } catch (error) {
+      console.error("Unexpected error adding loader:", error)
+      toast.error("Failed to add team member")
+    }
+  }
+
+  // Remove loader from task
+  const removeLoaderFromTask = async (loaderId: number) => {
+    try {
+      const { error } = await supabase
+        .from("loading_task_loaders")
+        .delete()
+        .eq("loading_task_id", Number(taskId))
+        .eq("loader_id", loaderId)
+
+      if (error) {
+        console.error("Error removing loader:", error)
+        toast.error("Failed to remove team member")
+        return
+      }
+
+      // Update local state
+      const removedLoader = assignedLoaders.find((al) => al.loader_id === loaderId)
+      setAssignedLoaders((prev) => prev.filter((al) => al.loader_id !== loaderId))
+
+      if (removedLoader) {
+        toast.success(`${removedLoader.loader.name} removed from the team`)
+      }
+    } catch (error) {
+      console.error("Unexpected error removing loader:", error)
+      toast.error("Failed to remove team member")
+    }
+  }
+
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
+  }
 
   // Timer effect
   useEffect(() => {
@@ -161,7 +304,6 @@ export default function LoadingTimer() {
     setIsSubmitting(true)
 
     try {
-      // Step 1: Insert into loading_task_submissions
       const { data: submission, error: submissionError } = await supabase
         .from("loading_task_submissions")
         .insert([
@@ -183,7 +325,6 @@ export default function LoadingTimer() {
         return
       }
 
-      // Step 2: Insert products into loading_task_submission_products
       const productSubmissions = products.map((product) => ({
         loading_task_submission_id: submission.id,
         product_id: product.id,
@@ -203,7 +344,6 @@ export default function LoadingTimer() {
         return
       }
 
-      // ✅ Step 3: Update loading_tasks table to set is_active = false
       const { error: updateError } = await supabase
         .from("loading_tasks")
         .update({ is_active: false })
@@ -218,12 +358,10 @@ export default function LoadingTimer() {
         return
       }
 
-      // Success
       toast.success("Loading Task Submitted Successfully!", {
         description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
       })
 
-      // Redirect after a short delay
       setTimeout(() => {
         router.push("/dashboard")
       }, 1500)
@@ -247,15 +385,13 @@ export default function LoadingTimer() {
     setIsTakingSnapshot(true)
 
     try {
-      // Prepare snapshot data for all products
       const snapshotData = products.map((product) => ({
         loading_task_id: taskData.id,
-        product_id: product.id, // Use the actual product_id from the database
+        product_id: product.id,
         quantity: product.actualQuantity,
         snapshot_time: new Date().toISOString(),
       }))
 
-      // Insert snapshots into loading_snapshots table
       const { error: snapshotError } = await supabase.from("loading_snapshots").insert(snapshotData)
 
       if (snapshotError) {
@@ -266,7 +402,6 @@ export default function LoadingTimer() {
         return
       }
 
-      // Success
       toast.success("Snapshot Taken Successfully!", {
         description: `Captured ${products.length} products at ${new Date().toLocaleTimeString()}`,
       })
@@ -377,10 +512,93 @@ export default function LoadingTimer() {
                 </Badge>
               </div>
               <div className="flex items-end">
-                <Button variant="outline" size="sm" className="text-xs h-7 gap-1">
+                <Button variant="outline" size="sm" className="text-xs h-7 gap-1" onClick={handleOpenLoaderSelector}>
                   <Plus className="h-3.5 w-3.5" /> Add member
                 </Button>
               </div>
+            </div>
+
+            {/* Team Members Section */}
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <Users className="h-4 w-4 text-gray-600" />
+                <Label className="text-sm font-medium">Team Members ({assignedLoaders.length})</Label>
+              </div>
+
+              {assignedLoaders.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {assignedLoaders.map((assignment) => (
+                    <Badge
+                      key={assignment.loader_id}
+                      variant="secondary"
+                      className="flex items-center gap-2 px-3 py-1.5"
+                    >
+                      <Avatar className="h-5 w-5">
+                        <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm">{assignment.loader.name}</span>
+                      <button
+                        onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                        className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
+                        title="Remove from team"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 italic">No team members assigned yet</p>
+              )}
+
+              {/* Loader Selector Modal */}
+              {showLoaderSelector && (
+                <Card className="mt-3 border-2 border-blue-200">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm">Add Team Member</CardTitle>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowLoaderSelector(false)}
+                        className="h-6 w-6 p-0"
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <ScrollArea className="h-48">
+                      {loadersLoading ? (
+                        <div className="flex items-center justify-center p-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                          <span className="ml-2 text-sm text-gray-600">Loading available members...</span>
+                        </div>
+                      ) : availableLoaders.length === 0 ? (
+                        <p className="text-sm text-gray-500 text-center p-4">No additional team members available</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {availableLoaders.map((loader) => (
+                            <button
+                              key={loader.id}
+                              onClick={() => addLoaderToTask(loader)}
+                              className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
+                            >
+                              <Avatar className="h-8 w-8">
+                                <AvatarFallback className="text-sm">{getInitials(loader.name)}</AvatarFallback>
+                              </Avatar>
+                              <div className="flex-1 text-left">
+                                <p className="text-sm font-medium">{loader.name}</p>
+                                {/* {loader.phone && <p className="text-xs text-gray-500">{loader.phone}</p>} */}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
             </div>
 
             {/* Dispatch Details */}

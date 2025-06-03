@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { Loader2 } from "lucide-react"
+import { Loader2, Package } from "lucide-react"
 
 interface DOEntry {
   id: number
@@ -17,6 +17,9 @@ interface DOEntry {
   is_assigned: boolean
   assigned_to?: string
   loading_status: "pending" | "in-progress" | "completed"
+  total_tonnage: number
+  total_quantity: number
+  product_count: number
 }
 
 interface DOTableProps {
@@ -34,12 +37,22 @@ export default function DOTable({ dateFilter }: DOTableProps) {
     async function fetchDOs() {
       setLoading(true)
       try {
-        // Start with the base query - fetch DO data with loading tasks
+        // Start with the base query - fetch DO data with loading tasks and products
         let query = supabase.from("do_master").select(`
             *,
             loading_tasks (
               id,
               is_active
+            ),
+            do_master_products (
+              id,
+              quantity,
+              product (
+                id,
+                name,
+                unit_weight,
+                product_code
+              )
             )
           `)
 
@@ -56,7 +69,7 @@ export default function DOTable({ dateFilter }: DOTableProps) {
           throw new Error(error.message)
         }
 
-        // Process the data to determine loading status
+        // Process the data to determine loading status and calculate tonnage
         const processedData = (data || []).map((doItem: any) => {
           let loading_status: "pending" | "in-progress" | "completed" = "pending"
 
@@ -72,6 +85,22 @@ export default function DOTable({ dateFilter }: DOTableProps) {
             }
           }
 
+          // Calculate total tonnage and quantity from products
+          let total_tonnage = 0
+          let total_quantity = 0
+          let product_count = 0
+
+          if (doItem.do_master_products && doItem.do_master_products.length > 0) {
+            doItem.do_master_products.forEach((productItem: any) => {
+              const quantity = productItem.quantity || 0
+              const unit_weight = productItem.product?.unit_weight || 0
+
+              total_quantity += quantity
+              total_tonnage += quantity * unit_weight
+              product_count += 1
+            })
+          }
+
           return {
             id: doItem.id,
             do_number: doItem.do_number,
@@ -82,6 +111,9 @@ export default function DOTable({ dateFilter }: DOTableProps) {
             is_assigned: doItem.is_assigned,
             assigned_to: doItem.assigned_to,
             loading_status,
+            total_tonnage: Math.round(total_tonnage * 100) / 100, // Round to 2 decimal places
+            total_quantity,
+            product_count,
           }
         })
 
@@ -112,7 +144,7 @@ export default function DOTable({ dateFilter }: DOTableProps) {
         return (
           <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">
             <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+              <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
               <span>In Progress</span>
             </div>
           </Badge>
@@ -216,7 +248,28 @@ export default function DOTable({ dateFilter }: DOTableProps) {
                 </Badge>
               </div>
 
+              {/* Tonnage Information */}
+              <div className="flex justify-between items-center pt-2 border-t border-gray-100">
+                <span className="text-gray-500 flex items-center gap-1">
+                  <Package className="h-3 w-3" />
+                  Products:
+                </span>
+                <span className="font-medium text-gray-900">{row.product_count} items</span>
+              </div>
+
               <div className="flex justify-between items-center">
+                <span className="text-gray-500">Total Quantity:</span>
+                <span className="font-medium text-gray-900">{row.total_quantity} boxes</span>
+              </div>
+
+              <div className="flex justify-between items-center">
+                <span className="text-gray-500">Total Tonnage:</span>
+                <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">
+                  {row.total_tonnage} tons
+                </Badge>
+              </div>
+
+              <div className="flex justify-between items-center pt-2 border-t border-gray-100">
                 <span className="text-gray-500">Assignment:</span>
                 {row.is_assigned ? (
                   <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">
@@ -260,6 +313,9 @@ export default function DOTable({ dateFilter }: DOTableProps) {
                 <TableHead className="font-medium whitespace-nowrap">DO Date</TableHead>
                 <TableHead className="font-medium whitespace-nowrap">Vehicle No</TableHead>
                 <TableHead className="font-medium whitespace-nowrap">Client Name</TableHead>
+                <TableHead className="font-medium whitespace-nowrap text-center">Products</TableHead>
+                <TableHead className="font-medium whitespace-nowrap text-center">Total Quantity</TableHead>
+                <TableHead className="font-medium whitespace-nowrap text-center">Total Tonnage</TableHead>
                 <TableHead className="font-medium whitespace-nowrap">Loading Status</TableHead>
                 <TableHead className="font-medium whitespace-nowrap">Assignment</TableHead>
                 <TableHead className="font-medium whitespace-nowrap">Actions</TableHead>
@@ -286,6 +342,22 @@ export default function DOTable({ dateFilter }: DOTableProps) {
                   <TableCell className="whitespace-nowrap">
                     <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
                       {row.client_name || "N/A"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <div className="flex items-center justify-center gap-1">
+                      <Package className="h-4 w-4 text-gray-500" />
+                      <span className="font-medium">{row.product_count}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Badge variant="outline" className="bg-gray-50 text-gray-700 border-gray-300">
+                      {row.total_quantity} boxes
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">
+                      {row.total_tonnage} tons
                     </Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{getStatusBadge(row.loading_status)}</TableCell>

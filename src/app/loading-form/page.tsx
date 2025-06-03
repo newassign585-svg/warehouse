@@ -4,7 +4,7 @@ import type React from "react"
 
 import { useEffect, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, X, Plus, Users } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,9 +12,19 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
+
+interface Loader {
+  id: number
+  name: string
+  phone?: string
+  email?: string
+  is_active: boolean
+}
 
 export default function LoadingForm() {
   const { user, isWareHouseIncharge } = useUser()
@@ -26,13 +36,18 @@ export default function LoadingForm() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUser, setDbUser] = useState(null)
 
+  // Loaders state
+  const [loaders, setLoaders] = useState<Loader[]>([])
+  const [selectedLoaders, setSelectedLoaders] = useState<Loader[]>([])
+  const [loadersLoading, setLoadersLoading] = useState(false)
+  const [showLoaderSelector, setShowLoaderSelector] = useState(false)
+
   // Form data state
   const [formData, setFormData] = useState({
     doNumber: "",
     invoiceNumber: "",
     vehicleNo: "",
     bayNumber: "",
-    teamName: "",
     plannedStartTime: "",
     plannedEndTime: "",
   })
@@ -62,6 +77,7 @@ export default function LoadingForm() {
           ...prev,
           doNumber: data.do_number || "",
           vehicleNo: data.vehicle_no || "",
+          invoiceNumber: data.invoice_number || "",
         }))
       }
       setLoading(false)
@@ -70,18 +86,14 @@ export default function LoadingForm() {
     fetchDO()
   }, [doId, supabase])
 
-    useEffect(() => {
+  useEffect(() => {
     const fetchDbUser = async () => {
       if (!user) return
 
-      const { data, error } = await supabase
-        .from('users') // public.user table
-        .select('*')
-        .eq('auth_id', user.id) // match auth_id to Supabase Auth user ID
-        .single()
+      const { data, error } = await supabase.from("users").select("*").eq("auth_id", user.id).single()
 
       if (error) {
-        console.error('Error fetching DB user:', error)
+        console.error("Error fetching DB user:", error)
       } else {
         setDbUser(data.id)
       }
@@ -90,8 +102,46 @@ export default function LoadingForm() {
     fetchDbUser()
   }, [user])
 
+  // Fetch loaders from database
+  useEffect(() => {
+    const fetchLoaders = async () => {
+      setLoadersLoading(true)
+      const { data, error } = await supabase.from("loaders").select("*").eq("is_active", true).order("name")
+
+      if (error) {
+        console.error("Error fetching loaders:", error)
+        toast.error("Failed to load team members")
+      } else {
+        setLoaders(data || [])
+      }
+      setLoadersLoading(false)
+    }
+
+    fetchLoaders()
+  }, [supabase])
+
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
+  }
+
+  const addLoader = (loader: Loader) => {
+    if (!selectedLoaders.find((l) => l.id === loader.id)) {
+      setSelectedLoaders([...selectedLoaders, loader])
+    }
+    setShowLoaderSelector(false)
+  }
+
+  const removeLoader = (loaderId: number) => {
+    setSelectedLoaders(selectedLoaders.filter((l) => l.id !== loaderId))
+  }
+
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
   }
 
   const handleSubmit = async (e: React.MouseEvent) => {
@@ -103,12 +153,15 @@ export default function LoadingForm() {
       !formData.invoiceNumber ||
       !formData.vehicleNo ||
       !formData.bayNumber ||
-      !formData.teamName ||
       !formData.plannedStartTime ||
-      !formData.plannedEndTime
+      !formData.plannedEndTime ||
+      selectedLoaders.length === 0
     ) {
       toast.error("Validation Error", {
-        description: "Please fill in all required fields.",
+        description:
+          selectedLoaders.length === 0
+            ? "Please select at least one team member."
+            : "Please fill in all required fields.",
       })
       return
     }
@@ -125,46 +178,63 @@ export default function LoadingForm() {
     try {
       const today = new Date()
       const startTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
-      const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000) 
+      const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000)
 
       const endTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
       const endDateTime = new Date(endTime.getTime() - endTime.getTimezoneOffset() * 60000)
 
+      // Step 1: Create loading task without team
+      const { data: loadingTaskData, error: loadingTaskError } = await supabase
+        .from("loading_tasks")
+        .insert([
+          {
+            do_id: Number(doId),
+            loading_date: new Date(),
+            invoice_number: formData.invoiceNumber,
+            bay_number: formData.bayNumber,
+            planned_start_time: startDateTime.toISOString(),
+            planned_end_time: endDateTime.toISOString(),
+            is_active: true,
+            supervisor_id: dbUser,
+          },
+        ])
+        .select("id")
+        .single()
 
-
-      const { data, error } = await supabase.from("loading_tasks").insert([
-        {
-          do_id: Number(doId),
-          loading_date: new Date(),
-          invoice_number: formData.invoiceNumber,
-          bay_number: formData.bayNumber,
-          team_name: formData.teamName,
-          planned_start_time: startDateTime.toISOString(),
-          planned_end_time: endDateTime.toISOString(),
-          is_active: true,
-          supervisor_id: dbUser,
-        },
-      ]).select("id") 
-
-
-      if (error) {
-        console.error("Failed to create loading task:", error.message)
-        toast.error("Failed to create loading task", {
-          description: error.message,
-        })
-      } else {
-        toast.success("Loading task created successfully", {
-          description: "Redirecting to loading timer...",
-        })
-
-        setTimeout(() => {
-            router.push(`/loading-timer?id=${data[0].id}`)
-        }, 1000)
+      if (loadingTaskError) {
+        throw new Error(loadingTaskError.message)
       }
+
+      const loadingTaskId = loadingTaskData.id
+
+      // Step 2: Insert selected loaders into loading_task_loaders table
+      const loaderAssignments = selectedLoaders.map((loader) => ({
+        loading_task_id: loadingTaskId,
+        loader_id: loader.id,
+      }))
+
+      const { error: loadersError } = await supabase.from("loading_task_loaders").insert(loaderAssignments)
+
+      if (loadersError) {
+        // If loader assignment fails, we should ideally rollback the loading task
+        // For now, we'll just log the error and continue
+        console.error("Failed to assign loaders:", loadersError.message)
+        toast.error("Warning", {
+          description: "Loading task created but some team members couldn't be assigned.",
+        })
+      }
+
+      toast.success("Loading task created successfully", {
+        description: `Assigned ${selectedLoaders.length} team member(s). Redirecting to loading timer...`,
+      })
+
+      setTimeout(() => {
+        router.push(`/loading-timer?id=${loadingTaskId}`)
+      }, 1000)
     } catch (error) {
       console.error("Unexpected error:", error)
-      toast.error("Unexpected Error", {
-        description: "An unexpected error occurred. Please try again.",
+      toast.error("Failed to create loading task", {
+        description: error instanceof Error ? error.message : "An unexpected error occurred.",
       })
     } finally {
       setIsSubmitting(false)
@@ -202,7 +272,7 @@ export default function LoadingForm() {
           </div>
 
           <div className="p-6 space-y-6">
-            {/* DO Details Card - Show if DO ID is provided and data is loaded */}
+            {/* DO Details Card */}
             {doId && doData && (
               <Card className="bg-blue-50 border-blue-200">
                 <CardHeader className="pb-3">
@@ -274,6 +344,8 @@ export default function LoadingForm() {
                   value={formData.invoiceNumber}
                   onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
                   placeholder="Enter invoice number"
+                  readOnly={!!doData}
+                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
                   disabled={isSubmitting}
                 />
               </div>
@@ -334,27 +406,102 @@ export default function LoadingForm() {
                 </div>
               </div>
 
+              {/* Team Selection */}
               <div>
-                <Label htmlFor="teamName">Select Team</Label>
-                <Select
-                  value={formData.teamName}
-                  onValueChange={(value) => handleInputChange("teamName", value)}
-                  disabled={isSubmitting}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select team" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="team-a">Team A</SelectItem>
-                    <SelectItem value="team-b">Team B</SelectItem>
-                    <SelectItem value="team-c">Team C</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label className="flex items-center gap-2">
+                  <Users className="h-4 w-4" />
+                  Select Team Members
+                  <span className="text-red-500">*</span>
+                </Label>
+
+                {/* Selected Loaders Display */}
+                <div className="mt-2 space-y-2">
+                  {selectedLoaders.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedLoaders.map((loader) => (
+                        <Badge key={loader.id} variant="secondary" className="flex items-center gap-2 px-3 py-1">
+                          <Avatar className="h-5 w-5">
+                            <AvatarFallback className="text-xs">{getInitials(loader.name)}</AvatarFallback>
+                          </Avatar>
+                          <span className="text-sm">{loader.name}</span>
+                          <button
+                            onClick={() => removeLoader(loader.id)}
+                            className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
+                            disabled={isSubmitting}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Add Team Member Button */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowLoaderSelector(!showLoaderSelector)}
+                    disabled={isSubmitting || loadersLoading}
+                    className="w-full justify-center"
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
+                  </Button>
+
+                  {/* Loader Selector */}
+                  {showLoaderSelector && (
+                    <Card className="border-2 border-blue-200">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">Available Team Members</CardTitle>
+                      </CardHeader>
+                      <CardContent className="pt-0">
+                        <ScrollArea className="h-48">
+                          {loadersLoading ? (
+                            <div className="flex items-center justify-center p-4">
+                              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                              <span className="ml-2 text-sm text-gray-600">Loading team members...</span>
+                            </div>
+                          ) : loaders.length === 0 ? (
+                            <p className="text-sm text-gray-500 text-center p-4">No team members available</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {loaders
+                                .filter((loader) => !selectedLoaders.find((sl) => sl.id === loader.id))
+                                .map((loader) => (
+                                  <button
+                                    key={loader.id}
+                                    onClick={() => addLoader(loader)}
+                                    className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
+                                  >
+                                    <Avatar className="h-8 w-8">
+                                      <AvatarFallback className="text-sm">{getInitials(loader.name)}</AvatarFallback>
+                                    </Avatar>
+                                    <div className="flex-1 text-left">
+                                      <p className="text-sm font-medium">{loader.name}</p>
+                                      {loader.phone && <p className="text-xs text-gray-500">{loader.phone}</p>}
+                                    </div>
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </ScrollArea>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {selectedLoaders.length > 0 && (
+                    <p className="text-xs text-gray-500">{selectedLoaders.length} team member(s) selected</p>
+                  )}
+                </div>
               </div>
             </div>
 
             <div className="flex justify-center pt-4">
-              <Button className="w-32 rounded-full" onClick={handleSubmit} disabled={isSubmitting}>
+              <Button
+                className="w-32 rounded-full"
+                onClick={handleSubmit}
+                disabled={isSubmitting || selectedLoaders.length === 0}
+              >
                 {isSubmitting ? "Starting..." : "Start"}
               </Button>
             </div>
