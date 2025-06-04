@@ -1,13 +1,7 @@
 "use client"
 
-import {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  type ReactNode,
-} from "react"
-import { useRouter } from "next/navigation"
+import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import { useRouter, usePathname } from "next/navigation"
 import { supabase } from "@/lib/supabaseClient"
 
 type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "Warehouse Incharge"
@@ -19,6 +13,8 @@ interface User {
   employeeId: string
   shift?: string
   email?: string
+  phone?: string
+  teamPriority?: number
 }
 
 interface UserContextType {
@@ -29,70 +25,79 @@ interface UserContextType {
   isAdmin: boolean
   isViewer: boolean
   isWareHouseIncharge: boolean
+  isLoader: boolean
   logout: () => Promise<void>
   isLoading: boolean
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined)
 
-function normalizeRole(dbRole: string): UserRole {
-  switch (dbRole.toLowerCase()) {
-    case "do supervisor":
-      return "do_supervisor"
-    case "loading sv":
-      return "loading_supervisor"
-    case "admin":
-      return "admin"
-    case "readonly":
-      return "viewer"
-    case "warehouse incharge":
-      return "Warehouse Incharge" 
-    default:
-      return "viewer"
+// Helper function to get cookie value
+function getCookie(name: string): string | null {
+  if (typeof window === "undefined") return null
+
+  const value = `; ${document.cookie}`
+  const parts = value.split(`; ${name}=`)
+  if (parts.length === 2) {
+    const cookieValue = parts.pop()?.split(";").shift()
+    return cookieValue ? decodeURIComponent(cookieValue) : null
   }
+  return null
+}
+
+// Helper function to clear auth cookies
+function clearAuthCookies() {
+  if (typeof window === "undefined") return
+
+  const cookiesToClear = ["auth-session", "auth-user", "auth-token"]
+  cookiesToClear.forEach((name) => {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+  })
+
+  // Verify cookies were cleared
 }
 
 export function UserProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const router = useRouter()
+  const pathname = usePathname()
 
   useEffect(() => {
-    async function getInitialSession() {
-      setIsLoading(true)
+    function getInitialSession() {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
 
-        if (session) {
-          const { data: userData, error } = await supabase
-            .from("users")
-            .select("*")
-            .eq("auth_id", session.user.id)
-            .single()
+        const userCookie = getCookie("auth-user")
+        const sessionCookie = getCookie("auth-session")
 
-          if (userData && !error) {
-            setUser({
-              id: session.user.id,
-              name: userData.name || session.user.email?.split("@")[0] || "User",
-              role: normalizeRole(userData.role || ""),
-              employeeId: userData.emp_id || session.user.email || "",
-              email: session.user.email,
-              shift: userData.shift,
-            })
-          } else {
-            setUser({
-              id: session.user.id,
-              name: "User",
-              role: "viewer",
-              employeeId: session.user.email || "",
-              email: session.user.email,
-            })
+
+        if (userCookie && sessionCookie) {
+          const userData = JSON.parse(userCookie)
+          const sessionData = JSON.parse(sessionCookie)
+
+          if (sessionData.expires_at && sessionData.expires_at < Math.floor(Date.now() / 1000)) {
+            clearAuthCookies()
+            setUser(null)
+            setIsLoading(false)
+            return
           }
+
+
+
+          setUser(userData)
+
+          // Only redirect if on login page and no redirectTo parameter
+          if (pathname === "/" && !window.location.search.includes("redirectTo")) {
+            setTimeout(() => {
+              router.push("/dashboard")
+            }, 100)
+          }
+        } else {
+          setUser(null)
         }
       } catch (error) {
-        console.error("Error getting session:", error)
+        clearAuthCookies()
+        setUser(null)
       } finally {
         setIsLoading(false)
       }
@@ -102,31 +107,53 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event) => {
-      if (event === "SIGNED_OUT") {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+
+      if (event === "SIGNED_OUT" || !session) {
+        clearAuthCookies()
         setUser(null)
-        router.push("/")
+        if (pathname !== "/") {
+          router.push("/")
+        }
       }
     })
 
     return () => {
       subscription.unsubscribe()
     }
-  }, [router])
+  }, [router, pathname])
 
+  // Role-based boolean helpers
   const isLoadingSupervisor = user?.role === "loading_supervisor"
   const isDOSupervisor = user?.role === "do_supervisor"
   const isAdmin = user?.role === "admin"
   const isViewer = user?.role === "viewer"
-  const isWareHouseIncharge  = user?.role==="Warehouse Incharge"
+  const isWareHouseIncharge = user?.role === "warehouse_incharge"
+  const isLoader = user?.role === "loader"
 
   const logout = async () => {
     try {
-      await supabase.auth.signOut()
+      setIsLoading(true)
+      console.log("🚪 [CONTEXT] Logging out...")
+
+      // Clear cookies first
+      console.log("🍪 [CONTEXT] Cookies before clearing:", document.cookie)
+      clearAuthCookies()
+      console.log("🍪 [CONTEXT] Cookies after clearing:", document.cookie)
+
+      // Optional: Sign out from Supabase (commented out since we're using cookie-based auth)
+      // const { error } = await supabase.auth.signOut()
+      // if (error) {
+      //   console.error("❌ [CONTEXT] Logout error:", error)
+      // } else {
+      //   console.log("✅ [CONTEXT] Logout successful")
+      // }
+
       setUser(null)
       router.push("/")
     } catch (error) {
-      console.error("Error logging out:", error)
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -139,8 +166,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
         isDOSupervisor,
         isAdmin,
         isViewer,
-        logout,
         isWareHouseIncharge,
+        isLoader,
+        logout,
         isLoading,
       }}
     >

@@ -1,143 +1,164 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
-import { createMiddlewareClient } from "@supabase/auth-helpers-nextjs"
 
-// Define your protected routes and required roles
+// Define protected routes and their required roles
 const protectedRoutes: { [key: string]: string[] } = {
-  "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin"], // Added dashboard
-  "/create-do": ["do_supervisor"],
-  "/do-management": ["do_supervisor"],
-  "/loading-form": ["loading_supervisor"],
-  "/loading-timer": ["loading_supervisor"],
-  "/loading-detail": ["loading_supervisor"], // Added this route
+  "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
+  "/create-do": ["do_supervisor", "admin"],
+  "/do-management": ["do_supervisor", "admin"],
+  "/loading-form": ["loading_supervisor", "admin"],
+  "/loading-timer": ["loading_supervisor", "admin"],
+  "/loading-details": ["loading_supervisor", "admin", "viewer"],
+  "/account": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
 }
 
+// Public routes that should never be protected
+const publicRoutes = ["/", "/login", "/signup", "/auth", "/reset-password", "/verify-email", "/debug-cookies"]
+
+// Updated role normalization to match your database schema
 function normalizeRole(dbRole: string): string {
   if (!dbRole) return "viewer"
-  
-  const normalized = dbRole.trim().toLowerCase()
-  
-  // Direct mapping based on your actual DB roles
-  const roleMap: { [key: string]: string } = {
-    "loading sv": "loading_supervisor",
-    "do supervisor": "do_supervisor", 
-    "warehouse incharge": "viewer",
-    "readonly": "viewer",
-    "admin": "admin"
+
+  switch (dbRole) {
+    case "ReadOnly":
+      return "viewer"
+    case "Loading SV":
+      return "loading_supervisor"
+    case "DO Supervisor":
+      return "do_supervisor"
+    case "Warehouse Incharge":
+      return "warehouse_incharge"
+    case "Loader":
+      return "loader"
+    default:
+      console.warn(`Unknown role: ${dbRole}, defaulting to viewer`)
+      return "viewer"
   }
-  
-  return roleMap[normalized] || "viewer"
 }
 
-export async function middleware(request: NextRequest) {
-  // TEMPORARY: Always log to see if middleware runs
-  console.log("🚀 MIDDLEWARE RUNNING for:", request.nextUrl.pathname)
-  
-  // TEMPORARY: Let's see what's in the session
-  const res = NextResponse.next()
-  const supabase = createMiddlewareClient({ req: request, res })
-  
-  const { data: { session }, error } = await supabase.auth.getSession()
-  
-  console.log("📋 Session check:", {
-    hasSession: !!session,
-    userId: session?.user?.id,
-    error: error?.message
-  })
-  
-  // TEMPORARY: Allow everything for now
-  return res
-  
-  /* 
-  try {
-  // TEMPORARY: Allow everything for now
-  return res
-  
-  /* COMMENTED OUT FOR DEBUGGING
-  try {
-    const res = NextResponse.next()
-    const supabase = createMiddlewareClient({ req: request, res })
-    
-    const pathname = request.nextUrl.pathname
-    console.log("🔍 Checking path:", pathname)
-    
-    // Check if route needs protection
-    if (!isProtectedRoute(pathname)) {
-      console.log("✅ Public route, allowing access")
-      return res
-    }
-    
-    // Get session
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-    
-    if (sessionError) {
-      console.log("❌ Session error:", sessionError)
-      return NextResponse.redirect(new URL("/", request.url))
-    }
-    
-    if (!session) {
-      console.log("❌ No session, redirecting to login")
-      return NextResponse.redirect(new URL("/", request.url))
-    }
-    
-    console.log("✅ Session found for user:", session.user.id)
-    
-    // Get user role
-    const { data: userData, error: userError } = await supabase
-      .from("users")
-      .select("role")
-      .eq("auth_id", session.user.id)
-      .single()
-    
-    if (userError || !userData) {
-      console.log("❌ User data error:", userError)
-      return NextResponse.redirect(new URL("/", request.url))
-    }
-    
-    const rawRole = userData.role
-    const normalizedRole = normalizeRole(rawRole)
-    
-    console.log("👤 Raw role from DB:", rawRole)
-    console.log("🔄 Normalized role:", normalizedRole)
-    
-    // Check permissions
-    if (!hasPermission(pathname, normalizedRole)) {
-      console.log("❌ No permission for this route")
-      return NextResponse.redirect(new URL("/dashboard", request.url))
-    }
-    
-    console.log("✅ Access granted!")
-    return res
-    
-  } catch (error) {
-    console.log("💥 Middleware error:", error)
-    return NextResponse.redirect(new URL("/", request.url))
-  }
-  */
-}
-
+// Check if route is protected
 function isProtectedRoute(pathname: string): boolean {
-  return Object.keys(protectedRoutes).some(route => 
-    pathname === route || pathname.startsWith(route + "/")
-  )
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/api") ||
+    pathname.startsWith("/auth") ||
+    pathname.includes(".") ||
+    pathname === "/favicon.ico" ||
+    pathname.startsWith("/public")
+  ) {
+    return false
+  }
+
+  if (publicRoutes.includes(pathname)) {
+    return false
+  }
+
+  return Object.keys(protectedRoutes).some((route) => pathname === route || pathname.startsWith(route + "/"))
 }
 
+// Check if user has permission for the route
 function hasPermission(pathname: string, userRole: string): boolean {
-  const matchingRoute = Object.keys(protectedRoutes).find(route =>
-    pathname === route || pathname.startsWith(route + "/")
+  const matchingRoute = Object.keys(protectedRoutes).find(
+    (route) => pathname === route || pathname.startsWith(route + "/"),
   )
-  
+
   if (!matchingRoute) return true
-  
+
   const requiredRoles = protectedRoutes[matchingRoute]
-  console.log("🔐 Required roles:", requiredRoles)
-  console.log("👤 User role:", userRole)
-  
   return requiredRoles.includes(userRole)
 }
 
+// Helper function to get cookie value
+function getCookie(request: NextRequest, name: string): string | null {
+  const cookie = request.cookies.get(name)
+  return cookie ? decodeURIComponent(cookie.value) : null
+}
+
+// Helper function to parse and validate session from cookies
+function getSessionFromCookies(request: NextRequest) {
+  try {
+    const sessionCookie = getCookie(request, "auth-session")
+    const userCookie = getCookie(request, "auth-user")
+    const tokenCookie = getCookie(request, "auth-token")
+
+
+
+    if (!sessionCookie || !userCookie || !tokenCookie) {
+      return null
+    }
+
+    const session = JSON.parse(sessionCookie)
+    const user = JSON.parse(userCookie)
+
+    // Check if session is expired
+    if (session.expires_at && session.expires_at < Math.floor(Date.now() / 1000)) {
+      return null
+    }
+
+
+    return { session, user }
+  } catch (error) {
+    return null
+  }
+}
+
+export async function middleware(request: NextRequest) {
+  try {
+    const pathname = request.nextUrl.pathname
+
+
+    // Skip middleware for non-protected routes
+    if (!isProtectedRoute(pathname)) {
+      return NextResponse.next()
+    }
+
+
+    // Log all cookies to see what's available
+    const cookies = request.cookies.getAll()
+
+
+    // Get session from cookies (no API calls!)
+    const authData = getSessionFromCookies(request)
+
+    if (!authData) {
+      const redirectUrl = new URL("/", request.url)
+      redirectUrl.searchParams.set("redirectTo", pathname)
+      return NextResponse.redirect(redirectUrl)
+    }
+
+    const { session, user } = authData
+
+
+    // Check if user is active (assuming this is stored in the user cookie)
+    if (user.isActive === false) {
+      const redirectUrl = new URL("/", request.url)
+      redirectUrl.searchParams.set("error", "account_inactive")
+      return NextResponse.redirect(redirectUrl)
+    }
+
+    const userRole = user.role
+    console.log(`👤 [MIDDLEWARE] User role: ${userRole}`)
+
+    // Check permissions
+    if (!hasPermission(pathname, userRole)) {
+      return NextResponse.redirect(new URL("/dashboard", request.url))
+    }
+
+
+    // Add user info to headers
+    const response = NextResponse.next()
+    response.headers.set("x-user-role", userRole)
+    response.headers.set("x-user-id", user.id)
+    response.headers.set("x-user-name", user.name || "")
+
+    return response
+  } catch (error) {
+    const redirectUrl = new URL("/", request.url)
+    redirectUrl.searchParams.set("redirectTo", request.nextUrl.pathname)
+    return NextResponse.redirect(redirectUrl)
+  }
+}
+
 export const config = {
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.jpg$|.*\\.svg$|api/).*)'
-  ]
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|public|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 }

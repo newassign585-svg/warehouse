@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const { user, isLoadingSupervisor, isDOSupervisor } = useUser()
+  const { user, isLoadingSupervisor, isDOSupervisor, logout } = useUser()
   const [activeItem, setActiveItem] = useState(() => {
     if (pathname.includes("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
@@ -39,36 +39,48 @@ export default function Sidebar() {
     return () => window.removeEventListener("resize", handleResize)
   }, [])
 
+  const handleLogout = async () => {
+    console.log("🚪 [SIDEBAR] Logout button clicked")
+    setIsMobileOpen(false)
+    await logout()
+  }
+
   const loadingSupervisorItems = [
     {
       id: "dashboard",
       label: "Loading Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
+      isLink: true,
     },
     {
       id: "unloading",
       label: "Unloading Dashboard",
       icon: Truck,
       href: "#",
+      isLink: true,
     },
     {
       id: "performance",
       label: "My Performance",
       icon: TrendingUp,
       href: "/performance",
+      isLink: true,
     },
     {
       id: "profile",
       label: "Profile",
       icon: User,
       href: "/profile",
+      isLink: true,
     },
     {
       id: "logout",
       label: "Logout",
       icon: LogOut,
       href: "/",
+      isLink: false, // This is not a link, it's a button action
+      action: handleLogout,
     },
   ]
 
@@ -78,36 +90,43 @@ export default function Sidebar() {
       label: "DO Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
+      isLink: true,
     },
     {
       id: "create-do",
       label: "Create DO",
       icon: Plus,
       href: "/create-do",
+      isLink: true,
     },
     {
       id: "do-management",
       label: "DO Management",
       icon: FileText,
       href: "/do-management",
+      isLink: true,
     },
     {
       id: "performance",
       label: "My Performance",
       icon: TrendingUp,
       href: "/performance",
+      isLink: true,
     },
     {
       id: "profile",
       label: "Profile",
       icon: User,
       href: "/profile",
+      isLink: true,
     },
     {
       id: "logout",
       label: "Logout",
       icon: LogOut,
       href: "/",
+      isLink: false, // This is not a link, it's a button action
+      action: handleLogout,
     },
   ]
 
@@ -147,22 +166,42 @@ export default function Sidebar() {
             <ul className="space-y-1">
               {menuItems.map((item, index) => (
                 <li key={item.id}>
-                  <Link
-                    href={item.href}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
-                      activeItem === item.id
-                        ? "bg-gray-100 text-gray-900 font-medium"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
-                    onClick={() => {
-                      setActiveItem(item.id)
-                      setIsMobileOpen(false)
-                    }}
-                  >
-                    <span className="flex-none">{index + 1}.</span>
-                    <item.icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                  </Link>
+                  {item.isLink ? (
+                    <Link
+                      href={item.href}
+                      className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
+                        activeItem === item.id
+                          ? "bg-gray-100 text-gray-900 font-medium"
+                          : "text-gray-700 hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        setActiveItem(item.id)
+                        setIsMobileOpen(false)
+                      }}
+                    >
+                      <span className="flex-none">{index + 1}.</span>
+                      <item.icon className="h-4 w-4" />
+                      <span>{item.label}</span>
+                    </Link>
+                  ) : (
+                    <button
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
+                        activeItem === item.id
+                          ? "bg-gray-100 text-gray-900 font-medium"
+                          : "text-gray-700 hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        setActiveItem(item.id)
+                        if (item.action) {
+                          item.action()
+                        }
+                      }}
+                    >
+                      <span className="flex-none">{index + 1}.</span>
+                      <item.icon className="h-4 w-4" />
+                      <span>{item.label}</span>
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

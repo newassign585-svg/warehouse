@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -29,28 +29,51 @@ const formSchema = z.object({
   shift: z.string().min(1, "Please select a shift"),
 })
 
-export default function LoginForm() {
-  const [isLoading, setIsLoading] = useState(false)
-  const router = useRouter()
-  const { setUser } = useUser()
+type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "warehouse_incharge" | "loader"
 
 function normalizeRole(dbRole: string): UserRole {
-  switch (dbRole.toLowerCase()) {
-    case "do supervisor":
-      return "do_supervisor"
-    case "loading sv":
-      return "loading_supervisor"
-    case "admin":
-      return "admin"
-    case "readonly":
+  if (!dbRole) return "viewer"
+
+  switch (dbRole) {
+    case "ReadOnly":
       return "viewer"
-    case "warehouse incharge":
-      return "Warehouse Incharge"
+    case "Loading SV":
+      return "loading_supervisor"
+    case "DO Supervisor":
+      return "do_supervisor"
+    case "Warehouse Incharge":
+      return "warehouse_incharge"
+    case "Loader":
+      return "loader"
     default:
+      console.warn(`Unknown role: ${dbRole}, defaulting to viewer`)
       return "viewer"
   }
 }
 
+// Helper function to set secure cookies
+function setCookie(name: string, value: string, days = 7) {
+  const expires = new Date()
+  expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000)
+
+  const cookieValue = `${name}=${encodeURIComponent(value)}; expires=${expires.toUTCString()}; path=/; SameSite=Lax; Secure=${window.location.protocol === "https:"}`
+  document.cookie = cookieValue
+
+}
+
+// Helper function to clear cookies
+function clearAuthCookies() {
+  const cookiesToClear = ["auth-session", "auth-user", "auth-token"]
+  cookiesToClear.forEach((name) => {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+  })
+}
+
+export default function LoginForm() {
+  const [isLoading, setIsLoading] = useState(false)
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { setUser } = useUser()
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -61,55 +84,112 @@ function normalizeRole(dbRole: string): UserRole {
     },
   })
 
+  async function onSubmit(values: z.infer<typeof formSchema>) {
+    setIsLoading(true)
 
-async function onSubmit(values: z.infer<typeof formSchema>) {
-  setIsLoading(true)
+    try {
 
-  try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: values.employeeId,
-      password: values.password,
-    })
+      clearAuthCookies()
 
-    if (error) throw error
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: values.employeeId,
+        password: values.password,
+      })
 
-    const { user } = data
+      if (authError) {
+        throw new Error(authError.message)
+      }
 
-    const { data: userProfile, error: userProfileError } = await supabase
-      .from("users")
-      .select("*")
-      .eq("auth_id", user.id)
-      .single()
+      if (!authData.user || !authData.session) {
+        throw new Error("No user data or session returned")
+      }
 
-    if (userProfileError) throw userProfileError
 
-    const userData = {
-      id: user.id,
-      name: userProfile.name,
-      role: normalizeRole(userProfile.role),
-      employeeId: userProfile.emp_id,
-      shift: values.shift,
-      phone: userProfile.phone_number,
-      teamPriority: userProfile.team_priority,
+      // Fetch user profile
+      const { data: userProfile, error: profileError } = await supabase
+        .from("users")
+        .select("*")
+        .eq("auth_id", authData.user.id)
+        .single()
+
+      if (profileError) {
+        throw new Error("Failed to fetch user profile. Please contact administrator.")
+      }
+
+      if (!userProfile) {
+        throw new Error("User profile not found. Please contact administrator.")
+      }
+
+
+      // Create user data object
+      const userData = {
+        id: authData.user.id,
+        name: userProfile.name || authData.user.email?.split("@")[0] || "User",
+        role: normalizeRole(userProfile.role),
+        employeeId: userProfile.emp_id || authData.user.email || "",
+        shift: values.shift,
+        email: authData.user.email,
+        phone: userProfile.phone_number,
+        teamPriority: userProfile.team_priority,
+      }
+      const sessionData = {
+        user: userData,
+        session: {
+          access_token: authData.session.access_token,
+          refresh_token: authData.session.refresh_token,
+          expires_at: authData.session.expires_at,
+          user_id: authData.user.id,
+        },
+        timestamp: Date.now(),
+      }
+
+      // Set cookies with session data
+      setCookie("auth-session", JSON.stringify(sessionData.session), 7)
+      setCookie("auth-user", JSON.stringify(userData), 7)
+      setCookie("auth-token", authData.session.access_token, 7)
+
+
+
+      setUser(userData)
+
+      toast.success("Login Successful!", {
+        description: `Welcome back, ${userData.name}`,
+      })
+
+      // Get redirect URL
+      const redirectTo = searchParams.get("redirectTo") || "/dashboard"
+
+      // Small delay to ensure cookies are set
+      await new Promise((resolve) => setTimeout(resolve, 500))
+
+      // Use router.push for navigation
+      router.push(redirectTo)
+    } catch (error: any) {
+
+      // Clear cookies on error
+      clearAuthCookies()
+
+      let errorMessage = "Please check your credentials and try again."
+
+      if (error.message.includes("Invalid login credentials")) {
+        errorMessage = "Invalid employee ID or password."
+      } else if (error.message.includes("Email not confirmed")) {
+        errorMessage = "Please confirm your email address."
+      } else if (error.message.includes("Too many requests")) {
+        errorMessage = "Too many login attempts. Please try again later."
+      } else if (error.message.includes("Failed to fetch user profile")) {
+        errorMessage = "Account setup incomplete. Please contact administrator."
+      } else if (error.message.includes("User profile not found")) {
+        errorMessage = "User profile not found. Please contact administrator."
+      }
+
+      toast.error("Login Failed", {
+        description: errorMessage,
+      })
+    } finally {
+      setIsLoading(false)
     }
-
-    setUser(userData)
-    console.log("the final user data be",userData)
-
-    toast.success("Login Successful!", {
-      description: `Welcome back, ${userData.name}`,
-    })
-
-    router.push("/dashboard")
-  } catch (error: any) {
-    console.error("Login failed:", error)
-    toast.error("Login Failed", {
-      description: error?.message || "Please check your credentials and try again.",
-    })
-  } finally {
-    setIsLoading(false)
   }
-}
 
   return (
     <Form {...form}>
@@ -121,7 +201,11 @@ async function onSubmit(values: z.infer<typeof formSchema>) {
             <FormItem>
               <FormLabel>Name/ Employee ID</FormLabel>
               <FormControl>
-                <Input placeholder="Try 'DOS001' for DO Supervisor or 'LS001' for Loading Supervisor" {...field} />
+                <Input
+                  placeholder="Try 'DOS001' for DO Supervisor or 'LS001' for Loading Supervisor"
+                  {...field}
+                  disabled={isLoading}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -135,7 +219,7 @@ async function onSubmit(values: z.infer<typeof formSchema>) {
             <FormItem>
               <FormLabel>Password</FormLabel>
               <FormControl>
-                <Input type="password" placeholder="" {...field} />
+                <Input type="password" placeholder="Enter your password" {...field} disabled={isLoading} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -148,7 +232,7 @@ async function onSubmit(values: z.infer<typeof formSchema>) {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Select Shift</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+              <Select onValueChange={field.onChange} defaultValue={field.value} disabled={isLoading}>
                 <FormControl>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select Shift" />

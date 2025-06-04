@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
   title: "Shraddha Enterprise",
-  description: "Loading and DO Management System",
+  description: "Loading Management System",
 }
 
 export default function RootLayout({
