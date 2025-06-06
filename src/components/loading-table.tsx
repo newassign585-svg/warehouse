@@ -347,7 +347,7 @@ export default function LoadingTable() {
           {/* Mobile Layout */}
           <div className="block md:hidden">
             {isWareHouseIncharge ? (
-              <div className="space-y-4 p-4">
+              <div className="space-y-3 p-3">
                 {loading ? (
                   <div className="flex items-center justify-center p-6">
                     <div className="flex items-center space-x-2 text-gray-500">
@@ -362,39 +362,44 @@ export default function LoadingTable() {
                   </div>
                 ) : (
                   warehouseDOData.map((row) => (
-                    <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-                      <div className="flex justify-between items-start mb-3">
-                        <div className="flex items-center space-x-2">
-                          <Package className="h-4 w-4 text-gray-500" />
-                          <span className="font-semibold text-lg">{row.do_number}</span>
+                    <div
+                      key={row.id}
+                      className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm w-full min-w-0"
+                    >
+                      <div className="flex justify-between items-start gap-2 mb-3">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <Package className="h-4 w-4 text-gray-500 flex-shrink-0" />
+                          <span className="font-semibold text-base truncate">{row.do_number}</span>
                         </div>
-                        {row.is_assigned ? (
-                          <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
-                            <div className="flex items-center space-x-1">
-                              <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                              <span>Assigned</span>
-                            </div>
-                          </Badge>
-                        ) : (
-                          <Button
-                            onClick={() => handleAssignClick(row)}
-                            variant="outline"
-                            size="sm"
-                            className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                          >
-                            <User className="h-3 w-3 mr-1" />
-                            Assign
-                          </Button>
-                        )}
+                        <div className="flex-shrink-0">
+                          {row.is_assigned ? (
+                            <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">
+                              <div className="flex items-center space-x-1">
+                                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                <span>Assigned</span>
+                              </div>
+                            </Badge>
+                          ) : (
+                            <Button
+                              onClick={() => handleAssignClick(row)}
+                              variant="outline"
+                              size="sm"
+                              className="text-blue-600 border-blue-200 hover:bg-blue-50 text-xs px-2 py-1"
+                            >
+                              <User className="h-3 w-3 mr-1" />
+                              Assign
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-gray-500 flex items-center">
-                            <Calendar className="h-3 w-3 mr-1" />
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="flex justify-between items-center gap-1">
+                          <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
+                            <Calendar className="h-3 w-3" />
                             Date:
                           </span>
-                          <span className="font-medium">
+                          <span className="font-medium text-right truncate text-xs">
                             {new Date(row.do_date).toLocaleDateString("en-US", {
                               month: "short",
                               day: "numeric",
@@ -403,25 +408,29 @@ export default function LoadingTable() {
                           </span>
                         </div>
 
-                        <div className="flex justify-between">
-                          <span className="text-gray-500 flex items-center">
-                            <Truck className="h-3 w-3 mr-1" />
+                        <div className="flex justify-between items-center gap-1">
+                          <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
+                            <Truck className="h-3 w-3" />
                             Vehicle:
                           </span>
                           <Link
                             href={row.is_assigned ? `/loading-timer?id=${row.id}` : `/loading-details?id=${row.id}`}
-                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                            className="text-blue-600 hover:underline font-medium text-right truncate text-xs"
                           >
                             {row.vehicle_no}
                           </Link>
                         </div>
 
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-500 flex items-center">
-                            <User className="h-3 w-3 mr-1" />
+                        <div className="col-span-2 flex justify-between items-center gap-2 pt-2 border-t border-gray-100">
+                          <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
+                            <User className="h-3 w-3" />
                             Client:
                           </span>
-                          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
+                          <Badge
+                            variant="outline"
+                            className="bg-blue-50 text-blue-700 border-blue-200 text-xs max-w-[60%] truncate"
+                            title={row.client_name}
+                          >
                             {row.client_name}
                           </Badge>
                         </div>
@@ -431,7 +440,7 @@ export default function LoadingTable() {
                 )}
               </div>
             ) : (
-              <div className="space-y-4 p-4">
+              <div className="space-y-3 p-3">
                 {loadingData.length === 0 ? (
                   <div className="text-center p-8 text-gray-500">
                     <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
@@ -439,25 +448,28 @@ export default function LoadingTable() {
                   </div>
                 ) : (
                   loadingData.map((row, index) => (
-                    <div key={index} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-                      <div className="flex justify-between items-start mb-3">
+                    <div
+                      key={index}
+                      className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm w-full min-w-0"
+                    >
+                      <div className="flex justify-between items-start gap-2 mb-3">
                         <Link
                           href={
                             row.status === "in-progress"
                               ? `/loading-timer?id=${row.id}`
                               : `/loading-details?id=${row.id}`
                           }
-                          className="text-blue-600 hover:text-blue-800 hover:underline font-semibold text-lg flex items-center"
+                          className="text-blue-600 hover:underline font-semibold text-base flex items-center gap-2 min-w-0 flex-1"
                         >
-                          <Truck className="h-4 w-4 mr-2" />
-                          {row.vehicleNo}
+                          <Truck className="h-4 w-4 flex-shrink-0" />
+                          <span className="truncate">{row.vehicleNo}</span>
                         </Link>
                         <Badge
                           variant={row.status === "in-progress" ? "secondary" : "default"}
                           className={
                             row.status === "in-progress"
-                              ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
-                              : "bg-green-100 text-green-800 hover:bg-green-100"
+                              ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100 text-xs flex-shrink-0"
+                              : "bg-green-100 text-green-800 hover:bg-green-100 text-xs flex-shrink-0"
                           }
                         >
                           <div className="flex items-center space-x-1">
@@ -471,25 +483,25 @@ export default function LoadingTable() {
                         </Badge>
                       </div>
 
-                      <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-gray-500 flex items-center">
-                            <Package className="h-3 w-3 mr-1" />
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="flex justify-between items-center gap-1">
+                          <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
+                            <Package className="h-3 w-3" />
                             Invoice:
                           </span>
-                          <span className="font-medium">{row.invoiceNo}</span>
+                          <span className="font-medium text-right truncate">{row.invoiceNo}</span>
                         </div>
 
-                        <div className="flex justify-between">
-                          <span className="text-gray-500 flex items-center">
-                            <Clock className="h-3 w-3 mr-1" />
+                        <div className="flex justify-between items-center gap-1">
+                          <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
+                            <Clock className="h-3 w-3" />
                             Duration:
                           </span>
-                          <span className="font-medium">{row.duration}</span>
+                          <span className="font-medium text-right">{row.duration}</span>
                         </div>
 
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">Tonnage:</span>
+                        <div className="col-span-2 flex justify-between items-center gap-2 pt-2 border-t border-gray-100">
+                          <span className="text-gray-500 flex-shrink-0">Tonnage:</span>
                           <span className="font-medium">{row.tonage}</span>
                         </div>
                       </div>
