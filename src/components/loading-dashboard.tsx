@@ -1,13 +1,14 @@
-'use client'
+"use client"
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import Sidebar from "@/components/sidebar"
-import { useUser, } from "@/lib/user-context"
+import { useUser } from "@/lib/user-context"
 import Link from "next/link"
+import { Calendar } from "lucide-react"
 
 export default function LoadingDashboard() {
-    const { user, isWareHouseIncharge } = useUser()
-  
+  const { isWareHouseIncharge } = useUser()
+
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
@@ -23,11 +24,13 @@ export default function LoadingDashboard() {
             <div className="p-6">
               <div className="flex flex-col space-y-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                  {!isWareHouseIncharge && <Link href="/loading-form">
-                    <button className="bg-blue-100 text-blue-800 px-6 py-2 rounded-md font-medium hover:bg-blue-200 transition-colors">
-                      Start New Loading
-                    </button>
-                  </Link>}
+                  {!isWareHouseIncharge && (
+                    <Link href="/loading-form">
+                      <button className="bg-blue-100 text-blue-800 px-6 py-2 rounded-md font-medium hover:bg-blue-200 transition-colors">
+                        Start New Loading
+                      </button>
+                    </Link>
+                  )}
                   <div className="flex items-center gap-2">
                     <div className="relative">
                       <input
@@ -37,7 +40,7 @@ export default function LoadingDashboard() {
                       />
                     </div>
                     <button className="border border-gray-300 rounded-md p-2">
-                      <CalendarIcon className="h-4 w-4 text-gray-500" />
+                      <Calendar className="h-4 w-4 text-gray-500" />
                     </button>
                   </div>
                 </div>
@@ -48,27 +51,5 @@ export default function LoadingDashboard() {
         </div>
       </main>
     </div>
-  )
-}
-
-function CalendarIcon(props) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
-      <line x1="16" x2="16" y1="2" y2="6" />
-      <line x1="8" x2="8" y1="2" y2="6" />
-      <line x1="3" x2="21" y1="10" y2="10" />
-    </svg>
   )
 }

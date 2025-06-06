@@ -16,25 +16,25 @@ const protectedRoutes: { [key: string]: string[] } = {
 const publicRoutes = ["/", "/login", "/signup", "/auth", "/reset-password", "/verify-email", "/debug-cookies"]
 
 // Updated role normalization to match your database schema
-function normalizeRole(dbRole: string): string {
-  if (!dbRole) return "viewer"
+// function normalizeRole(dbRole: string): string {
+//   if (!dbRole) return "viewer"
 
-  switch (dbRole) {
-    case "ReadOnly":
-      return "viewer"
-    case "Loading SV":
-      return "loading_supervisor"
-    case "DO Supervisor":
-      return "do_supervisor"
-    case "Warehouse Incharge":
-      return "warehouse_incharge"
-    case "Loader":
-      return "loader"
-    default:
-      console.warn(`Unknown role: ${dbRole}, defaulting to viewer`)
-      return "viewer"
-  }
-}
+//   switch (dbRole) {
+//     case "ReadOnly":
+//       return "viewer"
+//     case "Loading SV":
+//       return "loading_supervisor"
+//     case "DO Supervisor":
+//       return "do_supervisor"
+//     case "Warehouse Incharge":
+//       return "warehouse_incharge"
+//     case "Loader":
+//       return "loader"
+//     default:
+//       console.warn(`Unknown role: ${dbRole}, defaulting to viewer`)
+//       return "viewer"
+//   }
+// }
 
 // Check if route is protected
 function isProtectedRoute(pathname: string): boolean {
@@ -98,6 +98,7 @@ function getSessionFromCookies(request: NextRequest) {
 
     return { session, user }
   } catch (error) {
+    console.log(error)
     return null
   }
 }
@@ -114,7 +115,7 @@ export async function middleware(request: NextRequest) {
 
 
     // Log all cookies to see what's available
-    const cookies = request.cookies.getAll()
+    // const cookies = request.cookies.getAll()
 
 
     // Get session from cookies (no API calls!)
@@ -126,7 +127,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl)
     }
 
-    const { session, user } = authData
+    const { user } = authData
 
 
     // Check if user is active (assuming this is stored in the user cookie)
@@ -153,6 +154,7 @@ export async function middleware(request: NextRequest) {
 
     return response
   } catch (error) {
+    console.log(error)
     const redirectUrl = new URL("/", request.url)
     redirectUrl.searchParams.set("redirectTo", request.nextUrl.pathname)
     return NextResponse.redirect(redirectUrl)

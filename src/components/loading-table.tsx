@@ -1,8 +1,10 @@
 "use client"
 
+import { TableHeader } from "@/components/ui/table"
+
 import { useEffect, useState } from "react"
 import { useUser } from "@/lib/user-context"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -34,6 +36,34 @@ interface LoadingTaskEntry {
   status: "in-progress" | "completed"
 }
 
+// Supabase response types (what Supabase actually returns)
+interface SupabaseProduct {
+  unit_weight: number
+}
+
+interface SupabaseDoMasterProduct {
+  quantity: number
+  product: SupabaseProduct | SupabaseProduct[] // Can be either array or single object
+}
+
+interface SupabaseDoMaster {
+  id: number
+  vehicle_no: string
+  do_master_products: SupabaseDoMasterProduct[]
+}
+
+interface SupabaseLoadingForm {
+  id: number
+  supervisor_id: number
+  do_id: number
+  invoice_number: string
+  planned_start_time: string
+  planned_end_time: string
+  is_active: boolean
+  do_master: SupabaseDoMaster | SupabaseDoMaster[] // Can be either array or single object
+}
+
+// Application types (what we use in the component)
 interface Product {
   unit_weight: number
 }
@@ -99,16 +129,73 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     return []
   }
 
-  const loadingData = (loadingForms as LoadingForm[]).map((form) => {
-    console.log("the form is ", form)
+  if (!loadingForms || loadingForms.length === 0) {
+    console.log("No loading forms found for supervisor:", supervisorId)
+    return []
+  }
+
+  // Transform Supabase response to application types
+  const transformedForms: LoadingForm[] = (loadingForms as SupabaseLoadingForm[])
+    .filter((form) => {
+      // Ensure we have valid form data
+      if (!form || !form.do_master) {
+        console.warn("Form missing do_master:", form)
+        return false
+      }
+
+      // Handle both array and single object cases
+      const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
+      if (!doMaster) {
+        console.warn("No valid do_master found:", form.do_master)
+        return false
+      }
+
+      return true
+    })
+    .map((form) => {
+      // Extract do_master (handle both array and object cases)
+      const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
+
+      // Transform do_master_products to extract product from arrays
+      const transformedProducts: DoMasterProduct[] = (doMaster.do_master_products || [])
+        .filter((product) => {
+          const productData = Array.isArray(product.product) ? product.product[0] : product.product
+          return productData && typeof productData.unit_weight === "number"
+        })
+        .map((product) => ({
+          quantity: product.quantity || 0,
+          product: Array.isArray(product.product) ? product.product[0] : product.product,
+        }))
+
+      return {
+        id: form.id,
+        supervisor_id: form.supervisor_id,
+        do_id: form.do_id,
+        invoice_number: form.invoice_number || "",
+        planned_start_time: form.planned_start_time,
+        planned_end_time: form.planned_end_time,
+        is_active: form.is_active,
+        do_master: {
+          id: doMaster.id,
+          vehicle_no: doMaster.vehicle_no || "N/A",
+          do_master_products: transformedProducts,
+        },
+      }
+    })
+
+  console.log("Transformed forms:", transformedForms)
+
+  const loadingData = transformedForms.map((form) => {
     const { do_master: doMaster, invoice_number, planned_start_time, planned_end_time, is_active } = form
 
     let tonage = 0
-    doMaster?.do_master_products?.forEach((productEntry) => {
-      const weight = productEntry.product?.unit_weight ?? 0
-      const quantity = productEntry.quantity ?? 0
-      tonage += weight * quantity
-    })
+    if (doMaster?.do_master_products) {
+      doMaster.do_master_products.forEach((productEntry) => {
+        const weight = productEntry.product?.unit_weight ?? 0
+        const quantity = productEntry.quantity ?? 0
+        tonage += weight * quantity
+      })
+    }
 
     // Duration in minutes
     const start = dayjs(planned_start_time)
@@ -121,10 +208,11 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       invoiceNo: invoice_number,
       duration: `${durationMinutes}m`,
       tonage: Math.round(tonage),
-      status: is_active ? "in-progress" : "completed",
-    } as LoadingTaskEntry
+      status: is_active ? ("in-progress" as const) : ("completed" as const),
+    }
   })
 
+  console.log("Final loading data:", loadingData)
   return loadingData
 }
 
@@ -253,336 +341,336 @@ export default function LoadingTable() {
   }
 
   return (
-  <>
-    <Card className="border-0 shadow-sm">
-      <CardContent className="p-0">
-        {/* Mobile Layout */}
-        <div className="block md:hidden">
-          {isWareHouseIncharge ? (
-            <div className="space-y-4 p-4">
-              {loading ? (
-                <div className="flex items-center justify-center p-6">
-                  <div className="flex items-center space-x-2 text-gray-500">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span className="text-sm">Loading DOs...</span>
-                  </div>
-                </div>
-              ) : warehouseDOData.length === 0 ? (
-                <div className="text-center p-8 text-gray-500">
-                  <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
-                  <p className="text-sm">No delivery orders found</p>
-                </div>
-              ) : (
-                warehouseDOData.map((row) => (
-                  <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex items-center space-x-2">
-                        <Package className="h-4 w-4 text-gray-500" />
-                        <span className="font-semibold text-lg">{row.do_number}</span>
-                      </div>
-                      {row.is_assigned ? (
-                        <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
-                          <div className="flex items-center space-x-1">
-                            <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                            <span>Assigned</span>
-                          </div>
-                        </Badge>
-                      ) : (
-                        <Button
-                          onClick={() => handleAssignClick(row)}
-                          variant="outline"
-                          size="sm"
-                          className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                        >
-                          <User className="h-3 w-3 mr-1" />
-                          Assign
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-gray-500 flex items-center">
-                          <Calendar className="h-3 w-3 mr-1" />
-                          Date:
-                        </span>
-                        <span className="font-medium">
-                          {new Date(row.do_date).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between">
-                        <span className="text-gray-500 flex items-center">
-                          <Truck className="h-3 w-3 mr-1" />
-                          Vehicle:
-                        </span>
-                        <Link
-                          href={row.is_assigned ? `/loading-timer?id=${row.id}` : `/loading-details?id=${row.id}`}
-                          className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
-                        >
-                          {row.vehicle_no}
-                        </Link>
-                      </div>
-
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 flex items-center">
-                          <User className="h-3 w-3 mr-1" />
-                          Client:
-                        </span>
-                        <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
-                          {row.client_name}
-                        </Badge>
-                      </div>
+    <>
+      <Card className="border-0 shadow-sm">
+        <CardContent className="p-0">
+          {/* Mobile Layout */}
+          <div className="block md:hidden">
+            {isWareHouseIncharge ? (
+              <div className="space-y-4 p-4">
+                {loading ? (
+                  <div className="flex items-center justify-center p-6">
+                    <div className="flex items-center space-x-2 text-gray-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span className="text-sm">Loading DOs...</span>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          ) : (
-            <div className="space-y-4 p-4">
-              {loadingData.length === 0 ? (
-                <div className="text-center p-8 text-gray-500">
-                  <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
-                  <p className="text-sm">No loading tasks found</p>
-                </div>
-              ) : (
-                loadingData.map((row, index) => (
-                  <div key={index} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-                    <div className="flex justify-between items-start mb-3">
-                      <Link
-                        href={
-                          row.status === "in-progress"
-                            ? `/loading-timer?id=${row.id}`
-                            : `/loading-details?id=${row.id}`
-                        }
-                        className="text-blue-600 hover:text-blue-800 hover:underline font-semibold text-lg flex items-center"
-                      >
-                        <Truck className="h-4 w-4 mr-2" />
-                        {row.vehicleNo}
-                      </Link>
-                      <Badge
-                        variant={row.status === "in-progress" ? "secondary" : "default"}
-                        className={
-                          row.status === "in-progress"
-                            ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
-                            : "bg-green-100 text-green-800 hover:bg-green-100"
-                        }
-                      >
-                        <div className="flex items-center space-x-1">
-                          <div
-                            className={`w-2 h-2 rounded-full ${
-                              row.status === "in-progress" ? "bg-yellow-500" : "bg-green-500"
-                            }`}
-                          ></div>
-                          <span>{row.status === "in-progress" ? "In Progress" : "Completed"}</span>
-                        </div>
-                      </Badge>
-                    </div>
-
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-gray-500 flex items-center">
-                          <Package className="h-3 w-3 mr-1" />
-                          Invoice:
-                        </span>
-                        <span className="font-medium">{row.invoiceNo}</span>
-                      </div>
-
-                      <div className="flex justify-between">
-                        <span className="text-gray-500 flex items-center">
-                          <Clock className="h-3 w-3 mr-1" />
-                          Duration:
-                        </span>
-                        <span className="font-medium">{row.duration}</span>
-                      </div>
-
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Tonnage:</span>
-                        <span className="font-medium">{row.tonage}</span>
-                      </div>
-                    </div>
+                ) : warehouseDOData.length === 0 ? (
+                  <div className="text-center p-8 text-gray-500">
+                    <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                    <p className="text-sm">No delivery orders found</p>
                   </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
+                ) : (
+                  warehouseDOData.map((row) => (
+                    <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                      <div className="flex justify-between items-start mb-3">
+                        <div className="flex items-center space-x-2">
+                          <Package className="h-4 w-4 text-gray-500" />
+                          <span className="font-semibold text-lg">{row.do_number}</span>
+                        </div>
+                        {row.is_assigned ? (
+                          <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+                            <div className="flex items-center space-x-1">
+                              <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                              <span>Assigned</span>
+                            </div>
+                          </Badge>
+                        ) : (
+                          <Button
+                            onClick={() => handleAssignClick(row)}
+                            variant="outline"
+                            size="sm"
+                            className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                          >
+                            <User className="h-3 w-3 mr-1" />
+                            Assign
+                          </Button>
+                        )}
+                      </div>
 
-        {/* Desktop Layout */}
-        <div className="hidden md:block overflow-hidden rounded-lg border border-gray-200">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
-                  {isWareHouseIncharge ? (
-                    <>
-                      <TableHead className="font-semibold text-gray-700 py-4 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Package className="h-4 w-4" />
-                          <span>DO Number</span>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 flex items-center">
+                            <Calendar className="h-3 w-3 mr-1" />
+                            Date:
+                          </span>
+                          <span className="font-medium">
+                            {new Date(row.do_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </span>
                         </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Calendar className="h-4 w-4" />
-                          <span>Date</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Truck className="h-4 w-4" />
-                          <span>Vehicle No</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <User className="h-4 w-4" />
-                          <span>Client Name</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Status</TableHead>
-                    </>
-                  ) : (
-                    <>
-                      <TableHead className="font-semibold text-gray-700 py-4 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Truck className="h-4 w-4" />
-                          <span>Vehicle No</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Package className="h-4 w-4" />
-                          <span>Invoice No</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
-                        <div className="flex items-center space-x-2">
-                          <Clock className="h-4 w-4" />
-                          <span>Duration</span>
-                        </div>
-                      </TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Tonnage</TableHead>
-                      <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Status</TableHead>
-                    </>
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isWareHouseIncharge
-                  ? warehouseDOData.map((row, index) => (
-                      <TableRow
-                        key={row.id}
-                        className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
-                      >
-                        <TableCell className="font-medium py-4 whitespace-nowrap">{row.do_number}</TableCell>
-                        <TableCell className="text-gray-600 whitespace-nowrap">
-                          {new Date(row.do_date).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
+
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 flex items-center">
+                            <Truck className="h-3 w-3 mr-1" />
+                            Vehicle:
+                          </span>
                           <Link
                             href={row.is_assigned ? `/loading-timer?id=${row.id}` : `/loading-details?id=${row.id}`}
-                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
                           >
                             {row.vehicle_no}
                           </Link>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                        </div>
+
+                        <div className="flex justify-between items-center">
+                          <span className="text-gray-500 flex items-center">
+                            <User className="h-3 w-3 mr-1" />
+                            Client:
+                          </span>
+                          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
                             {row.client_name}
                           </Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {row.is_assigned ? (
-                            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
-                              <div className="flex items-center space-x-1">
-                                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                                <span>Assigned</span>
-                              </div>
-                            </Badge>
-                          ) : (
-                            <Button
-                              onClick={() => handleAssignClick(row)}
-                              variant="outline"
-                              size="sm"
-                              className="text-blue-600 border-blue-200 hover:bg-blue-50 hover:text-blue-700 transition-colors"
-                            >
-                              <User className="h-3 w-3 mr-1" />
-                              Assign
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  : loadingData.map((row, index) => (
-                      <TableRow
-                        key={index}
-                        className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
-                      >
-                        <TableCell className="py-4 whitespace-nowrap">
-                          <Link
-                            href={
-                              row.status === "in-progress"
-                                ? `/loading-timer?id=${row.id}`
-                                : `/loading-details?id=${row.id}`
-                            }
-                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
-                          >
-                            {row.vehicleNo}
-                          </Link>
-                        </TableCell>
-                        <TableCell className="font-medium whitespace-nowrap">{row.invoiceNo}</TableCell>
-                        <TableCell className="text-gray-600 whitespace-nowrap">{row.duration}</TableCell>
-                        <TableCell className="font-medium whitespace-nowrap">{row.tonage}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <Badge
-                            variant={row.status === "in-progress" ? "secondary" : "default"}
-                            className={
-                              row.status === "in-progress"
-                                ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
-                                : "bg-green-100 text-green-800 hover:bg-green-100"
-                            }
-                          >
-                            <div className="flex items-center space-x-1">
-                              <div
-                                className={`w-2 h-2 rounded-full ${
-                                  row.status === "in-progress" ? "bg-yellow-500" : "bg-green-500"
-                                }`}
-                              ></div>
-                              <span>{row.status === "in-progress" ? "In Progress" : "Completed"}</span>
-                            </div>
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-              </TableBody>
-            </Table>
-            {isWareHouseIncharge && loading && (
-              <div className="flex items-center justify-center p-6 bg-gray-50 border-t">
-                <div className="flex items-center space-x-2 text-gray-500">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span className="text-sm">Loading DOs from database...</span>
-                </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-            )}
-            {isWareHouseIncharge && !loading && warehouseDOData.length === 0 && (
-              <div className="text-center p-8 text-gray-500 border-t">
-                <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
-                <p className="text-sm">No delivery orders found</p>
+            ) : (
+              <div className="space-y-4 p-4">
+                {loadingData.length === 0 ? (
+                  <div className="text-center p-8 text-gray-500">
+                    <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                    <p className="text-sm">No loading tasks found</p>
+                  </div>
+                ) : (
+                  loadingData.map((row, index) => (
+                    <div key={index} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                      <div className="flex justify-between items-start mb-3">
+                        <Link
+                          href={
+                            row.status === "in-progress"
+                              ? `/loading-timer?id=${row.id}`
+                              : `/loading-details?id=${row.id}`
+                          }
+                          className="text-blue-600 hover:text-blue-800 hover:underline font-semibold text-lg flex items-center"
+                        >
+                          <Truck className="h-4 w-4 mr-2" />
+                          {row.vehicleNo}
+                        </Link>
+                        <Badge
+                          variant={row.status === "in-progress" ? "secondary" : "default"}
+                          className={
+                            row.status === "in-progress"
+                              ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                              : "bg-green-100 text-green-800 hover:bg-green-100"
+                          }
+                        >
+                          <div className="flex items-center space-x-1">
+                            <div
+                              className={`w-2 h-2 rounded-full ${
+                                row.status === "in-progress" ? "bg-yellow-500" : "bg-green-500"
+                              }`}
+                            ></div>
+                            <span>{row.status === "in-progress" ? "In Progress" : "Completed"}</span>
+                          </div>
+                        </Badge>
+                      </div>
+
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 flex items-center">
+                            <Package className="h-3 w-3 mr-1" />
+                            Invoice:
+                          </span>
+                          <span className="font-medium">{row.invoiceNo}</span>
+                        </div>
+
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 flex items-center">
+                            <Clock className="h-3 w-3 mr-1" />
+                            Duration:
+                          </span>
+                          <span className="font-medium">{row.duration}</span>
+                        </div>
+
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Tonnage:</span>
+                          <span className="font-medium">{row.tonage}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
-        </div>
-      </CardContent>
-    </Card>
+
+          {/* Desktop Layout */}
+          <div className="hidden md:block overflow-hidden rounded-lg border border-gray-200">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
+                    {isWareHouseIncharge ? (
+                      <>
+                        <TableHead className="font-semibold text-gray-700 py-4 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Package className="h-4 w-4" />
+                            <span>DO Number</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Calendar className="h-4 w-4" />
+                            <span>Date</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Truck className="h-4 w-4" />
+                            <span>Vehicle No</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <User className="h-4 w-4" />
+                            <span>Client Name</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Status</TableHead>
+                      </>
+                    ) : (
+                      <>
+                        <TableHead className="font-semibold text-gray-700 py-4 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Truck className="h-4 w-4" />
+                            <span>Vehicle No</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Package className="h-4 w-4" />
+                            <span>Invoice No</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">
+                          <div className="flex items-center space-x-2">
+                            <Clock className="h-4 w-4" />
+                            <span>Duration</span>
+                          </div>
+                        </TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Tonnage</TableHead>
+                        <TableHead className="font-semibold text-gray-700 whitespace-nowrap">Status</TableHead>
+                      </>
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {isWareHouseIncharge
+                    ? warehouseDOData.map((row, index) => (
+                        <TableRow
+                          key={row.id}
+                          className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
+                        >
+                          <TableCell className="font-medium py-4 whitespace-nowrap">{row.do_number}</TableCell>
+                          <TableCell className="text-gray-600 whitespace-nowrap">
+                            {new Date(row.do_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Link
+                              href={row.is_assigned ? `/loading-timer?id=${row.id}` : `/loading-details?id=${row.id}`}
+                              className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
+                            >
+                              {row.vehicle_no}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                              {row.client_name}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {row.is_assigned ? (
+                              <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+                                <div className="flex items-center space-x-1">
+                                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                  <span>Assigned</span>
+                                </div>
+                              </Badge>
+                            ) : (
+                              <Button
+                                onClick={() => handleAssignClick(row)}
+                                variant="outline"
+                                size="sm"
+                                className="text-blue-600 border-blue-200 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                              >
+                                <User className="h-3 w-3 mr-1" />
+                                Assign
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    : loadingData.map((row, index) => (
+                        <TableRow
+                          key={index}
+                          className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
+                        >
+                          <TableCell className="py-4 whitespace-nowrap">
+                            <Link
+                              href={
+                                row.status === "in-progress"
+                                  ? `/loading-timer?id=${row.id}`
+                                  : `/loading-details?id=${row.id}`
+                              }
+                              className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
+                            >
+                              {row.vehicleNo}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="font-medium whitespace-nowrap">{row.invoiceNo}</TableCell>
+                          <TableCell className="text-gray-600 whitespace-nowrap">{row.duration}</TableCell>
+                          <TableCell className="font-medium whitespace-nowrap">{row.tonage}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              variant={row.status === "in-progress" ? "secondary" : "default"}
+                              className={
+                                row.status === "in-progress"
+                                  ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                                  : "bg-green-100 text-green-800 hover:bg-green-100"
+                              }
+                            >
+                              <div className="flex items-center space-x-1">
+                                <div
+                                  className={`w-2 h-2 rounded-full ${
+                                    row.status === "in-progress" ? "bg-yellow-500" : "bg-green-500"
+                                  }`}
+                                ></div>
+                                <span>{row.status === "in-progress" ? "In Progress" : "Completed"}</span>
+                              </div>
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                </TableBody>
+              </Table>
+              {isWareHouseIncharge && loading && (
+                <div className="flex items-center justify-center p-6 bg-gray-50 border-t">
+                  <div className="flex items-center space-x-2 text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span className="text-sm">Loading DOs from database...</span>
+                  </div>
+                </div>
+              )}
+              {isWareHouseIncharge && !loading && warehouseDOData.length === 0 && (
+                <div className="text-center p-8 text-gray-500 border-t">
+                  <Package className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                  <p className="text-sm">No delivery orders found</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Enhanced Responsive Modal */}
       <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
@@ -670,6 +758,6 @@ export default function LoadingTable() {
           </div>
         </DialogContent>
       </Dialog>
-  </>
-)
+    </>
+  )
 }

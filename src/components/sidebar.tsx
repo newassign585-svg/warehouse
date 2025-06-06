@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const { user, isLoadingSupervisor, isDOSupervisor, logout } = useUser()
+  const { user, isDOSupervisor, logout } = useUser()
   const [activeItem, setActiveItem] = useState(() => {
     if (pathname.includes("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"

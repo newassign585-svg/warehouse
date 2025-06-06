@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from "
 import { useRouter, usePathname } from "next/navigation"
 import { supabase } from "@/lib/supabaseClient"
 
-type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "Warehouse Incharge"
+type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "warehouse_incharge" | "loader"
 
 interface User {
   id: string
@@ -53,8 +53,6 @@ function clearAuthCookies() {
   cookiesToClear.forEach((name) => {
     document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
   })
-
-  // Verify cookies were cleared
 }
 
 export function UserProvider({ children }: { children: ReactNode }) {
@@ -66,10 +64,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     function getInitialSession() {
       try {
-
         const userCookie = getCookie("auth-user")
         const sessionCookie = getCookie("auth-session")
-
 
         if (userCookie && sessionCookie) {
           const userData = JSON.parse(userCookie)
@@ -81,8 +77,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
             setIsLoading(false)
             return
           }
-
-
 
           setUser(userData)
 
@@ -96,6 +90,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
           setUser(null)
         }
       } catch (error) {
+        console.error("Error getting initial session:", error)
         clearAuthCookies()
         setUser(null)
       } finally {
@@ -108,7 +103,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
-
       if (event === "SIGNED_OUT" || !session) {
         clearAuthCookies()
         setUser(null)
@@ -141,17 +135,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
       clearAuthCookies()
       console.log("🍪 [CONTEXT] Cookies after clearing:", document.cookie)
 
-      // Optional: Sign out from Supabase (commented out since we're using cookie-based auth)
-      // const { error } = await supabase.auth.signOut()
-      // if (error) {
-      //   console.error("❌ [CONTEXT] Logout error:", error)
-      // } else {
-      //   console.log("✅ [CONTEXT] Logout successful")
-      // }
-
       setUser(null)
       router.push("/")
     } catch (error) {
+      console.error("Logout error:", error)
     } finally {
       setIsLoading(false)
     }

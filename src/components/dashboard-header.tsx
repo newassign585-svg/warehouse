@@ -16,9 +16,24 @@ interface DashboardHeaderProps {
   title?: string
 }
 
+type Notification = {
+  id: string
+  title: string
+  createdAt: string
+  do_master?: {
+    id: number
+    do_number: string
+    vehicle_no: string
+    client_name: string
+    do_date: string
+    is_assigned: boolean
+  }
+}
+
+
 export default function DashboardHeader({ title = "Loading Dashboard" }: DashboardHeaderProps) {
   const { user, isWareHouseIncharge } = useUser()
-  const [notifications, setNotifications] = useState<any[]>([])
+  const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
 
   const supabase = createClientComponentClient()
@@ -148,11 +163,11 @@ const handleStartLoading = async ( notificationId: number) => {
                 <div className="text-center py-12">
                   <Bell className="h-12 w-12 mx-auto mb-4 text-gray-300" />
                   <p className="text-gray-500 text-sm">No notifications found</p>
-                  <p className="text-gray-400 text-xs mt-1">You're all caught up!</p>
+                  <p className="text-gray-400 text-xs mt-1">You&apos;re all caught up!</p>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {notifications.map((note: any, index: number) => (
+                  {notifications.map((note: Notification, index: number) => (
                     <Card key={note.id} className="hover:shadow-sm transition-shadow">
                       <CardHeader className="pb-3">
                         <div className="flex items-start justify-between">
@@ -204,7 +219,7 @@ const handleStartLoading = async ( notificationId: number) => {
                             <div className="pt-3 border-t border-gray-200">
                               <Link
                                 href={`/loading-form?do_id=${note.do_master.id}`}
-                                onClick={() => handleStartLoading(note.do_master.id)}
+                                onClick={() => handleStartLoading(note?.do_master!.id)}
                               >
                                 <Button className="w-full bg-green-600 hover:bg-green-700 text-white" size="sm">
                                   <Play className="h-4 w-4 mr-2" />

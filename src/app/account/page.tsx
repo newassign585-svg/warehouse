@@ -36,7 +36,7 @@ export default function AccountPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-500 mb-1">Today's Attendance</label>
+             <label className="block text-sm font-medium text-gray-500 mb-1">Today&apos;s Attendance</label>
               <div className="p-2 bg-gray-100 rounded-md text-gray-800">
                 {formattedDate} at {formattedTime}
               </div>

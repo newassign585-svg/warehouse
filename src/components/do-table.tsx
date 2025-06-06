@@ -10,12 +10,11 @@ import { Loader2, Package } from "lucide-react"
 interface DOEntry {
   id: number
   do_number: string
-  do_date: string
-  vehicle_no: string
-  client_name: string
-  bay_no?: string
-  is_assigned: boolean
-  assigned_to?: string
+  do_date: string | null
+  vehicle_no: string | null
+  client_name: string | null
+  bay_no?: string | null
+  is_assigned: boolean | null
   loading_status: "pending" | "in-progress" | "completed"
   total_tonnage: number
   total_quantity: number
@@ -24,6 +23,38 @@ interface DOEntry {
 
 interface DOTableProps {
   dateFilter?: string
+}
+
+interface Product {
+  id: number
+  name: string
+  unit_weight: number | null
+  product_code: string
+}
+
+interface DoMasterProduct {
+  id: number
+  quantity: number
+  product: Product
+}
+
+interface LoadingTask {
+  id: number
+  is_active: boolean
+}
+
+interface DoMaster {
+  id: number
+  do_number: string
+  do_date: string | null
+  vehicle_no: string | null
+  bay_no: string | null
+  is_assigned: boolean | null
+  created_at: string | null
+  client_name: string | null
+  invoice_number: string | null
+  loading_tasks?: LoadingTask[]
+  do_master_products?: DoMasterProduct[]
 }
 
 export default function DOTable({ dateFilter }: DOTableProps) {
@@ -70,7 +101,7 @@ export default function DOTable({ dateFilter }: DOTableProps) {
         }
 
         // Process the data to determine loading status and calculate tonnage
-        const processedData = (data || []).map((doItem: any) => {
+        const processedData = (data || []).map((doItem: DoMaster): DOEntry => {
           let loading_status: "pending" | "in-progress" | "completed" = "pending"
 
           // Check if there are any loading tasks for this DO
@@ -91,7 +122,7 @@ export default function DOTable({ dateFilter }: DOTableProps) {
           let product_count = 0
 
           if (doItem.do_master_products && doItem.do_master_products.length > 0) {
-            doItem.do_master_products.forEach((productItem: any) => {
+            doItem.do_master_products.forEach((productItem: DoMasterProduct) => {
               const quantity = productItem.quantity || 0
               const unit_weight = productItem.product?.unit_weight || 0
 
@@ -109,7 +140,6 @@ export default function DOTable({ dateFilter }: DOTableProps) {
             client_name: doItem.client_name,
             bay_no: doItem.bay_no,
             is_assigned: doItem.is_assigned,
-            assigned_to: doItem.assigned_to,
             loading_status,
             total_tonnage: Math.round(total_tonnage * 100) / 100, // Round to 2 decimal places
             total_quantity,
@@ -168,12 +198,6 @@ export default function DOTable({ dateFilter }: DOTableProps) {
           </Badge>
         )
     }
-  }
-
-  const handleAssign = async (doId: number) => {
-    // This would be implemented to assign a DO to a supervisor
-    console.log("Assign DO:", doId)
-    // You could open a modal here to select a supervisor
   }
 
   if (loading) {

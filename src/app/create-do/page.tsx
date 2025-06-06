@@ -11,7 +11,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "sonner"
 import { supabase } from "@/lib/supabaseClient" 
-import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+
+
+interface Product {
+  id: number
+  productCode: string
+  quantity: string
+}
+
+interface FormData {
+  doNumber: string
+  doDate: string
+  vehicleNo: string
+  clientName: string
+  invoiceNumber: string
+}
+
+interface SupabaseProductRow {
+  id: number
+  product_code: string
+}
+
 
 
 const useProductCodes = () => {
@@ -59,11 +79,13 @@ export default function CreateDO() {
   const router = useRouter()
 
 
-  const handleSubmit = async (e) => {
+const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
   e.preventDefault()
   setIsSubmitting(true)
 
-  const validProducts = products.filter((p) => p.productCode && p.quantity)
+  const validProducts = products.filter(
+    (p: Product) => p.productCode && p.quantity
+  )
   if (validProducts.length === 0) {
     toast.error("Validation Error", {
       description: "Please add at least one product with quantity.",
@@ -82,16 +104,16 @@ export default function CreateDO() {
           do_date: formData.doDate,
           vehicle_no: formData.vehicleNo,
           client_name: formData.clientName,
-          invoice_number: formData.invoiceNumber
+          invoice_number: formData.invoiceNumber,
         },
       ])
-      .select() // This is important to get back the inserted ID
+      .select()
 
     if (doMasterError) {
       throw doMasterError
     }
 
-    const doMasterId = doMasterData[0].id
+    const doMasterId: number = doMasterData?.[0]?.id
 
     // Step 2: Get product_id for each productCode
     const productCodes = validProducts.map((p) => p.productCode)
@@ -104,11 +126,10 @@ export default function CreateDO() {
       throw productError
     }
 
-  const productCodeToIdMap = {}
-  productData.forEach((product) => {
-    productCodeToIdMap[product.product_code] = product.id
-  })
-
+    const productCodeToIdMap: Record<string, number> = {}
+    ;(productData as SupabaseProductRow[]).forEach((product) => {
+      productCodeToIdMap[product.product_code] = product.id
+    })
 
     const doMasterProductsData = validProducts.map((p) => ({
       do_master_id: doMasterId,
@@ -136,18 +157,19 @@ export default function CreateDO() {
       doDate: new Date().toISOString().split("T")[0],
       vehicleNo: "",
       clientName: "",
-      invoiceNumber:" "
+      invoiceNumber: "",
     })
+
     setProducts([{ id: 1, productCode: "", quantity: "" }])
 
     // Redirect after a short delay
     setTimeout(() => {
       router.push("/dashboard")
     }, 1500)
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Unexpected error:", error)
     toast.error("Error Creating DO", {
-      description: error.message || "An unexpected error occurred. Please try again.",
+      description:"An unexpected error occurred. Please try again.",
     })
   } finally {
     setIsSubmitting(false)
@@ -155,7 +177,8 @@ export default function CreateDO() {
 }
 
 
-  const handleInputChange = (field, value) => {
+
+  const handleInputChange = (field: keyof FormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
   }
 
@@ -164,15 +187,22 @@ export default function CreateDO() {
     setProducts([...products, { id: newId, productCode: "", quantity: "" }])
   }
 
-  const removeProduct = (id) => {
+  const removeProduct = (id:number) => {
     if (products.length > 1) {
       setProducts(products.filter((p) => p.id !== id))
     }
   }
 
-  const updateProduct = (id, field, value) => {
-    setProducts(products.map((p) => (p.id === id ? { ...p, [field]: value } : p)))
+  const updateProduct = (
+    id: number,
+    field: keyof Product,
+    value: string
+  ) => {
+    setProducts(products.map((p) =>
+      p.id === id ? { ...p, [field]: value } : p
+    ))
   }
+
 
   return (
     <div className="min-h-screen bg-gray-50">

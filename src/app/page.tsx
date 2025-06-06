@@ -1,4 +1,4 @@
-import LoginForm from "@/components/login-form"
+import LoginFormLoading from "./login-form/page"
 
 export default function Home() {
   return (
@@ -8,7 +8,7 @@ export default function Home() {
         </div>
         <div className="w-full p-6 bg-white border border-gray-200 rounded-lg shadow-sm">
           <h1 className="text-2xl font-semibold text-center text-gray-800 mb-8">Shraddha Enterprise</h1>
-          <LoginForm />
+          <LoginFormLoading />
         </div>
       </div>
     </main>

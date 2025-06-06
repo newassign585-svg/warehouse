@@ -58,7 +58,6 @@ function setCookie(name: string, value: string, days = 7) {
 
   const cookieValue = `${name}=${encodeURIComponent(value)}; expires=${expires.toUTCString()}; path=/; SameSite=Lax; Secure=${window.location.protocol === "https:"}`
   document.cookie = cookieValue
-
 }
 
 // Helper function to clear cookies
@@ -69,7 +68,18 @@ function clearAuthCookies() {
   })
 }
 
-export default function LoginForm() {
+// Helper function to get error message from unknown error
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message
+  }
+  if (typeof error === "string") {
+    return error
+  }
+  return "An unknown error occurred"
+}
+
+export default function LoginFormContent() {
   const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -88,7 +98,6 @@ export default function LoginForm() {
     setIsLoading(true)
 
     try {
-
       clearAuthCookies()
 
       const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
@@ -103,7 +112,6 @@ export default function LoginForm() {
       if (!authData.user || !authData.session) {
         throw new Error("No user data or session returned")
       }
-
 
       // Fetch user profile
       const { data: userProfile, error: profileError } = await supabase
@@ -120,7 +128,6 @@ export default function LoginForm() {
         throw new Error("User profile not found. Please contact administrator.")
       }
 
-
       // Create user data object
       const userData = {
         id: authData.user.id,
@@ -132,6 +139,7 @@ export default function LoginForm() {
         phone: userProfile.phone_number,
         teamPriority: userProfile.team_priority,
       }
+
       const sessionData = {
         user: userData,
         session: {
@@ -148,8 +156,6 @@ export default function LoginForm() {
       setCookie("auth-user", JSON.stringify(userData), 7)
       setCookie("auth-token", authData.session.access_token, 7)
 
-
-
       setUser(userData)
 
       toast.success("Login Successful!", {
@@ -164,27 +170,27 @@ export default function LoginForm() {
 
       // Use router.push for navigation
       router.push(redirectTo)
-    } catch (error: any) {
-
+    } catch (error: unknown) {
       // Clear cookies on error
       clearAuthCookies()
 
-      let errorMessage = "Please check your credentials and try again."
+      const errorMessage = getErrorMessage(error)
+      let displayMessage = "Please check your credentials and try again."
 
-      if (error.message.includes("Invalid login credentials")) {
-        errorMessage = "Invalid employee ID or password."
-      } else if (error.message.includes("Email not confirmed")) {
-        errorMessage = "Please confirm your email address."
-      } else if (error.message.includes("Too many requests")) {
-        errorMessage = "Too many login attempts. Please try again later."
-      } else if (error.message.includes("Failed to fetch user profile")) {
-        errorMessage = "Account setup incomplete. Please contact administrator."
-      } else if (error.message.includes("User profile not found")) {
-        errorMessage = "User profile not found. Please contact administrator."
+      if (errorMessage.includes("Invalid login credentials")) {
+        displayMessage = "Invalid employee ID or password."
+      } else if (errorMessage.includes("Email not confirmed")) {
+        displayMessage = "Please confirm your email address."
+      } else if (errorMessage.includes("Too many requests")) {
+        displayMessage = "Too many login attempts. Please try again later."
+      } else if (errorMessage.includes("Failed to fetch user profile")) {
+        displayMessage = "Account setup incomplete. Please contact administrator."
+      } else if (errorMessage.includes("User profile not found")) {
+        displayMessage = "User profile not found. Please contact administrator."
       }
 
       toast.error("Login Failed", {
-        description: errorMessage,
+        description: displayMessage,
       })
     } finally {
       setIsLoading(false)

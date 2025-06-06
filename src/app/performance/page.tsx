@@ -220,7 +220,7 @@ export default function PerformancePage() {
   )
 }
 
-function UserIcon(props) {
+function UserIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
       {...props}
