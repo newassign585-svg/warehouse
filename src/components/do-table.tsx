@@ -238,21 +238,23 @@ export default function DOTable({ dateFilter }: DOTableProps) {
       {/* Mobile Card Layout - Hidden on desktop */}
       <div className="block md:hidden space-y-4 px-2 sm:px-0">
         {doData.map((row) => (
-          <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2 mb-3">
-              <Link
-                href={`/do-details/${row.id}`}
-                className="text-blue-600 hover:underline font-semibold text-base sm:text-lg break-all"
-              >
-                {row.do_number}
-              </Link>
-              <div className="flex-shrink-0">{getStatusBadge(row.loading_status)}</div>
+          <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm w-full min-w-0">
+            <div className="flex flex-col gap-2 mb-3">
+              <div className="flex justify-between items-start gap-2">
+                <Link
+                  href={`/do-details/${row.id}`}
+                  className="text-blue-600 hover:underline font-semibold text-base sm:text-lg truncate flex-1 min-w-0"
+                >
+                  {row.do_number}
+                </Link>
+                <div className="flex-shrink-0">{getStatusBadge(row.loading_status)}</div>
+              </div>
             </div>
 
             <div className="space-y-2 text-xs sm:text-sm">
-              <div className="flex flex-wrap justify-between">
-                <span className="text-gray-500 min-w-[80px]">Date:</span>
-                <span className="font-medium">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500 flex-shrink-0">Date:</span>
+                <span className="font-medium text-right truncate">
                   {row.do_date
                     ? new Date(row.do_date).toLocaleDateString("en-US", {
                         month: "short",
@@ -263,59 +265,64 @@ export default function DOTable({ dateFilter }: DOTableProps) {
                 </span>
               </div>
 
-              <div className="flex flex-wrap justify-between">
-                <span className="text-gray-500 min-w-[80px]">Vehicle:</span>
-                <span className="font-medium break-all">{row.vehicle_no || "N/A"}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500 flex-shrink-0">Vehicle:</span>
+                <span className="font-medium text-right truncate">{row.vehicle_no || "N/A"}</span>
               </div>
 
-              <div className="flex flex-wrap justify-between items-center">
-                <span className="text-gray-500 min-w-[80px]">Client:</span>
-                <Badge
-                  variant="outline"
-                  className="bg-blue-50 text-blue-700 border-blue-200 text-xs max-w-full overflow-hidden text-ellipsis"
-                >
-                  {row.client_name || "N/A"}
-                </Badge>
+              <div className="flex justify-between items-start gap-2">
+                <span className="text-gray-500 flex-shrink-0">Client:</span>
+                <div className="flex-1 min-w-0 flex justify-end">
+                  <Badge
+                    variant="outline"
+                    className="bg-blue-50 text-blue-700 border-blue-200 text-xs max-w-full truncate"
+                    title={row.client_name || "N/A"}
+                  >
+                    {row.client_name || "N/A"}
+                  </Badge>
+                </div>
               </div>
 
               {/* Tonnage Information */}
-              <div className="flex flex-wrap justify-between items-center pt-2 border-t border-gray-100">
-                <span className="text-gray-500 flex items-center gap-1 min-w-[80px]">
+              <div className="flex justify-between items-center gap-2 pt-2 border-t border-gray-100">
+                <span className="text-gray-500 flex items-center gap-1 flex-shrink-0">
                   <Package className="h-3 w-3" />
                   Products:
                 </span>
                 <span className="font-medium text-gray-900">{row.product_count} items</span>
               </div>
 
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Total Quantity:</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500 flex-shrink-0">Total Quantity:</span>
                 <span className="font-medium text-gray-900">{row.total_quantity} boxes</span>
               </div>
 
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Total Tonnage:</span>
-                <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500 flex-shrink-0">Total Tonnage:</span>
+                <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold flex-shrink-0">
                   {row.total_tonnage} tons
                 </Badge>
               </div>
 
-              <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                <span className="text-gray-500">Assignment:</span>
-                {row.is_assigned ? (
-                  <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">
-                    <div className="flex items-center space-x-1">
-                      <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                      <span>Assigned</span>
-                    </div>
-                  </Badge>
-                ) : (
-                  <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100 text-xs">
-                    <div className="flex items-center space-x-1">
-                      <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
-                      <span>Unassigned</span>
-                    </div>
-                  </Badge>
-                )}
+              <div className="flex justify-between items-center gap-2 pt-2 border-t border-gray-100">
+                <span className="text-gray-500 flex-shrink-0">Assignment:</span>
+                <div className="flex-shrink-0">
+                  {row.is_assigned ? (
+                    <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">
+                      <div className="flex items-center space-x-1">
+                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                        <span>Assigned</span>
+                      </div>
+                    </Badge>
+                  ) : (
+                    <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100 text-xs">
+                      <div className="flex items-center space-x-1">
+                        <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
+                        <span>Unassigned</span>
+                      </div>
+                    </Badge>
+                  )}
+                </div>
               </div>
             </div>
 
