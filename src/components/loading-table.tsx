@@ -281,7 +281,7 @@ export default function LoadingTable() {
     setSelectedDO(doEntry)
     setAssignModalOpen(true)
 
-    const { data, error } = await supabase.from("users").select("*").eq("role", "Loading SV")
+    const { data, error } = await supabase.from("users").select("*").eq("role", "Loading SV").eq("is_active", true)
 
     if (error) {
       console.error("Error fetching supervisors:", error.message)
