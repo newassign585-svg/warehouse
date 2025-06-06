@@ -579,9 +579,9 @@ export default function LoadingDetailsContent() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="max-w-4xl mx-auto p-4">
+      <div className="max-w-4xl mx-auto p-2 sm:p-4">
         <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
-          <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+          <div className="flex items-center justify-between border-b border-gray-200 px-4 sm:px-6 py-4">
             <div className="flex items-center gap-2">
               <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
                 <ArrowLeft className="h-5 w-5" />
@@ -607,9 +607,9 @@ export default function LoadingDetailsContent() {
             </div>
           </div>
 
-          <div className="p-6">
+          <div className="p-3 sm:p-6">
             {/* Task Information */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
               <div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -686,7 +686,7 @@ export default function LoadingDetailsContent() {
             </div>
 
             {/* Team Members and Invoice Info */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
               <div>
                 <div className="flex items-center gap-2 mb-3">
                   <Users className="h-4 w-4 text-gray-600" />
@@ -730,14 +730,14 @@ export default function LoadingDetailsContent() {
             </div>
 
             {/* Products Table */}
-            <div className="mb-8">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-medium flex items-center gap-2">
+            <div className="mb-6 sm:mb-8">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
+                <h2 className="text-lg font-medium flex items-center gap-2 mb-2 sm:mb-0">
                   <Package className="h-5 w-5" />
                   Product Details
                 </h2>
                 <div className="text-sm text-gray-600">
-                  <div className="flex flex-col items-end">
+                  <div className="flex flex-col items-start sm:items-end">
                     <div>
                       DO Total: <span className="font-semibold text-blue-600">{totalDoTonnage.toFixed(2)} tons</span>
                     </div>
@@ -762,7 +762,7 @@ export default function LoadingDetailsContent() {
                 </div>
               </div>
 
-              <div className="border rounded-md overflow-hidden">
+              <div className="border rounded-md overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-gray-50">
@@ -896,7 +896,7 @@ export default function LoadingDetailsContent() {
               </div>
 
               {/* Legend */}
-              <div className="mt-3 flex items-center gap-6 text-xs text-gray-500">
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-500">
                 <div className="flex items-center gap-1">
                   <div className="w-3 h-3 bg-blue-50 border border-blue-200 rounded"></div>
                   <span>Original DO</span>
@@ -922,7 +922,7 @@ export default function LoadingDetailsContent() {
 
             {/* Loading Progress Snapshots */}
             {snapshots.length > 0 && (
-              <div className="mb-8">
+              <div className="mb-6 sm:mb-8">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-medium flex items-center gap-2">
                     <Clock className="h-5 w-5" />
@@ -974,8 +974,8 @@ export default function LoadingDetailsContent() {
                       {snapshots.map((snapshot, index) => (
                         <Card key={index} className="border-l-4 border-l-blue-500">
                           <CardContent className="p-4">
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center gap-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 gap-2">
+                              <div className="flex flex-wrap items-center gap-3">
                                 <div className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">
                                   Snapshot {index + 1}
                                 </div>
@@ -1023,7 +1023,7 @@ export default function LoadingDetailsContent() {
                             </div>
 
                             {/* Product Details */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                               {snapshot.products.map((product) => (
                                 <div
                                   key={product.product_id}
@@ -1083,10 +1083,10 @@ export default function LoadingDetailsContent() {
                               return (
                                 <div
                                   key={index}
-                                  className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0"
+                                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between py-2 border-b border-gray-100 last:border-b-0 gap-2"
                                 >
                                   <div className="text-sm text-gray-600">Interval {index + 1}</div>
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex flex-wrap items-center gap-4">
                                     <div className="text-sm">
                                       <span className="text-gray-500">+</span>
                                       <span className="font-medium">{tonnageDiff.toFixed(2)} tons</span>
@@ -1113,18 +1113,18 @@ export default function LoadingDetailsContent() {
 
             {/* Enhanced Submission Details */}
             {submission && timingAnalysis && (
-              <Card className="mb-8 border-2 border-green-200 shadow-lg">
-                <CardHeader className="bg-gradient-to-r from-green-50 to-blue-50 border-b border-green-200">
-                  <CardTitle className="flex items-center gap-3 text-green-800">
+              <Card className="mb-6 sm:mb-8 border-2 border-green-200 shadow-lg">
+                <CardHeader className="bg-gradient-to-r from-green-50 to-blue-50 border-b border-green-200 p-4">
+                  <CardTitle className="flex flex-wrap items-center gap-3 text-green-800">
                     <div className="bg-green-100 p-2 rounded-full">
                       <CheckCircle className="h-5 w-5 text-green-600" />
                     </div>
                     <span>Task Completion Summary</span>
-                    {getTimingBadge(timingAnalysis.status)}
+                    <div className="mt-2 sm:mt-0">{getTimingBadge(timingAnalysis.status)}</div>
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="p-6">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <CardContent className="p-4 sm:p-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
                     {/* Timing Analysis */}
                     <div className="space-y-3">
                       <div className="flex items-center gap-2">
@@ -1236,7 +1236,7 @@ export default function LoadingDetailsContent() {
             )}
 
             {/* Remark */}
-            <div className="mb-8">
+            <div className="mb-6 sm:mb-8">
               <div className="flex items-center gap-2 mb-2">
                 <Label className="text-gray-700">Remark</Label>
                 {!submission && <Edit className="h-4 w-4 text-gray-500" />}

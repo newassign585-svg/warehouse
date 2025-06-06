@@ -454,7 +454,7 @@ export default function LoadingTimerContent() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="relative max-w-4xl mx-auto p-4">
+      <div className="relative max-w-4xl mx-auto p-2 sm:p-4">
         <div className="absolute -top-16 left-1/2 -translate-x-1/2">
           <div className="flex items-center justify-center w-16 h-16 rounded-full border-2 border-gray-300 bg-white">
             <span className="text-xl font-medium text-gray-700">2.2</span>
@@ -462,12 +462,12 @@ export default function LoadingTimerContent() {
         </div>
 
         <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
-          <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+          <div className="flex items-center justify-between border-b border-gray-200 px-3 sm:px-6 py-4">
             <div className="flex items-center gap-2">
-              <Link href="/dashboard" className="text-gray-500 hover:text-gray-700 md:hidden">
+              <Link href="/dashboard" className="text-gray-500 hover:text-gray-700 sm:hidden">
                 <ArrowLeft className="h-5 w-5" />
               </Link>
-              <h1 className="text-xl font-semibold text-gray-900">Loading Task</h1>
+              <h1 className="text-lg sm:text-xl font-semibold text-gray-900">Loading Task</h1>
             </div>
             <div className="flex items-center gap-4">
               <Link href="/account" className="text-blue-500 hover:text-blue-700">
@@ -476,9 +476,9 @@ export default function LoadingTimerContent() {
             </div>
           </div>
 
-          <div className="p-6 space-y-6">
+          <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
             {/* Info Section */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
               <div>
                 <Label className="text-xs text-gray-500">Date</Label>
                 <p className="text-sm font-medium">
@@ -612,19 +612,19 @@ export default function LoadingTimerContent() {
             </div>
 
             {/* Dispatch Details */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-base font-medium">Dispatch Details</h2>
-                <div className="flex items-center gap-4">
-                  <div className="text-sm text-gray-600">
-                    Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
-                  </div>
-                  <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-600">
-                    <Plus className="h-3.5 w-3.5 mr-1" /> Add row
-                  </Button>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-2 gap-2">
+              <h2 className="text-base font-medium">Dispatch Details</h2>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                <div className="text-sm text-gray-600">
+                  Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
                 </div>
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-600 self-start sm:self-auto">
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Add row
+                </Button>
               </div>
-              <div className="border rounded-md overflow-hidden">
+            </div>
+            <div className="border rounded-md overflow-hidden">
+              <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-gray-50 border-b">
@@ -682,21 +682,21 @@ export default function LoadingTimerContent() {
                   </tbody>
                 </table>
               </div>
+            </div>
 
-              {/* Legend */}
-              <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-green-50 border border-green-300 rounded"></div>
-                  <span>Matches DO</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-red-50 border border-red-300 rounded"></div>
-                  <span>Less than DO</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-orange-50 border border-orange-300 rounded"></div>
-                  <span>More than DO</span>
-                </div>
+            {/* Legend */}
+            <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-4 text-xs text-gray-500">
+              <div className="flex items-center gap-1">
+                <div className="w-3 h-3 bg-green-50 border border-green-300 rounded"></div>
+                <span>Matches DO</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <div className="w-3 h-3 bg-red-50 border border-red-300 rounded"></div>
+                <span>Less than DO</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <div className="w-3 h-3 bg-orange-50 border border-orange-300 rounded"></div>
+                <span>More than DO</span>
               </div>
             </div>
 
@@ -721,20 +721,20 @@ export default function LoadingTimerContent() {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex justify-center gap-4 pt-2">
+            <div className="flex flex-col sm:flex-row justify-center gap-2 sm:gap-4 pt-2">
               <Button
                 variant="secondary"
-                className="w-32"
+                className="w-full sm:w-32"
                 onClick={handleTakeSnapshot}
                 disabled={isTakingSnapshot || products.length === 0}
               >
                 {isTakingSnapshot ? "Taking..." : "Take Snapshot"}
               </Button>
-              <Button variant="outline" className="w-28" onClick={handleSubmit} disabled={isSubmitting}>
+              <Button variant="outline" className="w-full sm:w-28" onClick={handleSubmit} disabled={isSubmitting}>
                 {isSubmitting ? "Submitting..." : "Submit"}
               </Button>
-              <Link href="/dashboard">
-                <Button className="w-28">Complete</Button>
+              <Link href="/dashboard" className="w-full sm:w-auto">
+                <Button className="w-full sm:w-28">Complete</Button>
               </Link>
             </div>
           </div>

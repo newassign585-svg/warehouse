@@ -234,21 +234,24 @@ export default function DOTable({ dateFilter }: DOTableProps) {
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full overflow-hidden">
       {/* Mobile Card Layout - Hidden on desktop */}
-      <div className="block md:hidden space-y-4">
+      <div className="block md:hidden space-y-4 px-2 sm:px-0">
         {doData.map((row) => (
-          <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-            <div className="flex justify-between items-start mb-3">
-              <Link href={`/do-details/${row.id}`} className="text-blue-600 hover:underline font-semibold text-lg">
+          <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2 mb-3">
+              <Link
+                href={`/do-details/${row.id}`}
+                className="text-blue-600 hover:underline font-semibold text-base sm:text-lg break-all"
+              >
                 {row.do_number}
               </Link>
-              {getStatusBadge(row.loading_status)}
+              <div className="flex-shrink-0">{getStatusBadge(row.loading_status)}</div>
             </div>
 
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Date:</span>
+            <div className="space-y-2 text-xs sm:text-sm">
+              <div className="flex flex-wrap justify-between">
+                <span className="text-gray-500 min-w-[80px]">Date:</span>
                 <span className="font-medium">
                   {row.do_date
                     ? new Date(row.do_date).toLocaleDateString("en-US", {
@@ -260,21 +263,24 @@ export default function DOTable({ dateFilter }: DOTableProps) {
                 </span>
               </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">Vehicle:</span>
-                <span className="font-medium">{row.vehicle_no || "N/A"}</span>
+              <div className="flex flex-wrap justify-between">
+                <span className="text-gray-500 min-w-[80px]">Vehicle:</span>
+                <span className="font-medium break-all">{row.vehicle_no || "N/A"}</span>
               </div>
 
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Client:</span>
-                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
+              <div className="flex flex-wrap justify-between items-center">
+                <span className="text-gray-500 min-w-[80px]">Client:</span>
+                <Badge
+                  variant="outline"
+                  className="bg-blue-50 text-blue-700 border-blue-200 text-xs max-w-full overflow-hidden text-ellipsis"
+                >
                   {row.client_name || "N/A"}
                 </Badge>
               </div>
 
               {/* Tonnage Information */}
-              <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                <span className="text-gray-500 flex items-center gap-1">
+              <div className="flex flex-wrap justify-between items-center pt-2 border-t border-gray-100">
+                <span className="text-gray-500 flex items-center gap-1 min-w-[80px]">
                   <Package className="h-3 w-3" />
                   Products:
                 </span>
