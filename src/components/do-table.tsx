@@ -87,6 +87,23 @@ interface DoMaster {
   do_master_products?: DoMasterProduct[]
 }
 
+interface SnapshotData {
+  product_id: number
+  quantity: number
+  snapshot_time: string
+  product?: {
+    unit_weight: number
+  }
+}
+
+interface SubmissionProductData {
+  quantity: number
+  product?: {
+    unit_weight: number
+  }
+}
+
+
 export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [allDOData, setAllDOData] = useState<DOEntry[]>([])
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
@@ -183,17 +200,20 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
 
               // Calculate current tonnage from latest snapshots
               if (latestTask.loading_snapshots && latestTask.loading_snapshots.length > 0) {
-                const latestSnapshots = latestTask.loading_snapshots.reduce((acc: any, snapshot: any) => {
-                  if (
-                    !acc[snapshot.product_id] ||
-                    new Date(snapshot.snapshot_time) > new Date(acc[snapshot.product_id].snapshot_time)
-                  ) {
-                    acc[snapshot.product_id] = snapshot
-                  }
-                  return acc
-                }, {})
+                const latestSnapshots = latestTask.loading_snapshots.reduce(
+                  (acc: Record<number, SnapshotData>, snapshot: SnapshotData) => {
+                    if (
+                      !acc[snapshot.product_id] ||
+                      new Date(snapshot.snapshot_time) > new Date(acc[snapshot.product_id].snapshot_time)
+                    ) {
+                      acc[snapshot.product_id] = snapshot
+                    }
+                    return acc
+                  },
+                  {},
+                )
 
-                current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: any) => {
+                current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: SnapshotData) => {
                   const weight = snapshot.product?.unit_weight || 0
                   return sum + snapshot.quantity * weight
                 }, 0)
@@ -205,10 +225,13 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               if (latestTask.loading_task_submissions && latestTask.loading_task_submissions.length > 0) {
                 const submission = latestTask.loading_task_submissions[0]
                 if (submission.loading_task_submission_products) {
-                  current_tonnage = submission.loading_task_submission_products.reduce((sum: number, product: any) => {
-                    const weight = product.product?.unit_weight || 0
-                    return sum + product.quantity * weight
-                  }, 0)
+                  current_tonnage = submission.loading_task_submission_products.reduce(
+                    (sum: number, product: SubmissionProductData) => {
+                      const weight = product.product?.unit_weight || 0
+                      return sum + product.quantity * weight
+                    },
+                    0,
+                  )
                 }
               }
             }
@@ -491,7 +514,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <TableHead className="font-semibold text-gray-700">Bay</TableHead>
               )}
               <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
-              {/* <TableHead className="font-semibold text-gray-700">Actions</TableHead> */}
+              <TableHead className="font-semibold text-gray-700">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

@@ -35,6 +35,40 @@ interface ProductData {
   total_actual_weight?: number
 }
 
+
+
+interface LoadingTaskSubmissionProduct {
+  product_id: number
+  quantity: number
+  product: {
+    id: number
+    name: string
+    product_code: string
+    unit_weight: number
+  }
+}
+
+
+
+
+interface DoMasterProductData {
+  product_id: number
+  quantity: number
+  product:
+    | {
+        id: number
+        name: string
+        product_code: string
+        unit_weight: number
+      }
+    | Array<{
+        id: number
+        name: string
+        product_code: string
+        unit_weight: number
+      }>
+}
+
 export default function DODetailsPage() {
   const params = useParams()
   const router = useRouter()
@@ -135,7 +169,7 @@ export default function DODetailsPage() {
 
               // Build actual product quantities map
               if (submission.loading_task_submission_products) {
-                submission.loading_task_submission_products.forEach((item: any) => {
+                submission.loading_task_submission_products.forEach((item: LoadingTaskSubmissionProduct) => {
                   actualProductData[item.product_id] = item.quantity
                 })
               }
@@ -147,7 +181,7 @@ export default function DODetailsPage() {
         const processedProducts: ProductData[] = []
 
         if (doData.do_master_products && doData.do_master_products.length > 0) {
-          doData.do_master_products.forEach((item: any) => {
+          doData.do_master_products.forEach((item: DoMasterProductData) => {
             const product = Array.isArray(item.product) ? item.product[0] : item.product
             const planned_quantity = item.quantity
             const actual_quantity = actualProductData[product.id] || undefined
