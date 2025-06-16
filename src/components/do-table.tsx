@@ -514,7 +514,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <TableHead className="font-semibold text-gray-700">Bay</TableHead>
               )}
               <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
-              <TableHead className="font-semibold text-gray-700">Actions</TableHead>
+              {/* <TableHead className="font-semibold text-gray-700">Actions</TableHead> */}
             </TableRow>
           </TableHeader>
           <TableBody>
