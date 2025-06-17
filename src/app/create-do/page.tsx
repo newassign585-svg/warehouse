@@ -1,21 +1,23 @@
 "use client"
 
-import { useState,useEffect } from "react"
-import { ArrowLeft, Plus, Trash2, Package } from "lucide-react"
+import type React from "react"
+
+import { useState, useEffect } from "react"
+import { ArrowLeft, Plus, Trash2, Package, Check, X } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { toast } from "sonner"
-import { supabase } from "@/lib/supabaseClient" 
-
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
 interface Product {
   id: number
   productCode: string
+  productName: string
   quantity: string
 }
 
@@ -25,198 +27,323 @@ interface FormData {
   vehicleNo: string
   clientName: string
   invoiceNumber: string
+  transporterId: string
 }
 
-interface SupabaseProductRow {
+interface Transporter {
+  id: number
+  name: string
+}
+
+interface ProductOption {
+  value: string
+  label: string
+}
+
+interface ProductData {
   id: number
   product_code: string
 }
 
-
-
-const useProductCodes = () => {
-  const [productCodes, setProductCodes] = useState<{ value: string, label: string }[]>([])
-
-  useEffect(() => {
-    const fetchProductCodes = async () => {
-      const { data, error } = await supabase
-        .from('product')
-        .select('product_code, name')
-
-      if (error) {
-        console.error('Error fetching product codes:', error)
-        return
-      }
-
-      const formatted = data.map((product: { product_code: string, name: string }) => ({
-        value: product.product_code,
-        label: product.name
-      }))
-
-      setProductCodes(formatted)
-    }
-
-    fetchProductCodes()
-  }, [])
-
-  return productCodes
-}
-
 export default function CreateDO() {
-    const productCodes = useProductCodes()
+  const supabase = createClientComponentClient()
+  const router = useRouter()
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<FormData>({
     doNumber: "",
     doDate: new Date().toISOString().split("T")[0],
     vehicleNo: "",
     clientName: "",
-    invoiceNumber:""
+    invoiceNumber: "",
+    transporterId: "",
   })
 
-  const [products, setProducts] = useState([{ id: 1, productCode: "", quantity: "" }])
-
+  const [products, setProducts] = useState<Product[]>([{ id: 1, productCode: "", productName: "", quantity: "" }])
+  const [transporters, setTransporters] = useState<Transporter[]>([])
+  const [productCodes, setProductCodes] = useState<ProductOption[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const router = useRouter()
+  const [showConfirmation, setShowConfirmation] = useState(false)
+  const [vehicleError, setVehicleError] = useState("")
 
+  // Fetch transporters and products on component mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        // Fetch transporters
+        const { data: transporterData, error: transporterError } = await supabase
+          .from("transporter")
+          .select("id, name")
+          .order("name")
 
-const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-  e.preventDefault()
-  setIsSubmitting(true)
+        if (transporterError) throw transporterError
+        setTransporters(transporterData || [])
 
-  const validProducts = products.filter(
-    (p: Product) => p.productCode && p.quantity
-  )
-  if (validProducts.length === 0) {
-    toast.error("Validation Error", {
-      description: "Please add at least one product with quantity.",
-    })
-    setIsSubmitting(false)
-    return
+        // Fetch products
+        const { data: productData, error: productError } = await supabase
+          .from("product")
+          .select("product_code, name")
+          .order("name")
+
+        if (productError) throw productError
+
+        const formatted = (productData || []).map((product: { product_code: string; name: string }) => ({
+          value: product.product_code,
+          label: `${product.product_code} - ${product.name}`,
+        }))
+        setProductCodes(formatted)
+      } catch (error) {
+        console.error("Error fetching data:", error)
+        toast.error("Failed to load data")
+      }
+    }
+
+    fetchData()
+  }, [supabase])
+
+  // Enhanced Vehicle number validation for Indian vehicle numbers
+  const validateVehicleNumber = (value: string) => {
+    if (!value) {
+      setVehicleError("")
+      return true
+    }
+
+    // Remove spaces and convert to uppercase for validation
+    const cleanValue = value.replace(/\s/g, "").toUpperCase()
+
+    // Indian vehicle number patterns:
+    // Pattern 1: XX##XX#### (e.g., MH12AB1234) - New format
+    // Pattern 2: XX##X#### (e.g., DL8C1234) - Old format
+    // Pattern 3: XX###X#### (e.g., KA123A1234) - Some states
+
+    const indianVehiclePatterns = [
+      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/, // MH12AB1234
+      /^[A-Z]{2}[0-9]{1,2}[A-Z]{1}[0-9]{4}$/, // DL8C1234, UP32A1234
+      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/, // KA123A1234
+    ]
+
+    // Check if it matches any valid pattern
+    const isValidPattern = indianVehiclePatterns.some((pattern) => pattern.test(cleanValue))
+
+    if (!isValidPattern) {
+      setVehicleError("Please enter a valid Indian vehicle number (e.g., MH12AB1234, DL8C1234)")
+      return false
+    }
+
+    // Additional length check
+    if (cleanValue.length < 8 || cleanValue.length > 10) {
+      setVehicleError("Vehicle number must be 8-10 characters long")
+      return false
+    }
+
+    // Check for valid state codes (optional - you can add more)
+    const validStateCodes = [
+      "AP",
+      "AR",
+      "AS",
+      "BR",
+      "CG",
+      "GA",
+      "GJ",
+      "HR",
+      "HP",
+      "JK",
+      "JH",
+      "KA",
+      "KL",
+      "MP",
+      "MH",
+      "MN",
+      "ML",
+      "MZ",
+      "NL",
+      "OD",
+      "PB",
+      "RJ",
+      "SK",
+      "TN",
+      "TS",
+      "TR",
+      "UP",
+      "UK",
+      "WB",
+      "AN",
+      "CH",
+      "DN",
+      "DD",
+      "DL",
+      "LD",
+      "PY",
+    ]
+
+    const stateCode = cleanValue.substring(0, 2)
+    if (!validStateCodes.includes(stateCode)) {
+      setVehicleError("Please enter a valid Indian state code (e.g., MH, DL, KA, UP)")
+      return false
+    }
+
+    setVehicleError("")
+    return true
   }
-
-  try {
-    // Step 1: Insert into do_master
-    const { data: doMasterData, error: doMasterError } = await supabase
-      .from("do_master")
-      .insert([
-        {
-          do_number: formData.doNumber,
-          do_date: formData.doDate,
-          vehicle_no: formData.vehicleNo,
-          client_name: formData.clientName,
-          invoice_number: formData.invoiceNumber,
-        },
-      ])
-      .select()
-
-    if (doMasterError) {
-      throw doMasterError
-    }
-
-    const doMasterId: number = doMasterData?.[0]?.id
-
-    // Step 2: Get product_id for each productCode
-    const productCodes = validProducts.map((p) => p.productCode)
-    const { data: productData, error: productError } = await supabase
-      .from("product")
-      .select("id, product_code")
-      .in("product_code", productCodes)
-
-    if (productError) {
-      throw productError
-    }
-
-    const productCodeToIdMap: Record<string, number> = {}
-    ;(productData as SupabaseProductRow[]).forEach((product) => {
-      productCodeToIdMap[product.product_code] = product.id
-    })
-
-    const doMasterProductsData = validProducts.map((p) => ({
-      do_master_id: doMasterId,
-      product_id: productCodeToIdMap[p.productCode],
-      quantity: Number(p.quantity),
-    }))
-
-    // Step 3: Insert into do_master_products
-    const { error: joinInsertError } = await supabase
-      .from("do_master_products")
-      .insert(doMasterProductsData)
-
-    if (joinInsertError) {
-      throw joinInsertError
-    }
-
-    // Step 4: Success
-    toast.success("DO Created Successfully!", {
-      description: `DO ${formData.doNumber} has been created with ${validProducts.length} product(s).`,
-    })
-
-    // Reset form
-    setFormData({
-      doNumber: "",
-      doDate: new Date().toISOString().split("T")[0],
-      vehicleNo: "",
-      clientName: "",
-      invoiceNumber: "",
-    })
-
-    setProducts([{ id: 1, productCode: "", quantity: "" }])
-
-    // Redirect after a short delay
-    setTimeout(() => {
-      router.push("/dashboard")
-    }, 1500)
-  } catch (error: unknown) {
-    console.error("Unexpected error:", error)
-    toast.error("Error Creating DO", {
-      description:"An unexpected error occurred. Please try again.",
-    })
-  } finally {
-    setIsSubmitting(false)
-  }
-}
-
-
 
   const handleInputChange = (field: keyof FormData, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }))
+    if (field === "vehicleNo") {
+      // Auto-format vehicle number as user types
+      let formattedValue = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+
+      // Add spacing for better readability: MH12AB1234 -> MH 12 AB 1234
+      if (formattedValue.length > 2) {
+        formattedValue = formattedValue.substring(0, 2) + " " + formattedValue.substring(2)
+      }
+      if (formattedValue.length > 5) {
+        formattedValue = formattedValue.substring(0, 5) + " " + formattedValue.substring(5)
+      }
+      if (formattedValue.length > 8) {
+        formattedValue = formattedValue.substring(0, 8) + " " + formattedValue.substring(8)
+      }
+
+      validateVehicleNumber(formattedValue)
+      setFormData((prev) => ({ ...prev, [field]: formattedValue }))
+    } else {
+      setFormData((prev) => ({ ...prev, [field]: value }))
+    }
   }
 
   const addProduct = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
-    setProducts([...products, { id: newId, productCode: "", quantity: "" }])
+    setProducts([...products, { id: newId, productCode: "", productName: "", quantity: "" }])
   }
 
-  const removeProduct = (id:number) => {
+  const removeProduct = (id: number) => {
     if (products.length > 1) {
       setProducts(products.filter((p) => p.id !== id))
     }
   }
 
-  const updateProduct = (
-    id: number,
-    field: keyof Product,
-    value: string
-  ) => {
-    setProducts(products.map((p) =>
-      p.id === id ? { ...p, [field]: value } : p
-    ))
+  const updateProduct = (id: number, field: keyof Product, value: string) => {
+    if (field === "productCode") {
+      // Auto-populate product name when product code is selected
+      const selectedProduct = productCodes.find((p) => p.value === value)
+      const productName = selectedProduct ? selectedProduct.label.split(" - ")[1] || "" : ""
+
+      setProducts(products.map((p) => (p.id === id ? { ...p, [field]: value, productName: productName } : p)))
+    } else {
+      setProducts(products.map((p) => (p.id === id ? { ...p, [field]: value } : p)))
+    }
   }
 
+  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+
+    // Validation
+    if (vehicleError) {
+      toast.error("Please fix vehicle number error")
+      return
+    }
+
+    const validProducts = products.filter((p) => p.productCode && p.quantity)
+    if (validProducts.length === 0) {
+      toast.error("Please add at least one product with quantity")
+      return
+    }
+
+    setShowConfirmation(true)
+  }
+
+  const handleConfirmSubmit = async () => {
+    setIsSubmitting(true)
+    setShowConfirmation(false)
+
+    try {
+      const validProducts = products.filter((p) => p.productCode && p.quantity)
+
+      // Step 1: Insert into do_master
+      const { data: doMasterData, error: doMasterError } = await supabase
+        .from("do_master")
+        .insert([
+          {
+            do_number: formData.doNumber,
+            do_date: formData.doDate,
+            vehicle_no: formData.vehicleNo,
+            client_name: formData.clientName,
+            invoice_number: formData.invoiceNumber,
+            transporter_id: Number.parseInt(formData.transporterId),
+          },
+        ])
+        .select()
+
+      if (doMasterError) throw doMasterError
+
+      const doMasterId = doMasterData?.[0]?.id
+
+      // Step 2: Get product IDs
+      const productCodes = validProducts.map((p) => p.productCode)
+      const { data: productData, error: productError } = await supabase
+        .from("product")
+        .select("id, product_code")
+        .in("product_code", productCodes)
+
+      if (productError) throw productError
+
+      const productCodeToIdMap: Record<string, number> = {}
+      productData?.forEach((product: ProductData) => {
+        productCodeToIdMap[product.product_code] = product.id
+      })
+
+      // Step 3: Insert products
+      const doMasterProductsData = validProducts.map((p) => ({
+        do_master_id: doMasterId,
+        product_id: productCodeToIdMap[p.productCode],
+        quantity: Number(p.quantity),
+      }))
+
+      const { error: joinInsertError } = await supabase.from("do_master_products").insert(doMasterProductsData)
+
+      if (joinInsertError) throw joinInsertError
+
+      toast.success("DO Created Successfully!", {
+        description: `DO ${formData.doNumber} has been created with ${validProducts.length} product(s).`,
+      })
+
+      // Reset form
+      setFormData({
+        doNumber: "",
+        doDate: new Date().toISOString().split("T")[0],
+        vehicleNo: "",
+        clientName: "",
+        invoiceNumber: "",
+        transporterId: "",
+      })
+      setProducts([{ id: 1, productCode: "", productName: "", quantity: "" }])
+
+      setTimeout(() => {
+        router.push("/dashboard")
+      }, 1500)
+    } catch (error) {
+      console.error("Error creating DO:", error)
+      toast.error("Failed to create DO")
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const getTransporterName = (id: string) => {
+    const transporter = transporters.find((t) => t.id.toString() === id)
+    return transporter?.name || "Unknown"
+  }
+
+  // const getProductName = (code: string) => {
+  //   const product = productCodes.find((p) => p.value === code)
+  //   return product?.label || code
+  // }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="relative max-w-4xl mx-auto p-4">
-        <div className="absolute -top-16 left-1/2 -translate-x-1/2">
-          <div className="flex items-center justify-center w-16 h-16 rounded-full border-2 border-gray-300 bg-white">
-            <span className="text-xl font-medium text-gray-700">1</span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
+    <div className="min-h-screen bg-gray-50 p-4">
+      <div className="max-w-4xl mx-auto">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+          {/* Header */}
           <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-            <div className="flex items-center gap-2">
-              <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
+            <div className="flex items-center gap-3">
+              <Link href="dashboard" className="text-gray-500 hover:text-gray-700">
                 <ArrowLeft className="h-5 w-5" />
               </Link>
               <h1 className="text-xl font-semibold text-gray-900">Create New DO</h1>
@@ -224,173 +351,269 @@ const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
           </div>
 
           <div className="p-6">
-            <form onSubmit={handleSubmit} className="space-y-8">
+            <form onSubmit={handleFormSubmit} className="space-y-6">
               {/* Basic Information */}
-              <div>
-                <h2 className="text-lg font-medium text-gray-900 mb-4">Basic Information</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="doNumber">DO Number</Label>
-                    <Input
-                      id="doNumber"
-                      value={formData.doNumber}
-                      onChange={(e) => handleInputChange("doNumber", e.target.value)}
-                      placeholder="Enter DO number"
-                      required
-                      disabled={isSubmitting}
-                    />
-                  </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <Label htmlFor="doNumber">DO Number *</Label>
+                  <Input
+                    id="doNumber"
+                    value={formData.doNumber}
+                    onChange={(e) => handleInputChange("doNumber", e.target.value)}
+                    placeholder="DO-001"
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="doDate">DO Date</Label>
-                    <Input
-                      id="doDate"
-                      type="date"
-                      value={formData.doDate}
-                      onChange={(e) => handleInputChange("doDate", e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="doDate">DO Date *</Label>
+                  <Input
+                    id="doDate"
+                    type="date"
+                    value={formData.doDate}
+                    onChange={(e) => handleInputChange("doDate", e.target.value)}
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="vehicleNo">Vehicle Number</Label>
-                    <Input
-                      id="vehicleNo"
-                      value={formData.vehicleNo}
-                      onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
-                      placeholder="Enter vehicle number"
-                      required
-                      disabled={isSubmitting}
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="vehicleNo">Vehicle Number *</Label>
+                  <Input
+                    id="vehicleNo"
+                    value={formData.vehicleNo}
+                    onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
+                    placeholder="MH 12 AB 1234"
+                    required
+                    disabled={isSubmitting}
+                    className={vehicleError ? "border-red-500" : ""}
+                    maxLength={13} // Including spaces
+                  />
+                  {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="clientName">Client Name</Label>
-                    <Input
-                      id="clientName"
-                      value={formData.clientName}
-                      onChange={(e) => handleInputChange("clientName", e.target.value)}
-                      placeholder="Enter client name"
-                      required
-                      disabled={isSubmitting}
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="clientName">Client Name *</Label>
+                  <Input
+                    id="clientName"
+                    value={formData.clientName}
+                    onChange={(e) => handleInputChange("clientName", e.target.value)}
+                    placeholder="Client name"
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="invoiceNumber">Invoice Number</Label>
-                    <Input
-                      id="Invoice Number"
-                      value={formData.invoiceNumber}
-                      onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
-                      placeholder="Enter invoice number"
-                      required
-                      disabled={isSubmitting}
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="invoiceNumber">Invoice Number *</Label>
+                  <Input
+                    id="invoiceNumber"
+                    value={formData.invoiceNumber}
+                    onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
+                    placeholder="INV-001"
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor="transporter">Transporter *</Label>
+                  <Select
+                    value={formData.transporterId}
+                    onValueChange={(value) => handleInputChange("transporterId", value)}
+                    disabled={isSubmitting}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select transporter" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {transporters.map((transporter) => (
+                        <SelectItem key={transporter.id} value={transporter.id.toString()}>
+                          {transporter.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
-              {/* Products Section */}
+              {/* Products Table */}
               <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-medium text-gray-900 flex items-center gap-2">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-lg font-medium text-gray-900 flex items-center gap-2">
                     <Package className="h-5 w-5" />
                     Products
-                  </h2>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addProduct}
-                    disabled={isSubmitting}
-                    className="flex items-center gap-2"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Add Product
+                  </h3>
+                  <Button type="button" variant="outline" size="sm" onClick={addProduct} disabled={isSubmitting}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    Add Row
                   </Button>
                 </div>
 
-                <div className="space-y-4">
-                  {products.map((product, index) => (
-                    <Card key={product.id} className="border border-gray-200">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="text-sm font-medium text-gray-700 flex items-center justify-between">
-                          <span>Product {index + 1}</span>
-                          {products.length > 1 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => removeProduct(product.id)}
-                              disabled={isSubmitting}
-                              className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="pt-0">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                            <Label htmlFor={`productCode-${product.id}`}>Product Code</Label>
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  <table className="w-full">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {products.map((product) => (
+                        <tr key={product.id} className="hover:bg-gray-50">
+                          <td className="px-4 py-3">
                             <Select
                               value={product.productCode}
                               onValueChange={(value) => updateProduct(product.id, "productCode", value)}
                               disabled={isSubmitting}
                             >
-                              <SelectTrigger>
-                                <SelectValue placeholder="Select product code" />
+                              <SelectTrigger className="w-full">
+                                <SelectValue placeholder="Select product" />
                               </SelectTrigger>
                               <SelectContent>
                                 {productCodes.map((code) => (
                                   <SelectItem key={code.value} value={code.value}>
-                                    <div className="flex flex-col">
-                                      <span className="font-medium">{code.value}</span>
-                                      <span className="text-xs text-gray-500">{code.label}</span>
-                                    </div>
+                                    {code.label}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label htmlFor={`quantity-${product.id}`}>Quantity</Label>
+                          </td>
+                          <td className="px-4 py-3">
                             <Input
-                              id={`quantity-${product.id}`}
+                              value={product.productName}
+                              disabled
+                              className="w-full bg-gray-50 text-gray-600"
+                              placeholder="Auto-filled"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
                               type="number"
                               min="1"
                               value={product.quantity}
                               onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                              placeholder="Enter quantity"
+                              placeholder="0"
                               disabled={isSubmitting}
+                              className="w-full"
                             />
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {products.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => removeProduct(product.id)}
+                                disabled={isSubmitting}
+                                className="text-red-500 hover:text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-
               {/* Action Buttons */}
-              <div className="flex justify-end space-x-4 pt-4 border-t border-gray-200">
+              <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
                 <Link href="/dashboard">
                   <Button variant="outline" disabled={isSubmitting}>
                     Cancel
                   </Button>
                 </Link>
-                <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? "Creating DO..." : "Create DO"}
+                <Button type="submit" disabled={isSubmitting || !!vehicleError}>
+                  {isSubmitting ? "Creating..." : "Create DO"}
                 </Button>
               </div>
             </form>
           </div>
         </div>
       </div>
+
+      {/* Confirmation Dialog */}
+      <Dialog open={showConfirmation} onOpenChange={setShowConfirmation}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-green-600" />
+              Confirm DO Creation
+            </DialogTitle>
+            <DialogDescription>Please verify all details before creating the delivery order.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Basic Info */}
+            <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
+              <div>
+                <p className="text-sm font-medium text-gray-700">DO Number</p>
+                <p className="text-sm text-gray-900">{formData.doNumber}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-700">DO Date</p>
+                <p className="text-sm text-gray-900">{formData.doDate}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-700">Vehicle Number</p>
+                <p className="text-sm text-gray-900">{formData.vehicleNo}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-700">Client Name</p>
+                <p className="text-sm text-gray-900">{formData.clientName}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-700">Transporter</p>
+                <p className="text-sm text-gray-900">{getTransporterName(formData.transporterId)}</p>
+              </div>
+            </div>
+
+            {/* Products */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-2">Products</p>
+              <div className="border border-gray-200 rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Product Code</th>
+                      <th className="px-3 py-2 text-left">Product Name</th>
+                      <th className="px-3 py-2 text-left">Quantity</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {products
+                      .filter((p) => p.productCode && p.quantity)
+                      .map((product) => (
+                        <tr key={product.id}>
+                          <td className="px-3 py-2">{product.productCode}</td>
+                          <td className="px-3 py-2">{product.productName}</td>
+                          <td className="px-3 py-2">{product.quantity}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end space-x-3 pt-4">
+            <Button variant="outline" onClick={() => setShowConfirmation(false)}>
+              <X className="h-4 w-4 mr-1" />
+              Cancel
+            </Button>
+            <Button onClick={handleConfirmSubmit} disabled={isSubmitting}>
+              <Check className="h-4 w-4 mr-1" />
+              {isSubmitting ? "Creating..." : "Confirm & Create"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

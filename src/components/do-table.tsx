@@ -16,6 +16,7 @@ interface DOEntry {
   created_at: string | null
   vehicle_no: string | null
   client_name: string | null
+  transporter_name?: string | null
   bay_no?: string | null
   is_assigned: boolean | null
   loading_status: "pending" | "in-progress" | "completed"
@@ -24,6 +25,7 @@ interface DOEntry {
   product_count: number
   supervisor_name?: string
   current_tonnage?: number
+  completion_percentage?: number
   products: Array<{
     name: string
     quantity: number
@@ -85,6 +87,9 @@ interface DoMaster {
   invoice_number: string | null
   loading_tasks?: LoadingTask[]
   do_master_products?: DoMasterProduct[]
+  transporter?: {
+    name: string
+  }
 }
 
 interface SnapshotData {
@@ -104,12 +109,13 @@ interface SubmissionProductData {
 }
 
 
+
 export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [allDOData, setAllDOData] = useState<DOEntry[]>([])
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState("pending")
+  const [activeTab, setActiveTab] = useState("all")
 
   const supabase = createClientComponentClient()
 
@@ -120,6 +126,9 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
         // Enhanced query to get more detailed information
         let query = supabase.from("do_master").select(`
             *,
+            transporter:transporter_id (
+              name
+            ),
             loading_tasks (
               id,
               is_active,
@@ -177,6 +186,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           let supervisor_name = ""
           let current_tonnage = 0
           let bay_no = doItem.bay_no
+          let completion_percentage = 0
+
+          // Get transporter name
+          const transporter_name = Array.isArray(doItem.transporter)
+            ? doItem.transporter[0]?.name || null
+            : doItem.transporter?.name || null
 
           // Check if there are any loading tasks for this DO
           if (doItem.loading_tasks && doItem.loading_tasks.length > 0) {
@@ -261,6 +276,11 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             })
           }
 
+          // Calculate completion percentage
+          if (total_tonnage > 0) {
+            completion_percentage = Math.round((current_tonnage / total_tonnage) * 100)
+          }
+
           return {
             id: doItem.id,
             do_number: doItem.do_number,
@@ -268,6 +288,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             created_at: doItem.created_at,
             vehicle_no: doItem.vehicle_no,
             client_name: doItem.client_name,
+            transporter_name,
             bay_no,
             is_assigned: doItem.is_assigned,
             loading_status,
@@ -276,6 +297,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             product_count,
             supervisor_name,
             current_tonnage: Math.round(current_tonnage * 100) / 100,
+            completion_percentage,
             products,
           }
         })
@@ -294,8 +316,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
 
   // Filter data based on active tab
   useEffect(() => {
-    const filtered = allDOData.filter((item) => item.loading_status === activeTab)
-    setFilteredData(filtered)
+    if (activeTab === "all") {
+      setFilteredData(allDOData)
+    } else {
+      const filtered = allDOData.filter((item) => item.loading_status === activeTab)
+      setFilteredData(filtered)
+    }
   }, [allDOData, activeTab])
 
   // Get counts for each tab
@@ -376,6 +402,62 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
         </Tooltip>
       </TooltipProvider>
     )
+  }
+
+  // Update the renderSupervisorStatus function
+  const renderSupervisorStatus = (row: DOEntry) => {
+    return row.supervisor_name ? (
+      <div className="flex flex-col">
+        <span className="font-medium">{row.supervisor_name}</span>
+      </div>
+    ) : (
+      <span className="text-gray-500 text-sm">Not Assigned</span>
+    )
+  }
+
+  // Update the renderBayStatus function
+  const renderBayStatus = (row: DOEntry) => {
+    return row.bay_no ? (
+      <div className="flex flex-col">
+        <span className="font-medium">{row.bay_no}</span>
+        {row.loading_status === "in-progress" && (
+          <span className="text-xs text-blue-600">{row.completion_percentage}% Complete</span>
+        )}
+      </div>
+    ) : (
+      <span className="text-gray-500 text-sm">Not Assigned</span>
+    )
+  }
+
+  // Add new renderStatusColumn function
+  const renderStatusColumn = (row: DOEntry) => {
+    if (row.loading_status === "pending") {
+      return row.is_assigned ? (
+        <Badge className="bg-green-100 text-green-800 border-green-200">Assigned</Badge>
+      ) : (
+        <Badge className="bg-amber-100 text-amber-800 border-amber-200">Not Assigned</Badge>
+      )
+    } else if (row.loading_status === "in-progress") {
+      return (
+        <div className="flex flex-col items-center space-y-1">
+          <div className="w-3 h-12 bg-gray-200 rounded-full relative">
+            <div
+              className="bg-blue-600 rounded-full transition-all duration-300 absolute bottom-0 w-full"
+              style={{ height: `${row.completion_percentage}%` }}
+            ></div>
+          </div>
+          <span className="text-xs font-medium text-blue-600">{row.completion_percentage}%</span>
+        </div>
+      )
+    } else if (row.loading_status === "completed") {
+      return (
+        <div className="flex flex-col items-center space-y-1">
+          <Badge className="bg-green-100 text-green-800 border-green-200">Completed</Badge>
+          <span className="text-xs font-medium text-green-600">{row.completion_percentage}%</span>
+        </div>
+      )
+    }
+    return null
   }
 
   const renderMobileCards = (data: DOEntry[]) => (
@@ -463,22 +545,30 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             </div>
           </div>
 
-          {(row.supervisor_name || row.bay_no) && (
-            <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
-              {row.supervisor_name && (
-                <div className="flex flex-col gap-1">
-                  <span className="text-gray-500 text-xs font-medium">Supervisor</span>
-                  <span className="font-medium truncate">{row.supervisor_name}</span>
-                </div>
-              )}
-              {row.bay_no && (
-                <div className="flex flex-col gap-1">
-                  <span className="text-gray-500 text-xs font-medium">Bay</span>
-                  <span className="font-medium truncate">{row.bay_no}</span>
-                </div>
-              )}
+          <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
+            <div className="flex flex-col gap-1">
+              <span className="text-gray-500 text-xs font-medium">Transporter</span>
+              <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-xs w-fit">
+                {row.transporter_name || "No Transporter"}
+              </Badge>
             </div>
-          )}
+            {(row.supervisor_name || row.bay_no) && (
+              <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
+                {row.supervisor_name && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-gray-500 text-xs font-medium">Supervisor</span>
+                    <span className="font-medium truncate">{row.supervisor_name}</span>
+                  </div>
+                )}
+                {row.bay_no && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-gray-500 text-xs font-medium">Bay</span>
+                    <span className="font-medium truncate">{row.bay_no}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {row.loading_status === "in-progress" && (
             <div className="mt-4 pt-3 border-t border-gray-100">
@@ -504,17 +594,14 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               <TableHead className="font-semibold text-gray-700 py-4">DO Number</TableHead>
               <TableHead className="font-semibold text-gray-700">Created Date</TableHead>
               <TableHead className="font-semibold text-gray-700">Client</TableHead>
+              <TableHead className="font-semibold text-gray-700">Transporter</TableHead>
               <TableHead className="font-semibold text-gray-700">Products</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Total Qty</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Tonnage</TableHead>
-              {(activeTab === "in-progress" || activeTab === "completed") && (
-                <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
-              )}
-              {(activeTab === "in-progress" || activeTab === "completed") && (
-                <TableHead className="font-semibold text-gray-700">Bay</TableHead>
-              )}
+              <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
+              <TableHead className="font-semibold text-gray-700">Bay</TableHead>
               <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
-              {/* <TableHead className="font-semibold text-gray-700">Actions</TableHead> */}
+              <TableHead className="font-semibold text-gray-700">Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -545,6 +632,11 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     {row.client_name || "N/A"}
                   </Badge>
                 </TableCell>
+                <TableCell>
+                  <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">
+                    {row.transporter_name || "No Transporter"}
+                  </Badge>
+                </TableCell>
                 <TableCell className="max-w-48">
                   <div className="font-medium">{renderProductsList(row.products)}</div>
                 </TableCell>
@@ -555,15 +647,15 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 </TableCell>
                 <TableCell className="text-center">
                   {row.loading_status === "in-progress" ? (
-                    <div className="flex items-center justify-center space-x-3">
+                    <div className="flex flex-col items-center space-y-2">
                       <span className="text-sm font-medium whitespace-nowrap">
                         {row.current_tonnage}/{row.total_tonnage} tons
                       </span>
-                      <div className="w-24 bg-gray-200 rounded-full h-2">
+                      <div className="w-3 h-8 bg-gray-200 rounded-full relative">
                         <div
-                          className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+                          className="bg-blue-600 rounded-full transition-all duration-300 absolute bottom-0 w-full"
                           style={{
-                            width: `${Math.min(100, ((row.current_tonnage || 0) / row.total_tonnage) * 100)}%`,
+                            height: `${Math.min(100, ((row.current_tonnage || 0) / row.total_tonnage) * 100)}%`,
                           }}
                         ></div>
                       </div>
@@ -574,23 +666,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     </Badge>
                   )}
                 </TableCell>
-                {(activeTab === "in-progress" || activeTab === "completed") && (
-                  <TableCell className="font-medium">{row.supervisor_name || "N/A"}</TableCell>
-                )}
-                {(activeTab === "in-progress" || activeTab === "completed") && (
-                  <TableCell className="font-medium">{row.bay_no || "N/A"}</TableCell>
-                )}
+                <TableCell>{renderSupervisorStatus(row)}</TableCell>
+                <TableCell>{renderBayStatus(row)}</TableCell>
                 <TableCell className="font-medium">{row.vehicle_no || "N/A"}</TableCell>
-                <TableCell>
-                  {row.loading_status === "in-progress" && (
-                    <Link
-                      href={`/loading-timer?id=${row.id}`}
-                      className="text-emerald-600 hover:text-emerald-700 text-sm font-medium hover:underline transition-colors"
-                    >
-                      View Progress
-                    </Link>
-                  )}
-                </TableCell>
+                <TableCell>{renderStatusColumn(row)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -638,7 +717,18 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         {/* Enhanced Tab Navigation */}
         <div className="border-b border-gray-200 mb-6">
-          <TabsList className="grid w-full grid-cols-3 bg-gray-100 h-14 p-1 rounded-lg">
+          <TabsList className="grid w-full grid-cols-4 bg-gray-100 h-14 p-1 rounded-lg">
+            <TabsTrigger
+              value="all"
+              className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-gray-700 data-[state=active]:shadow-sm rounded-md transition-all"
+            >
+              <Package className="h-4 w-4" />
+              <span className="hidden sm:inline font-medium">All</span>
+              <span className="sm:hidden font-medium">A</span>
+              <Badge variant="secondary" className="ml-1 bg-gray-100 text-gray-800 border-gray-200">
+                {allDOData.length}
+              </Badge>
+            </TabsTrigger>
             <TabsTrigger
               value="pending"
               className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-amber-700 data-[state=active]:shadow-sm rounded-md transition-all"
@@ -676,13 +766,16 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
         </div>
 
         {/* Tab Content */}
-        {["pending", "in-progress", "completed"].map((tabValue) => (
+        {["all", "pending", "in-progress", "completed"].map((tabValue) => (
           <TabsContent key={tabValue} value={tabValue} className="mt-0">
             {filteredData.length === 0 ? (
               <div className="text-center p-12 text-gray-500 border border-gray-200 rounded-xl bg-gray-50">
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />
-                <p className="text-lg font-medium mb-2">No {tabValue.replace("-", " ")} orders</p>
+                <p className="text-lg font-medium mb-2">
+                  {tabValue === "all" ? "No delivery orders found" : `No ${tabValue.replace("-", " ")} orders`}
+                </p>
                 <p className="text-sm text-gray-400">
+                  {tabValue === "all" && "All DOs will appear here when created"}
                   {tabValue === "pending" && "New DOs will appear here when created"}
                   {tabValue === "in-progress" && "Active loading operations will be shown here"}
                   {tabValue === "completed" && "Finished loading operations will be listed here"}
