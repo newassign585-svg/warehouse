@@ -10,7 +10,8 @@ import Link from "next/link"
 import { Calendar } from "lucide-react"
 
 export default function DODashboard() {
-  const [dateFilter, setDateFilter] = useState<string>("")
+  const now = new Date()
+  const [dateFilter, setDateFilter] = useState<string>(now.toISOString().split("T")[0])
 
   const handleDateChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setDateFilter(event.target.value)
