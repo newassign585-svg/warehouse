@@ -107,6 +107,12 @@ interface DoMaster {
     id: number
     name: string
   }
+  notifications?: Array<{
+    user_id: number
+    users: {
+      name: string
+    }
+  }>
 }
 
 interface SnapshotData {
@@ -188,6 +194,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 unit_weight,
                 product_code
               )
+            ),
+            notifications (
+              user_id,
+              users:user_id (
+                name
+              )
             )
           `)
 
@@ -222,7 +234,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           // Get the most recent loading task
           const latestTask = doItem.loading_tasks[doItem.loading_tasks.length - 1]
 
-          // Get supervisor name
+          // Get supervisor name from loading task
           if (latestTask.users) {
             supervisor_name = Array.isArray(latestTask.users)
               ? latestTask.users[0]?.name || ""
@@ -278,6 +290,14 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 )
               }
             }
+          }
+        } else if (doItem.notifications && doItem.notifications.length > 0) {
+          // If no loading tasks but has notifications (assigned), get supervisor from notifications
+          const notification = doItem.notifications[0]
+          if (notification.users) {
+            supervisor_name = Array.isArray(notification.users)
+              ? notification.users[0]?.name || ""
+              : notification.users.name || ""
           }
         }
 
@@ -721,18 +741,18 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             <TableRow className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
               <TableHead className="font-semibold text-gray-700 py-4">DO Number</TableHead>
               <TableHead className="font-semibold text-gray-700">Created Date</TableHead>
-              <TableHead className="font-semibold text-gray-700">Client</TableHead>
               <TableHead className="font-semibold text-gray-700">Transporter</TableHead>
+              <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
+              <TableHead className="font-semibold text-gray-700">Client</TableHead>
               <TableHead className="font-semibold text-gray-700">Products</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Total Qty</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Tonnage</TableHead>
-              {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+              {(activeTab === "in-progress" || activeTab === "completed"|| activeTab === "pending"  || activeTab === "all") && (
                 <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
               )}
               {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
                 <TableHead className="font-semibold text-gray-700">Bay</TableHead>
               )}
-              <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
               <TableHead className="font-semibold text-gray-700">Status</TableHead>
               <TableHead className="font-semibold text-gray-700">Actions</TableHead>
             </TableRow>
@@ -761,13 +781,14 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     : "N/A"}
                 </TableCell>
                 <TableCell>
-                  <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-                    {row.client_name || "N/A"}
-                  </Badge>
-                </TableCell>
-                <TableCell>
                   <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">
                     {row.transporter_name || "No Transporter"}
+                  </Badge>
+                </TableCell>
+                <TableCell className="font-medium">{row.vehicle_no || "N/A"}</TableCell>
+                <TableCell>
+                  <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                    {row.client_name || "N/A"}
                   </Badge>
                 </TableCell>
                 <TableCell className="max-w-48">
@@ -799,13 +820,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     </Badge>
                   )}
                 </TableCell>
-                {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+                {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "pending" || activeTab === "all") && (
                   <TableCell>{renderSupervisorStatus(row)}</TableCell>
                 )}
                 {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
                   <TableCell>{renderBayStatus(row)}</TableCell>
                 )}
-                <TableCell className="font-medium">{row.vehicle_no || "N/A"}</TableCell>
                 <TableCell>{renderStatusColumn(row)}</TableCell>
                 <TableCell>{renderActionButtons(row)}</TableCell>
               </TableRow>
