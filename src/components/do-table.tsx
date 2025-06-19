@@ -212,7 +212,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       }
 
       // Execute the query with ordering by created_at
-      const { data, error } = await query.order("created_at", { ascending: false })
+      const { data, error } = await query.order("created_at", { ascending: true })
 
       if (error) {
         throw new Error(error.message)
@@ -471,6 +471,9 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           </div>
         )
       case "in-progress":
+        const currentTonnage = row.current_tonnage || 0
+        const progressPercentage = row.total_tonnage > 0 ? Math.round((currentTonnage / row.total_tonnage) * 100) : 0
+
         return (
           <div className="flex flex-col gap-1">
             <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 border-blue-200">
@@ -479,13 +482,16 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <span>Active</span>
               </div>
             </Badge>
+            <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
+              {progressPercentage}% done
+            </Badge>
             {row.latest_snapshot_time && (
               <div className="text-xs text-gray-500 flex items-center">
                 <Clock className="h-3 w-3 mr-1" />
                 {new Date(row.latest_snapshot_time).toLocaleTimeString([], {
                   hour: "2-digit",
                   minute: "2-digit",
-                })}
+                })}              
               </div>
             )}
           </div>
@@ -802,17 +808,18 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <TableCell className="text-center">
                   {row.loading_status === "in-progress" ? (
                     <div className="flex flex-col items-center space-y-2">
-                      <span className="text-sm font-medium whitespace-nowrap">
-                        {row.current_tonnage}/{row.total_tonnage} tons
-                      </span>
-                      <div className="w-3 h-8 bg-gray-200 rounded-full relative">
+
+                      <div className="w-full h-3 bg-gray-200 rounded-full relative">
                         <div
-                          className="bg-blue-600 rounded-full transition-all duration-300 absolute bottom-0 w-full"
+                          className="bg-blue-600 h-3 rounded-full transition-all duration-300"
                           style={{
-                            height: `${Math.min(100, ((row.current_tonnage || 0) / row.total_tonnage) * 100)}%`,
+                            width: `${Math.min(100, ((row.current_tonnage || 0) / row.total_tonnage) * 100)}%`,
                           }}
                         ></div>
                       </div>
+                      <span className="text-sm font-medium whitespace-nowrap">
+                        {row.current_tonnage}/{row.total_tonnage} tons
+                      </span>
                     </div>
                   ) : (
                     <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">

@@ -437,7 +437,7 @@ export default function CreateDO() {
                   />
                 </div>
 
-                <div>
+                {/* <div>
                   <Label htmlFor="invoiceNumber">Invoice Number *</Label>
                   <Input
                     id="invoiceNumber"
@@ -447,7 +447,7 @@ export default function CreateDO() {
                     required
                     disabled={isSubmitting}
                   />
-                </div>
+                </div> */}
 
                 <div className="md:col-span-2">
                   <Label htmlFor="transporter">Transporter *</Label>

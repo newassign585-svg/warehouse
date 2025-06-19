@@ -171,7 +171,7 @@ export default function LoadingFormContent() {
     // Validate required fields
     if (
       !formData.doNumber ||
-      !formData.invoiceNumber ||
+      // !formData.invoiceNumber ||
       !formData.vehicleNo ||
       !formData.bayNumber ||
       !formData.plannedStartTime ||
@@ -358,7 +358,7 @@ export default function LoadingFormContent() {
                 )}
               </div>
 
-              <div>
+              {/* <div>
                 <Label htmlFor="invoiceNumber">Invoice No</Label>
                 <Input
                   id="invoiceNumber"
@@ -369,7 +369,7 @@ export default function LoadingFormContent() {
                   className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
                   disabled={isSubmitting}
                 />
-              </div>
+              </div> */}
 
               <div>
                 <Label htmlFor="vehicleNo">Vehicle No</Label>
