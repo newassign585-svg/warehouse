@@ -7,7 +7,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { Loader2, Package, AlertCircle, Activity, CheckCircle, Info } from "lucide-react"
+import { Loader2, Package, AlertCircle, Activity, CheckCircle, Info, Clock, CheckCircle2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog"
+import { Edit, Trash2, AlertTriangle } from "lucide-react"
 
 interface DOEntry {
   id: number
@@ -16,7 +26,6 @@ interface DOEntry {
   created_at: string | null
   vehicle_no: string | null
   client_name: string | null
-  transporter_name?: string | null
   bay_no?: string | null
   is_assigned: boolean | null
   loading_status: "pending" | "in-progress" | "completed"
@@ -25,12 +34,14 @@ interface DOEntry {
   product_count: number
   supervisor_name?: string
   current_tonnage?: number
-  completion_percentage?: number
   products: Array<{
     name: string
     quantity: number
     unit_weight: number
   }>
+  transporter_name?: string | null
+  has_notifications?: boolean
+  latest_snapshot_time?: string | null
 }
 
 interface DOTableProps {
@@ -54,9 +65,13 @@ interface LoadingTask {
   id: number
   is_active: boolean
   bay_number?: string
-  users?: {
-    name: string
-  }
+  users?:
+    | {
+        name: string
+      }
+    | Array<{
+        name: string
+      }>
   loading_snapshots?: Array<{
     product_id: number
     quantity: number
@@ -87,7 +102,9 @@ interface DoMaster {
   invoice_number: string | null
   loading_tasks?: LoadingTask[]
   do_master_products?: DoMasterProduct[]
+  transporter_name?: string | null
   transporter?: {
+    id: number
     name: string
   }
 }
@@ -108,25 +125,34 @@ interface SubmissionProductData {
   }
 }
 
-
+// interface SubmissionData {
+//   loading_task_submission_products: SubmissionProductData[]
+// }
 
 export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [allDOData, setAllDOData] = useState<DOEntry[]>([])
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState("all")
+  const [activeTab, setActiveTab] = useState("pending")
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [selectedDOForDelete, setSelectedDOForDelete] = useState<DOEntry | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [activeCount, setActiveCount] = useState(0)
+  const [completedCount, setCompletedCount] = useState(0)
+  const [allCount, setAllCount] = useState(0)
 
   const supabase = createClientComponentClient()
 
-  useEffect(() => {
-    async function fetchDOs() {
-      setLoading(true)
-      try {
-        // Enhanced query to get more detailed information
-        let query = supabase.from("do_master").select(`
+  const fetchDOs = async () => {
+    setLoading(true)
+    try {
+      // Enhanced query to get more detailed information
+      let query = supabase.from("do_master").select(`
             *,
-            transporter:transporter_id (
+            transporter (
+              id,
               name
             ),
             loading_tasks (
@@ -165,154 +191,225 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             )
           `)
 
-        // Add date filter based on created_at if provided
-        if (dateFilter) {
-          const filterDate = new Date(dateFilter)
-          const startOfDay = new Date(filterDate.setHours(0, 0, 0, 0)).toISOString()
-          const endOfDay = new Date(filterDate.setHours(23, 59, 59, 999)).toISOString()
-          query = query.gte("created_at", startOfDay).lte("created_at", endOfDay)
-        }
-
-        // Execute the query with ordering by created_at
-        const { data, error } = await query.order("created_at", { ascending: false })
-
-        if (error) {
-          throw new Error(error.message)
-        }
-
-        // Process the data with enhanced logic
-        const processedData = (data || []).map((doItem: DoMaster): DOEntry => {
-          let loading_status: "pending" | "in-progress" | "completed" = "pending"
-          let supervisor_name = ""
-          let current_tonnage = 0
-          let bay_no = doItem.bay_no
-          let completion_percentage = 0
-
-          // Get transporter name
-          const transporter_name = Array.isArray(doItem.transporter)
-            ? doItem.transporter[0]?.name || null
-            : doItem.transporter?.name || null
-
-          // Check if there are any loading tasks for this DO
-          if (doItem.loading_tasks && doItem.loading_tasks.length > 0) {
-            // Get the most recent loading task
-            const latestTask = doItem.loading_tasks[doItem.loading_tasks.length - 1]
-
-            // Get supervisor name
-            if (latestTask.users) {
-              supervisor_name = Array.isArray(latestTask.users)
-                ? latestTask.users[0]?.name || ""
-                : latestTask.users.name || ""
-            }
-
-            // Update bay number from loading task if available
-            if (latestTask.bay_number) {
-              bay_no = latestTask.bay_number
-            }
-
-            if (latestTask.is_active === true) {
-              loading_status = "in-progress"
-
-              // Calculate current tonnage from latest snapshots
-              if (latestTask.loading_snapshots && latestTask.loading_snapshots.length > 0) {
-                const latestSnapshots = latestTask.loading_snapshots.reduce(
-                  (acc: Record<number, SnapshotData>, snapshot: SnapshotData) => {
-                    if (
-                      !acc[snapshot.product_id] ||
-                      new Date(snapshot.snapshot_time) > new Date(acc[snapshot.product_id].snapshot_time)
-                    ) {
-                      acc[snapshot.product_id] = snapshot
-                    }
-                    return acc
-                  },
-                  {},
-                )
-
-                current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: SnapshotData) => {
-                  const weight = snapshot.product?.unit_weight || 0
-                  return sum + snapshot.quantity * weight
-                }, 0)
-              }
-            } else if (latestTask.is_active === false) {
-              loading_status = "completed"
-
-              // Calculate final tonnage from submissions
-              if (latestTask.loading_task_submissions && latestTask.loading_task_submissions.length > 0) {
-                const submission = latestTask.loading_task_submissions[0]
-                if (submission.loading_task_submission_products) {
-                  current_tonnage = submission.loading_task_submission_products.reduce(
-                    (sum: number, product: SubmissionProductData) => {
-                      const weight = product.product?.unit_weight || 0
-                      return sum + product.quantity * weight
-                    },
-                    0,
-                  )
-                }
-              }
-            }
-          }
-
-          // Calculate total tonnage and quantity from products and build products array
-          let total_tonnage = 0
-          let total_quantity = 0
-          let product_count = 0
-          const products: Array<{ name: string; quantity: number; unit_weight: number }> = []
-
-          if (doItem.do_master_products && doItem.do_master_products.length > 0) {
-            doItem.do_master_products.forEach((productItem: DoMasterProduct) => {
-              const quantity = productItem.quantity || 0
-              const unit_weight = productItem.product?.unit_weight || 0
-              const name = productItem.product?.name || "Unknown Product"
-
-              total_quantity += quantity
-              total_tonnage += quantity * unit_weight
-              product_count += 1
-
-              products.push({
-                name,
-                quantity,
-                unit_weight,
-              })
-            })
-          }
-
-          // Calculate completion percentage
-          if (total_tonnage > 0) {
-            completion_percentage = Math.round((current_tonnage / total_tonnage) * 100)
-          }
-
-          return {
-            id: doItem.id,
-            do_number: doItem.do_number,
-            do_date: doItem.do_date,
-            created_at: doItem.created_at,
-            vehicle_no: doItem.vehicle_no,
-            client_name: doItem.client_name,
-            transporter_name,
-            bay_no,
-            is_assigned: doItem.is_assigned,
-            loading_status,
-            total_tonnage: Math.round(total_tonnage * 100) / 100,
-            total_quantity,
-            product_count,
-            supervisor_name,
-            current_tonnage: Math.round(current_tonnage * 100) / 100,
-            completion_percentage,
-            products,
-          }
-        })
-
-        setAllDOData(processedData)
-      } catch (err) {
-        console.error("Error fetching DO data:", err)
-        setError(err instanceof Error ? err.message : "Failed to fetch DO data")
-      } finally {
-        setLoading(false)
+      // Add date filter based on created_at if provided
+      if (dateFilter) {
+        const filterDate = new Date(dateFilter)
+        const startOfDay = new Date(filterDate.setHours(0, 0, 0, 0)).toISOString()
+        const endOfDay = new Date(filterDate.setHours(23, 59, 59, 999)).toISOString()
+        query = query.gte("created_at", startOfDay).lte("created_at", endOfDay)
       }
-    }
 
+      // Execute the query with ordering by created_at
+      const { data, error } = await query.order("created_at", { ascending: false })
+
+      if (error) {
+        throw new Error(error.message)
+      }
+
+      // Fetch notifications to check assignment status
+      const { data: notifications } = await supabase.from("notifications").select("do_id, user_id")
+
+      // Process the data with enhanced logic
+      const processedData = (data || []).map((doItem: DoMaster): DOEntry => {
+        let loading_status: "pending" | "in-progress" | "completed" = "pending"
+        let supervisor_name = ""
+        let current_tonnage = 0
+        let bay_no = doItem.bay_no
+        let latest_snapshot_time: string | null = null
+
+        // Check if there are any loading tasks for this DO
+        if (doItem.loading_tasks && doItem.loading_tasks.length > 0) {
+          // Get the most recent loading task
+          const latestTask = doItem.loading_tasks[doItem.loading_tasks.length - 1]
+
+          // Get supervisor name
+          if (latestTask.users) {
+            supervisor_name = Array.isArray(latestTask.users)
+              ? latestTask.users[0]?.name || ""
+              : latestTask.users.name || ""
+          }
+
+          // Update bay number from loading task if available
+          if (latestTask.bay_number) {
+            bay_no = latestTask.bay_number
+          }
+
+          if (latestTask.is_active === true) {
+            loading_status = "in-progress"
+
+            // Calculate current tonnage from latest snapshots
+            if (latestTask.loading_snapshots && latestTask.loading_snapshots.length > 0) {
+              // Find the most recent snapshot time
+              latest_snapshot_time = latestTask.loading_snapshots.reduce((latest: string | null, snapshot) => {
+                return !latest || new Date(snapshot.snapshot_time) > new Date(latest) ? snapshot.snapshot_time : latest
+              }, null)
+
+              const latestSnapshots = latestTask.loading_snapshots.reduce(
+                (acc: Record<number, SnapshotData>, snapshot: SnapshotData) => {
+                  if (
+                    !acc[snapshot.product_id] ||
+                    new Date(snapshot.snapshot_time) > new Date(acc[snapshot.product_id].snapshot_time)
+                  ) {
+                    acc[snapshot.product_id] = snapshot
+                  }
+                  return acc
+                },
+                {},
+              )
+
+              current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: SnapshotData) => {
+                const weight = snapshot.product?.unit_weight || 0
+                return sum + snapshot.quantity * weight
+              }, 0)
+            }
+          } else if (latestTask.is_active === false) {
+            loading_status = "completed"
+
+            // Calculate final tonnage from submissions
+            if (latestTask.loading_task_submissions && latestTask.loading_task_submissions.length > 0) {
+              const submission = latestTask.loading_task_submissions[0]
+              if (submission.loading_task_submission_products) {
+                current_tonnage = submission.loading_task_submission_products.reduce(
+                  (sum: number, product: SubmissionProductData) => {
+                    const weight = product.product?.unit_weight || 0
+                    return sum + product.quantity * weight
+                  },
+                  0,
+                )
+              }
+            }
+          }
+        }
+
+        // Calculate total tonnage and quantity from products and build products array
+        let total_tonnage = 0
+        let total_quantity = 0
+        let product_count = 0
+        const products: Array<{ name: string; quantity: number; unit_weight: number }> = []
+
+        if (doItem.do_master_products && doItem.do_master_products.length > 0) {
+          doItem.do_master_products.forEach((productItem: DoMasterProduct) => {
+            const quantity = productItem.quantity || 0
+            const unit_weight = productItem.product?.unit_weight || 0
+            const name = productItem.product?.name || "Unknown Product"
+
+            total_quantity += quantity
+            total_tonnage += quantity * unit_weight
+            product_count += 1
+
+            products.push({
+              name,
+              quantity,
+              unit_weight,
+            })
+          })
+        }
+
+        // Check if this DO has notifications (for assignment status)
+        const has_notifications = notifications?.some((n) => n.do_id === doItem.id)
+
+        return {
+          id: doItem.id,
+          do_number: doItem.do_number,
+          do_date: doItem.do_date,
+          created_at: doItem.created_at,
+          vehicle_no: doItem.vehicle_no,
+          client_name: doItem.client_name,
+          bay_no,
+          is_assigned: typeof doItem.is_assigned === "boolean" ? doItem.is_assigned : (has_notifications ?? null),
+          loading_status,
+          total_tonnage: Math.round(total_tonnage * 100) / 100,
+          total_quantity,
+          product_count,
+          supervisor_name,
+          current_tonnage: Math.round(current_tonnage * 100) / 100,
+          products,
+          transporter_name: doItem.transporter?.name || null,
+          has_notifications,
+          latest_snapshot_time,
+        }
+      })
+
+      setAllDOData(processedData)
+    } catch (err) {
+      console.error("Error fetching DO data:", err)
+      setError(err instanceof Error ? err.message : "Failed to fetch DO data")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Handle delete DO
+  const handleDeleteClick = (doEntry: DOEntry) => {
+    setSelectedDOForDelete(doEntry)
+    setDeleteModalOpen(true)
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedDOForDelete) return
+
+    setDeleting(true)
+    try {
+      // First, delete related loading tasks and their data
+      const { data: loadingTasks } = await supabase
+        .from("loading_tasks")
+        .select("id")
+        .eq("do_id", selectedDOForDelete.id)
+
+      if (loadingTasks && loadingTasks.length > 0) {
+        for (const task of loadingTasks) {
+          // Delete loading snapshots
+          await supabase.from("loading_snapshots").delete().eq("loading_task_id", task.id)
+
+          // Delete loading task submission products
+          const { data: submissions } = await supabase
+            .from("loading_task_submissions")
+            .select("id")
+            .eq("loading_task_id", task.id)
+
+          if (submissions && submissions.length > 0) {
+            for (const submission of submissions) {
+              await supabase
+                .from("loading_task_submission_products")
+                .delete()
+                .eq("loading_task_submission_id", submission.id)
+            }
+
+            // Delete loading task submissions
+            await supabase.from("loading_task_submissions").delete().eq("loading_task_id", task.id)
+          }
+        }
+
+        // Delete loading tasks
+        await supabase.from("loading_tasks").delete().eq("do_id", selectedDOForDelete.id)
+      }
+
+      // Delete DO master products
+      await supabase.from("do_master_products").delete().eq("do_id", selectedDOForDelete.id)
+
+      // Delete notifications related to this DO
+      await supabase.from("notifications").delete().eq("do_id", selectedDOForDelete.id)
+
+      // Finally, delete the DO master record
+      const { error: deleteError } = await supabase.from("do_master").delete().eq("id", selectedDOForDelete.id)
+
+      if (deleteError) throw deleteError
+
+      // Refresh the data
+      await fetchDOs()
+      setDeleteModalOpen(false)
+      setSelectedDOForDelete(null)
+    } catch (error) {
+      console.error("Error deleting DO:", error)
+      alert("Failed to delete DO. Please try again.")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  useEffect(() => {
     fetchDOs()
-  }, [supabase, dateFilter])
+  }, [dateFilter])
 
   // Filter data based on active tab
   useEffect(() => {
@@ -322,41 +419,71 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       const filtered = allDOData.filter((item) => item.loading_status === activeTab)
       setFilteredData(filtered)
     }
+
+    // Update counts for each tab
+    setPendingCount(allDOData.filter((item) => item.loading_status === "pending").length)
+    setActiveCount(allDOData.filter((item) => item.loading_status === "in-progress").length)
+    setCompletedCount(allDOData.filter((item) => item.loading_status === "completed").length)
+    setAllCount(allDOData.length)
   }, [allDOData, activeTab])
 
-  // Get counts for each tab
-  const pendingCount = allDOData.filter((item) => item.loading_status === "pending").length
-  const activeCount = allDOData.filter((item) => item.loading_status === "in-progress").length
-  const completedCount = allDOData.filter((item) => item.loading_status === "completed").length
-
-  const getStatusBadge = (status: "pending" | "in-progress" | "completed") => {
+  const getStatusBadge = (status: "pending" | "in-progress" | "completed", row: DOEntry) => {
     switch (status) {
       case "pending":
         return (
-          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-amber-200">
-            <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-amber-500 rounded-full"></div>
-              <span>Pending</span>
-            </div>
-          </Badge>
+          <div className="flex flex-col gap-1">
+            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-amber-200">
+              <div className="flex items-center space-x-1">
+                <div className="w-2 h-2 bg-amber-500 rounded-full"></div>
+                <span>Pending</span>
+              </div>
+            </Badge>
+            <Badge
+              variant={row.is_assigned ? "outline" : "secondary"}
+              className={
+                row.is_assigned
+                  ? "bg-green-50 text-green-700 border-green-200 text-xs"
+                  : "bg-gray-100 text-gray-600 text-xs"
+              }
+            >
+              {row.is_assigned ? "Assigned" : "Not Assigned"}
+            </Badge>
+          </div>
         )
       case "in-progress":
         return (
-          <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 border-blue-200">
-            <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
-              <span>Active</span>
-            </div>
-          </Badge>
+          <div className="flex flex-col gap-1">
+            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 border-blue-200">
+              <div className="flex items-center space-x-1">
+                <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
+                <span>Active</span>
+              </div>
+            </Badge>
+            {row.latest_snapshot_time && (
+              <div className="text-xs text-gray-500 flex items-center">
+                <Clock className="h-3 w-3 mr-1" />
+                {new Date(row.latest_snapshot_time).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </div>
+            )}
+          </div>
         )
       case "completed":
         return (
-          <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-emerald-200">
-            <div className="flex items-center space-x-1">
-              <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
-              <span>Completed</span>
-            </div>
-          </Badge>
+          <div className="flex flex-col gap-1">
+            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-emerald-200">
+              <div className="flex items-center space-x-1">
+                <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                <span>Completed</span>
+              </div>
+            </Badge>
+            <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+              <CheckCircle2 className="h-3 w-3 mr-1" />
+              {row.current_tonnage} tons shipped
+            </Badge>
+          </div>
         )
       default:
         return (
@@ -404,60 +531,34 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
     )
   }
 
-  // Update the renderSupervisorStatus function
-  const renderSupervisorStatus = (row: DOEntry) => {
-    return row.supervisor_name ? (
-      <div className="flex flex-col">
-        <span className="font-medium">{row.supervisor_name}</span>
-      </div>
-    ) : (
-      <span className="text-gray-500 text-sm">Not Assigned</span>
-    )
-  }
-
-  // Update the renderBayStatus function
-  const renderBayStatus = (row: DOEntry) => {
-    return row.bay_no ? (
-      <div className="flex flex-col">
-        <span className="font-medium">{row.bay_no}</span>
-        {row.loading_status === "in-progress" && (
-          <span className="text-xs text-blue-600">{row.completion_percentage}% Complete</span>
-        )}
-      </div>
-    ) : (
-      <span className="text-gray-500 text-sm">Not Assigned</span>
-    )
-  }
-
-  // Add new renderStatusColumn function
-  const renderStatusColumn = (row: DOEntry) => {
-    if (row.loading_status === "pending") {
-      return row.is_assigned ? (
-        <Badge className="bg-green-100 text-green-800 border-green-200">Assigned</Badge>
-      ) : (
-        <Badge className="bg-amber-100 text-amber-800 border-amber-200">Not Assigned</Badge>
-      )
-    } else if (row.loading_status === "in-progress") {
-      return (
-        <div className="flex flex-col items-center space-y-1">
-          <div className="w-3 h-12 bg-gray-200 rounded-full relative">
-            <div
-              className="bg-blue-600 rounded-full transition-all duration-300 absolute bottom-0 w-full"
-              style={{ height: `${row.completion_percentage}%` }}
-            ></div>
-          </div>
-          <span className="text-xs font-medium text-blue-600">{row.completion_percentage}%</span>
-        </div>
-      )
-    } else if (row.loading_status === "completed") {
-      return (
-        <div className="flex flex-col items-center space-y-1">
-          <Badge className="bg-green-100 text-green-800 border-green-200">Completed</Badge>
-          <span className="text-xs font-medium text-green-600">{row.completion_percentage}%</span>
-        </div>
-      )
+  const renderActionButtons = (row: DOEntry) => {
+    // Only show edit/delete for pending and in-progress DOs
+    if (row.loading_status === "completed") {
+      return <span className="text-gray-400 text-sm">No actions</span>
     }
-    return null
+
+    return (
+      <div className="flex items-center space-x-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => (window.location.href = `/edit-do/${row.id}`)}
+          className="text-blue-600 border-blue-200 hover:bg-blue-50"
+        >
+          <Edit className="h-3 w-3 mr-1" />
+          Edit
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => handleDeleteClick(row)}
+          className="text-red-600 border-red-200 hover:bg-red-50"
+        >
+          <Trash2 className="h-3 w-3 mr-1" />
+          Delete
+        </Button>
+      </div>
+    )
   }
 
   const renderMobileCards = (data: DOEntry[]) => (
@@ -475,7 +576,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               >
                 {row.do_number}
               </Link>
-              <div className="flex-shrink-0">{getStatusBadge(row.loading_status)}</div>
+              <div className="flex-shrink-0">{getStatusBadge(row.loading_status, row)}</div>
             </div>
           </div>
 
@@ -514,9 +615,9 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-gray-500 text-xs font-medium">Quantity</span>
-                <Badge variant="outline" className="bg-gray-50 text-gray-700 border-gray-300 text-xs w-fit">
-                  {row.total_quantity} items
+                <span className="text-gray-500 text-xs font-medium">Transporter</span>
+                <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-xs w-fit">
+                  {row.transporter_name || "No Transporter"}
                 </Badge>
               </div>
 
@@ -545,30 +646,22 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
-            <div className="flex flex-col gap-1">
-              <span className="text-gray-500 text-xs font-medium">Transporter</span>
-              <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-xs w-fit">
-                {row.transporter_name || "No Transporter"}
-              </Badge>
+          {(row.supervisor_name || row.bay_no) && (
+            <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
+              {row.supervisor_name && (
+                <div className="flex flex-col gap-1">
+                  <span className="text-gray-500 text-xs font-medium">Supervisor</span>
+                  <span className="font-medium truncate">{row.supervisor_name}</span>
+                </div>
+              )}
+              {row.bay_no && (
+                <div className="flex flex-col gap-1">
+                  <span className="text-gray-500 text-xs font-medium">Bay</span>
+                  <span className="font-medium truncate">{row.bay_no}</span>
+                </div>
+              )}
             </div>
-            {(row.supervisor_name || row.bay_no) && (
-              <div className="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3 text-sm">
-                {row.supervisor_name && (
-                  <div className="flex flex-col gap-1">
-                    <span className="text-gray-500 text-xs font-medium">Supervisor</span>
-                    <span className="font-medium truncate">{row.supervisor_name}</span>
-                  </div>
-                )}
-                {row.bay_no && (
-                  <div className="flex flex-col gap-1">
-                    <span className="text-gray-500 text-xs font-medium">Bay</span>
-                    <span className="font-medium truncate">{row.bay_no}</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          )}
 
           {row.loading_status === "in-progress" && (
             <div className="mt-4 pt-3 border-t border-gray-100">
@@ -580,10 +673,45 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               </Link>
             </div>
           )}
+          {/* Add action buttons for mobile cards */}
+          {(row.loading_status === "pending" || row.loading_status === "in-progress") && (
+            <div className="mt-4 pt-3 border-t border-gray-100 flex space-x-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => (window.location.href = `/edit-do/${row.id}`)}
+                className="text-blue-600 border-blue-200 hover:bg-blue-50 flex-1"
+              >
+                <Edit className="h-3 w-3 mr-1" />
+                Edit
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleDeleteClick(row)}
+                className="text-red-600 border-red-200 hover:bg-red-50 flex-1"
+              >
+                <Trash2 className="h-3 w-3 mr-1" />
+                Delete
+              </Button>
+            </div>
+          )}
         </div>
       ))}
     </div>
   )
+
+  const renderSupervisorStatus = (row: DOEntry) => {
+    return row.supervisor_name || "N/A"
+  }
+
+  const renderBayStatus = (row: DOEntry) => {
+    return row.bay_no || "N/A"
+  }
+
+  const renderStatusColumn = (row: DOEntry) => {
+    return getStatusBadge(row.loading_status, row)
+  }
 
   const renderDesktopTable = (data: DOEntry[]) => (
     <div className="hidden lg:block border border-gray-200 rounded-xl overflow-hidden shadow-sm">
@@ -598,10 +726,15 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               <TableHead className="font-semibold text-gray-700">Products</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Total Qty</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Tonnage</TableHead>
-              <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
-              <TableHead className="font-semibold text-gray-700">Bay</TableHead>
+              {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+                <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
+              )}
+              {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+                <TableHead className="font-semibold text-gray-700">Bay</TableHead>
+              )}
               <TableHead className="font-semibold text-gray-700">Vehicle</TableHead>
               <TableHead className="font-semibold text-gray-700">Status</TableHead>
+              <TableHead className="font-semibold text-gray-700">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -666,10 +799,15 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     </Badge>
                   )}
                 </TableCell>
-                <TableCell>{renderSupervisorStatus(row)}</TableCell>
-                <TableCell>{renderBayStatus(row)}</TableCell>
+                {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+                  <TableCell>{renderSupervisorStatus(row)}</TableCell>
+                )}
+                {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
+                  <TableCell>{renderBayStatus(row)}</TableCell>
+                )}
                 <TableCell className="font-medium">{row.vehicle_no || "N/A"}</TableCell>
                 <TableCell>{renderStatusColumn(row)}</TableCell>
+                <TableCell>{renderActionButtons(row)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -724,9 +862,9 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <Package className="h-4 w-4" />
               <span className="hidden sm:inline font-medium">All</span>
-              <span className="sm:hidden font-medium">A</span>
+              <span className="sm:hidden font-medium">All</span>
               <Badge variant="secondary" className="ml-1 bg-gray-100 text-gray-800 border-gray-200">
-                {allDOData.length}
+                {allCount}
               </Badge>
             </TabsTrigger>
             <TabsTrigger
@@ -771,14 +909,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             {filteredData.length === 0 ? (
               <div className="text-center p-12 text-gray-500 border border-gray-200 rounded-xl bg-gray-50">
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />
-                <p className="text-lg font-medium mb-2">
-                  {tabValue === "all" ? "No delivery orders found" : `No ${tabValue.replace("-", " ")} orders`}
-                </p>
+                <p className="text-lg font-medium mb-2">No {tabValue.replace("-", " ")} orders</p>
                 <p className="text-sm text-gray-400">
-                  {tabValue === "all" && "All DOs will appear here when created"}
                   {tabValue === "pending" && "New DOs will appear here when created"}
                   {tabValue === "in-progress" && "Active loading operations will be shown here"}
                   {tabValue === "completed" && "Finished loading operations will be listed here"}
+                  {tabValue === "all" && "All DOs will be shown here"}
                 </p>
               </div>
             ) : (
@@ -790,6 +926,49 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           </TabsContent>
         ))}
       </Tabs>
+      {/* Delete Confirmation Modal */}
+      <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+        <DialogContent className="w-[95vw] max-w-md mx-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center space-x-2 text-red-600">
+              <AlertTriangle className="h-5 w-5" />
+              <span>Delete Delivery Order</span>
+            </DialogTitle>
+            <DialogDescription className="text-gray-600">
+              Are you sure you want to delete DO: <strong>{selectedDOForDelete?.do_number}</strong>?
+              <br />
+              <br />
+              This action will permanently remove:
+              <ul className="list-disc list-inside mt-2 space-y-1 text-sm">
+                <li>The delivery order and all its products</li>
+                <li>Any associated loading tasks and snapshots</li>
+                <li>All related notifications</li>
+              </ul>
+              <br />
+              <span className="text-red-600 font-medium">This action cannot be undone.</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="flex space-x-2">
+            <Button variant="outline" onClick={() => setDeleteModalOpen(false)} disabled={deleting} className="flex-1">
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleDeleteConfirm} disabled={deleting} className="flex-1">
+              {deleting ? (
+                <>
+                  <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3 w-3 mr-1" />
+                  Delete DO
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
