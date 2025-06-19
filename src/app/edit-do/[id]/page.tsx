@@ -306,7 +306,7 @@ export default function EditDOPage() {
           <AlertCircle className="h-16 w-16 mx-auto mb-4 text-red-400" />
           <h1 className="text-2xl font-bold text-gray-900 mb-2">Error Loading DO</h1>
           <p className="text-gray-600 mb-4">{error || "DO not found"}</p>
-          <Link href="/">
+          <Link href="/dashboard">
             <Button variant="outline">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Dashboard

@@ -24,6 +24,7 @@ interface Product {
 interface FormData {
   doNumber: string
   doDate: string
+  doTime: string
   vehicleNo: string
   clientName: string
   invoiceNumber: string
@@ -49,9 +50,15 @@ export default function CreateDO() {
   const supabase = createClientComponentClient()
   const router = useRouter()
 
+  // Get current date and time for defaults
+  const now = new Date()
+  const currentDate = now.toISOString().split("T")[0] // YYYY-MM-DD format
+  const currentTime = now.toTimeString().slice(0, 5) // HH:MM format
+
   const [formData, setFormData] = useState<FormData>({
     doNumber: "",
-    doDate: new Date().toISOString().split("T")[0],
+    doDate: currentDate,
+    doTime: currentTime,
     vehicleNo: "",
     clientName: "",
     invoiceNumber: "",
@@ -256,13 +263,16 @@ export default function CreateDO() {
     try {
       const validProducts = products.filter((p) => p.productCode && p.quantity)
 
+      // Combine date and time into a single datetime string
+      const combinedDateTime = `${formData.doDate}T${formData.doTime}:00.000Z`
+
       // Step 1: Insert into do_master
       const { data: doMasterData, error: doMasterError } = await supabase
         .from("do_master")
         .insert([
           {
             do_number: formData.doNumber,
-            do_date: formData.doDate,
+            do_date: combinedDateTime, // Store combined date and time
             vehicle_no: formData.vehicleNo,
             client_name: formData.clientName,
             invoice_number: formData.invoiceNumber,
@@ -307,7 +317,8 @@ export default function CreateDO() {
       // Reset form
       setFormData({
         doNumber: "",
-        doDate: new Date().toISOString().split("T")[0],
+        doDate: currentDate,
+        doTime: currentTime,
         vehicleNo: "",
         clientName: "",
         invoiceNumber: "",
@@ -331,10 +342,19 @@ export default function CreateDO() {
     return transporter?.name || "Unknown"
   }
 
-  // const getProductName = (code: string) => {
-  //   const product = productCodes.find((p) => p.value === code)
-  //   return product?.label || code
-  // }
+  // Format date and time for display
+  const formatDateTime = (date: string, time: string) => {
+    if (!date || !time) return "Not set"
+    const dateObj = new Date(`${date}T${time}`)
+    return dateObj.toLocaleString("en-IN", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    })
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 p-4">
@@ -379,6 +399,18 @@ export default function CreateDO() {
                 </div>
 
                 <div>
+                  <Label htmlFor="doTime">DO Time *</Label>
+                  <Input
+                    id="doTime"
+                    type="time"
+                    value={formData.doTime}
+                    onChange={(e) => handleInputChange("doTime", e.target.value)}
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <div>
                   <Label htmlFor="vehicleNo">Vehicle Number *</Label>
                   <Input
                     id="vehicleNo"
@@ -417,7 +449,7 @@ export default function CreateDO() {
                   />
                 </div>
 
-                <div>
+                <div className="md:col-span-2">
                   <Label htmlFor="transporter">Transporter *</Label>
                   <Select
                     value={formData.transporterId}
@@ -557,8 +589,8 @@ export default function CreateDO() {
                 <p className="text-sm text-gray-900">{formData.doNumber}</p>
               </div>
               <div>
-                <p className="text-sm font-medium text-gray-700">DO Date</p>
-                <p className="text-sm text-gray-900">{formData.doDate}</p>
+                <p className="text-sm font-medium text-gray-700">DO Date & Time</p>
+                <p className="text-sm text-gray-900">{formatDateTime(formData.doDate, formData.doTime)}</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-700">Vehicle Number</p>
@@ -567,6 +599,10 @@ export default function CreateDO() {
               <div>
                 <p className="text-sm font-medium text-gray-700">Client Name</p>
                 <p className="text-sm text-gray-900">{formData.clientName}</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-700">Invoice Number</p>
+                <p className="text-sm text-gray-900">{formData.invoiceNumber}</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-700">Transporter</p>
