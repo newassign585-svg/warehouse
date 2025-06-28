@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useState, useEffect } from "react"
-import { ArrowLeft, Plus, Trash2, Package, Check, X, AlertTriangle } from "lucide-react"
+import { ArrowLeft, Plus, Trash2, Package, Check, X, AlertTriangle, Search } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
@@ -28,9 +30,14 @@ interface FormData {
   doDate: string
   doTime: string
   vehicleNo: string
-  clientName: string
+  clientId: string
   invoiceNumber: string
   transporterId: string
+}
+
+interface Client {
+  id: number
+  name: string
 }
 
 interface Transporter {
@@ -64,7 +71,7 @@ export default function CreateDO() {
     doDate: currentDate,
     doTime: currentTime,
     vehicleNo: "",
-    clientName: "",
+    clientId: "",
     invoiceNumber: "",
     transporterId: "",
   })
@@ -80,17 +87,26 @@ export default function CreateDO() {
       total_weight: 0,
     },
   ])
+  const [clients, setClients] = useState<Client[]>([])
   const [transporters, setTransporters] = useState<Transporter[]>([])
   const [productCodes, setProductCodes] = useState<ProductOption[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showConfirmation, setShowConfirmation] = useState(false)
   const [showCancelConfirmation, setShowCancelConfirmation] = useState(false)
   const [vehicleError, setVehicleError] = useState("")
+  const [clientSearchOpen, setClientSearchOpen] = useState(false)
+  const [clientSearchValue, setClientSearchValue] = useState("")
 
-  // Fetch transporters and products on component mount
+  // Fetch clients, transporters and products on component mount
   useEffect(() => {
     const fetchData = async () => {
       try {
+        // Fetch clients
+        const { data: clientData, error: clientError } = await supabase.from("client").select("id, name").order("name")
+
+        if (clientError) throw clientError
+        setClients(clientData || [])
+
         // Fetch transporters
         const { data: transporterData, error: transporterError } = await supabase
           .from("transporter")
@@ -138,9 +154,42 @@ export default function CreateDO() {
 
     // List of valid Indian state codes
     const validStateCodes = [
-      "AP", "AR", "AS", "BR", "CG", "GA", "GJ", "HR", "HP", "JK", "JH", "KA", "KL",
-      "MP", "MH", "MN", "ML", "MZ", "NL", "OD", "PB", "RJ", "SK", "TN", "TS", "TR",
-      "UP", "UK", "WB", "AN", "CH", "DN", "DD", "DL", "LD", "PY"
+      "AP",
+      "AR",
+      "AS",
+      "BR",
+      "CG",
+      "GA",
+      "GJ",
+      "HR",
+      "HP",
+      "JK",
+      "JH",
+      "KA",
+      "KL",
+      "MP",
+      "MH",
+      "MN",
+      "ML",
+      "MZ",
+      "NL",
+      "OD",
+      "PB",
+      "RJ",
+      "SK",
+      "TN",
+      "TS",
+      "TR",
+      "UP",
+      "UK",
+      "WB",
+      "AN",
+      "CH",
+      "DN",
+      "DD",
+      "DL",
+      "LD",
+      "PY",
     ]
 
     // Must start with valid state code
@@ -152,9 +201,9 @@ export default function CreateDO() {
 
     // Indian vehicle number patterns:
     const indianVehiclePatterns = [
-      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/,   // MH12AB1234
+      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/, // MH12AB1234
       /^[A-Z]{2}[0-9]{1,2}[A-Z]{1}[0-9]{4}$/, // DL8C1234, UP32A1234
-      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/    // KA123A1234 (rare but possible)
+      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/, // KA123A1234 (rare but possible)
     ]
 
     const isValidPattern = indianVehiclePatterns.some((pattern) => pattern.test(cleanValue))
@@ -306,7 +355,7 @@ export default function CreateDO() {
             do_number: formData.doNumber,
             do_date: combinedDateTime, // Store combined date and time
             vehicle_no: formData.vehicleNo,
-            client_name: formData.clientName,
+            client_id: Number.parseInt(formData.clientId),
             invoice_number: formData.invoiceNumber,
             transporter_id: Number.parseInt(formData.transporterId),
           },
@@ -352,7 +401,7 @@ export default function CreateDO() {
         doDate: currentDate,
         doTime: currentTime,
         vehicleNo: "",
-        clientName: "",
+        clientId: "",
         invoiceNumber: "",
         transporterId: "",
       })
@@ -367,6 +416,7 @@ export default function CreateDO() {
           total_weight: 0,
         },
       ])
+      setClientSearchValue("")
 
       setTimeout(() => {
         router.push("/dashboard")
@@ -393,6 +443,11 @@ export default function CreateDO() {
     return transporter?.name || "Unknown"
   }
 
+  const getClientName = (id: string) => {
+    const client = clients.find((c) => c.id.toString() === id)
+    return client?.name || "Unknown"
+  }
+
   // Format date and time for display
   const formatDateTime = (date: string, time: string) => {
     if (!date || !time) return "Not set"
@@ -406,6 +461,11 @@ export default function CreateDO() {
       hour12: true,
     })
   }
+
+  // Filter clients based on search
+  const filteredClients = clients.filter((client) =>
+    client.name.toLowerCase().includes(clientSearchValue.toLowerCase()),
+  )
 
   return (
     <div className="min-h-screen bg-gray-50 p-4">
@@ -477,15 +537,48 @@ export default function CreateDO() {
                 </div>
 
                 <div>
-                  <Label htmlFor="clientName">Client Name *</Label>
-                  <Input
-                    id="clientName"
-                    value={formData.clientName}
-                    onChange={(e) => handleInputChange("clientName", e.target.value)}
-                    placeholder="Client name"
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <Label htmlFor="client">Client Name *</Label>
+                  <Popover open={clientSearchOpen} onOpenChange={setClientSearchOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={clientSearchOpen}
+                        className="w-full justify-between bg-transparent"
+                        disabled={isSubmitting}
+                      >
+                        {formData.clientId ? getClientName(formData.clientId) : "Select client..."}
+                        <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-full p-0">
+                      <Command>
+                        <CommandInput
+                          placeholder="Search client..."
+                          value={clientSearchValue}
+                          onValueChange={setClientSearchValue}
+                        />
+                        <CommandList>
+                          <CommandEmpty>No client found.</CommandEmpty>
+                          <CommandGroup>
+                            {filteredClients.map((client) => (
+                              <CommandItem
+                                key={client.id}
+                                value={client.name}
+                                onSelect={() => {
+                                  handleInputChange("clientId", client.id.toString())
+                                  setClientSearchOpen(false)
+                                  setClientSearchValue("")
+                                }}
+                              >
+                                {client.name}
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
                 </div>
 
                 <div className="md:col-span-2">
@@ -661,7 +754,7 @@ export default function CreateDO() {
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-700">Client Name</p>
-                <p className="text-sm text-gray-900">{formData.clientName}</p>
+                <p className="text-sm text-gray-900">{getClientName(formData.clientId)}</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-700">Transporter</p>

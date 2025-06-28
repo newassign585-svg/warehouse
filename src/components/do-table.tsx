@@ -98,12 +98,16 @@ interface DoMaster {
   vehicle_no: string | null
   bay_no: string | null
   is_assigned: boolean | null
-  client_name: string | null
+  client_id: number | null
   invoice_number: string | null
   loading_tasks?: LoadingTask[]
   do_master_products?: DoMasterProduct[]
   transporter_name?: string | null
   transporter?: {
+    id: number
+    name: string
+  }
+  client?: {
     id: number
     name: string
   }
@@ -131,10 +135,6 @@ interface SubmissionProductData {
   }
 }
 
-// interface SubmissionData {
-//   loading_task_submission_products: SubmissionProductData[]
-// }
-
 export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [allDOData, setAllDOData] = useState<DOEntry[]>([])
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
@@ -154,9 +154,13 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const fetchDOs = async () => {
     setLoading(true)
     try {
-      // Enhanced query to get more detailed information
+      // Enhanced query to get more detailed information including client data
       let query = supabase.from("do_master").select(`
             *,
+            client (
+              id,
+              name
+            ),
             transporter (
               id,
               name
@@ -334,7 +338,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           do_date: doItem.do_date,
           created_at: doItem.created_at,
           vehicle_no: doItem.vehicle_no,
-          client_name: doItem.client_name,
+          client_name: doItem.client?.name || null, // Updated to use client.name from joined table
           bay_no,
           is_assigned: typeof doItem.is_assigned === "boolean" ? doItem.is_assigned : (has_notifications ?? null),
           loading_status,
@@ -405,7 +409,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       }
 
       // Delete DO master products
-      await supabase.from("do_master_products").delete().eq("do_id", selectedDOForDelete.id)
+      await supabase.from("do_master_products").delete().eq("do_master_id", selectedDOForDelete.id)
 
       // Delete notifications related to this DO
       await supabase.from("notifications").delete().eq("do_id", selectedDOForDelete.id)
@@ -491,7 +495,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 {new Date(row.latest_snapshot_time).toLocaleTimeString([], {
                   hour: "2-digit",
                   minute: "2-digit",
-                })}              
+                })}
               </div>
             )}
           </div>
@@ -620,12 +624,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     : "N/A"}
                 </span>
               </div>
-
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Vehicle</span>
                 <span className="font-medium truncate">{row.vehicle_no || "N/A"}</span>
               </div>
-
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Products</span>
                 <div className="font-medium">{renderProductsList(row.products)}</div>
@@ -639,14 +641,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                   {row.client_name || "N/A"}
                 </Badge>
               </div>
-
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Transporter</span>
                 <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-xs w-fit">
                   {row.transporter_name || "No Transporter"}
                 </Badge>
               </div>
-
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Tonnage</span>
                 {row.loading_status === "in-progress" ? (
@@ -753,9 +753,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               <TableHead className="font-semibold text-gray-700">Products</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Total Qty</TableHead>
               <TableHead className="font-semibold text-gray-700 text-center">Tonnage</TableHead>
-              {(activeTab === "in-progress" || activeTab === "completed"|| activeTab === "pending"  || activeTab === "all") && (
-                <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>
-              )}
+              {(activeTab === "in-progress" ||
+                activeTab === "completed" ||
+                activeTab === "pending" ||
+                activeTab === "all") && <TableHead className="font-semibold text-gray-700">Supervisor</TableHead>}
               {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
                 <TableHead className="font-semibold text-gray-700">Bay</TableHead>
               )}
@@ -808,7 +809,6 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <TableCell className="text-center">
                   {row.loading_status === "in-progress" ? (
                     <div className="flex flex-col items-center space-y-2">
-
                       <div className="w-full h-3 bg-gray-200 rounded-full relative">
                         <div
                           className="bg-blue-600 h-3 rounded-full transition-all duration-300"
@@ -827,9 +827,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                     </Badge>
                   )}
                 </TableCell>
-                {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "pending" || activeTab === "all") && (
-                  <TableCell>{renderSupervisorStatus(row)}</TableCell>
-                )}
+                {(activeTab === "in-progress" ||
+                  activeTab === "completed" ||
+                  activeTab === "pending" ||
+                  activeTab === "all") && <TableCell>{renderSupervisorStatus(row)}</TableCell>}
                 {(activeTab === "in-progress" || activeTab === "completed" || activeTab === "all") && (
                   <TableCell>{renderBayStatus(row)}</TableCell>
                 )}
@@ -953,6 +954,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           </TabsContent>
         ))}
       </Tabs>
+
       {/* Delete Confirmation Modal */}
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent className="w-[95vw] max-w-md mx-auto">
@@ -975,7 +977,6 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
               <span className="text-red-600 font-medium">This action cannot be undone.</span>
             </DialogDescription>
           </DialogHeader>
-
           <DialogFooter className="flex space-x-2">
             <Button variant="outline" onClick={() => setDeleteModalOpen(false)} disabled={deleting} className="flex-1">
               Cancel
