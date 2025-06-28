@@ -140,7 +140,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState("pending")
+  const [activeTab, setActiveTab] = useState("all")
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [selectedDOForDelete, setSelectedDOForDelete] = useState<DOEntry | null>(null)
   const [deleting, setDeleting] = useState(false)

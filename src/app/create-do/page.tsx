@@ -1,9 +1,8 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
-import { ArrowLeft, Plus, Trash2, Package, Check, X } from "lucide-react"
+import { ArrowLeft, Plus, Trash2, Package, Check, X, AlertTriangle } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -19,6 +18,9 @@ interface Product {
   productCode: string
   productName: string
   quantity: string
+  unit: string
+  unit_weight: number
+  total_weight: number
 }
 
 interface FormData {
@@ -39,6 +41,8 @@ interface Transporter {
 interface ProductOption {
   value: string
   label: string
+  unit: string
+  unit_weight: number
 }
 
 interface ProductData {
@@ -65,11 +69,22 @@ export default function CreateDO() {
     transporterId: "",
   })
 
-  const [products, setProducts] = useState<Product[]>([{ id: 1, productCode: "", productName: "", quantity: "" }])
+  const [products, setProducts] = useState<Product[]>([
+    {
+      id: 1,
+      productCode: "",
+      productName: "",
+      quantity: "",
+      unit: "",
+      unit_weight: 0,
+      total_weight: 0,
+    },
+  ])
   const [transporters, setTransporters] = useState<Transporter[]>([])
   const [productCodes, setProductCodes] = useState<ProductOption[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showConfirmation, setShowConfirmation] = useState(false)
+  const [showCancelConfirmation, setShowCancelConfirmation] = useState(false)
   const [vehicleError, setVehicleError] = useState("")
 
   // Fetch transporters and products on component mount
@@ -88,15 +103,19 @@ export default function CreateDO() {
         // Fetch products
         const { data: productData, error: productError } = await supabase
           .from("product")
-          .select("product_code, name")
+          .select("product_code, name, unit, unit_weight")
           .order("name")
 
         if (productError) throw productError
 
-        const formatted = (productData || []).map((product: { product_code: string; name: string }) => ({
-          value: product.product_code,
-          label: `${product.product_code} - ${product.name}`,
-        }))
+        const formatted = (productData || []).map(
+          (product: { product_code: string; name: string; unit: string; unit_weight: number }) => ({
+            value: product.product_code,
+            label: `${product.product_code} - ${product.name}`,
+            unit: product.unit || "",
+            unit_weight: product.unit_weight || 0,
+          }),
+        )
         setProductCodes(formatted)
       } catch (error) {
         console.error("Error fetching data:", error)
@@ -114,77 +133,42 @@ export default function CreateDO() {
       return true
     }
 
-    // Remove spaces and convert to uppercase for validation
+    // Normalize input: remove spaces, convert to uppercase
     const cleanValue = value.replace(/\s/g, "").toUpperCase()
 
-    // Indian vehicle number patterns:
-    // Pattern 1: XX##XX#### (e.g., MH12AB1234) - New format
-    // Pattern 2: XX##X#### (e.g., DL8C1234) - Old format
-    // Pattern 3: XX###X#### (e.g., KA123A1234) - Some states
-
-    const indianVehiclePatterns = [
-      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/, // MH12AB1234
-      /^[A-Z]{2}[0-9]{1,2}[A-Z]{1}[0-9]{4}$/, // DL8C1234, UP32A1234
-      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/, // KA123A1234
+    // List of valid Indian state codes
+    const validStateCodes = [
+      "AP", "AR", "AS", "BR", "CG", "GA", "GJ", "HR", "HP", "JK", "JH", "KA", "KL",
+      "MP", "MH", "MN", "ML", "MZ", "NL", "OD", "PB", "RJ", "SK", "TN", "TS", "TR",
+      "UP", "UK", "WB", "AN", "CH", "DN", "DD", "DL", "LD", "PY"
     ]
 
-    // Check if it matches any valid pattern
-    const isValidPattern = indianVehiclePatterns.some((pattern) => pattern.test(cleanValue))
+    // Must start with valid state code
+    const stateCode = cleanValue.substring(0, 2)
+    if (!validStateCodes.includes(stateCode)) {
+      setVehicleError("Please enter a valid Indian state code (e.g., MH, DL, KA, UP)")
+      return false
+    }
 
+    // Indian vehicle number patterns:
+    const indianVehiclePatterns = [
+      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/,   // MH12AB1234
+      /^[A-Z]{2}[0-9]{1,2}[A-Z]{1}[0-9]{4}$/, // DL8C1234, UP32A1234
+      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/    // KA123A1234 (rare but possible)
+    ]
+
+    const isValidPattern = indianVehiclePatterns.some((pattern) => pattern.test(cleanValue))
     if (!isValidPattern) {
       setVehicleError("Please enter a valid Indian vehicle number (e.g., MH12AB1234, DL8C1234)")
       return false
     }
 
-    // Additional length check
-    if (cleanValue.length < 8 || cleanValue.length > 10) {
-      setVehicleError("Vehicle number must be 8-10 characters long")
-      return false
-    }
-
-    // Check for valid state codes (optional - you can add more)
-    const validStateCodes = [
-      "AP",
-      "AR",
-      "AS",
-      "BR",
-      "CG",
-      "GA",
-      "GJ",
-      "HR",
-      "HP",
-      "JK",
-      "JH",
-      "KA",
-      "KL",
-      "MP",
-      "MH",
-      "MN",
-      "ML",
-      "MZ",
-      "NL",
-      "OD",
-      "PB",
-      "RJ",
-      "SK",
-      "TN",
-      "TS",
-      "TR",
-      "UP",
-      "UK",
-      "WB",
-      "AN",
-      "CH",
-      "DN",
-      "DD",
-      "DL",
-      "LD",
-      "PY",
-    ]
-
-    const stateCode = cleanValue.substring(0, 2)
-    if (!validStateCodes.includes(stateCode)) {
-      setVehicleError("Please enter a valid Indian state code (e.g., MH, DL, KA, UP)")
+    // Additional check to ensure no digits in the series part (e.g., AB or C must be only letters)
+    // Extract the part after the RTO code, assuming format like XX##XX####
+    const seriesStartIndex = 4 // Usually after XX## or XX# or XX###
+    const seriesMatch = cleanValue.substring(seriesStartIndex).match(/^([A-Z]{1,2})/)
+    if (!seriesMatch || !/^[A-Z]+$/.test(seriesMatch[1])) {
+      setVehicleError("Series (like 'AB') must contain only letters, no digits")
       return false
     }
 
@@ -215,9 +199,28 @@ export default function CreateDO() {
     }
   }
 
-  const addProduct = () => {
+  const addProductWithScroll = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
-    setProducts([...products, { id: newId, productCode: "", productName: "", quantity: "" }])
+    setProducts([
+      ...products,
+      {
+        id: newId,
+        productCode: "",
+        productName: "",
+        quantity: "",
+        unit: "",
+        unit_weight: 0,
+        total_weight: 0,
+      },
+    ])
+
+    // Scroll to the new row after a short delay to allow DOM update
+    setTimeout(() => {
+      const newRowElement = document.querySelector(`tr[data-product-id="${newId}"]`)
+      if (newRowElement) {
+        newRowElement.scrollIntoView({ behavior: "smooth", block: "center" })
+      }
+    }, 100)
   }
 
   const removeProduct = (id: number) => {
@@ -228,11 +231,40 @@ export default function CreateDO() {
 
   const updateProduct = (id: number, field: keyof Product, value: string) => {
     if (field === "productCode") {
-      // Auto-populate product name when product code is selected
+      // Auto-populate product name, unit, and unit_weight when product code is selected
       const selectedProduct = productCodes.find((p) => p.value === value)
       const productName = selectedProduct ? selectedProduct.label.split(" - ")[1] || "" : ""
+      const unit = selectedProduct ? selectedProduct.unit : ""
+      const unit_weight = selectedProduct ? selectedProduct.unit_weight : 0
 
-      setProducts(products.map((p) => (p.id === id ? { ...p, [field]: value, productName: productName } : p)))
+      setProducts(
+        products.map((p) => {
+          if (p.id === id) {
+            const quantity = Number(p.quantity) || 0
+            const total_weight = quantity * unit_weight
+            return {
+              ...p,
+              [field]: value,
+              productName: productName,
+              unit: unit,
+              unit_weight: unit_weight,
+              total_weight: total_weight,
+            }
+          }
+          return p
+        }),
+      )
+    } else if (field === "quantity") {
+      setProducts(
+        products.map((p) => {
+          if (p.id === id) {
+            const quantity = Number(value) || 0
+            const total_weight = quantity * p.unit_weight
+            return { ...p, [field]: value, total_weight: total_weight }
+          }
+          return p
+        }),
+      )
     } else {
       setProducts(products.map((p) => (p.id === id ? { ...p, [field]: value } : p)))
     }
@@ -324,7 +356,17 @@ export default function CreateDO() {
         invoiceNumber: "",
         transporterId: "",
       })
-      setProducts([{ id: 1, productCode: "", productName: "", quantity: "" }])
+      setProducts([
+        {
+          id: 1,
+          productCode: "",
+          productName: "",
+          quantity: "",
+          unit: "",
+          unit_weight: 0,
+          total_weight: 0,
+        },
+      ])
 
       setTimeout(() => {
         router.push("/dashboard")
@@ -335,6 +377,15 @@ export default function CreateDO() {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  const handleCancelClick = () => {
+    setShowCancelConfirmation(true)
+  }
+
+  const handleConfirmCancel = () => {
+    setShowCancelConfirmation(false)
+    router.push("/dashboard")
   }
 
   const getTransporterName = (id: string) => {
@@ -437,18 +488,6 @@ export default function CreateDO() {
                   />
                 </div>
 
-                {/* <div>
-                  <Label htmlFor="invoiceNumber">Invoice Number *</Label>
-                  <Input
-                    id="invoiceNumber"
-                    value={formData.invoiceNumber}
-                    onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
-                    placeholder="INV-001"
-                    required
-                    disabled={isSubmitting}
-                  />
-                </div> */}
-
                 <div className="md:col-span-2">
                   <Label htmlFor="transporter">Transporter *</Label>
                   <Select
@@ -472,15 +511,11 @@ export default function CreateDO() {
 
               {/* Products Table */}
               <div>
-                <div className="flex items-center justify-between mb-3">
+                <div className="mb-3">
                   <h3 className="text-lg font-medium text-gray-900 flex items-center gap-2">
                     <Package className="h-5 w-5" />
                     Products
                   </h3>
-                  <Button type="button" variant="outline" size="sm" onClick={addProduct} disabled={isSubmitting}>
-                    <Plus className="h-4 w-4 mr-1" />
-                    Add Row
-                  </Button>
                 </div>
 
                 <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -489,13 +524,15 @@ export default function CreateDO() {
                       <tr>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Unit</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Total Weight</th>
                         <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                       {products.map((product) => (
-                        <tr key={product.id} className="hover:bg-gray-50">
+                        <tr key={product.id} data-product-id={product.id} className="hover:bg-gray-50">
                           <td className="px-4 py-3">
                             <Select
                               value={product.productCode}
@@ -524,6 +561,14 @@ export default function CreateDO() {
                           </td>
                           <td className="px-4 py-3">
                             <Input
+                              value={product.unit}
+                              disabled
+                              className="w-full bg-gray-50 text-gray-600"
+                              placeholder="Auto-filled"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
                               type="number"
                               min="1"
                               value={product.quantity}
@@ -531,6 +576,14 @@ export default function CreateDO() {
                               placeholder="0"
                               disabled={isSubmitting}
                               className="w-full"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
+                              value={product.total_weight ? `${product.total_weight.toFixed(2)}` : "0.00 "}
+                              disabled
+                              className="w-full bg-gray-50 text-gray-600"
+                              placeholder="Auto-calculated"
                             />
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -552,15 +605,25 @@ export default function CreateDO() {
                     </tbody>
                   </table>
                 </div>
+                <div className="mt-3 flex justify-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addProductWithScroll}
+                    disabled={isSubmitting}
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Add Row
+                  </Button>
+                </div>
               </div>
 
               {/* Action Buttons */}
               <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-                <Link href="/dashboard">
-                  <Button variant="outline" disabled={isSubmitting}>
-                    Cancel
-                  </Button>
-                </Link>
+                <Button type="button" variant="outline" onClick={handleCancelClick} disabled={isSubmitting}>
+                  Cancel
+                </Button>
                 <Button type="submit" disabled={isSubmitting || !!vehicleError}>
                   {isSubmitting ? "Creating..." : "Create DO"}
                 </Button>
@@ -601,10 +664,6 @@ export default function CreateDO() {
                 <p className="text-sm text-gray-900">{formData.clientName}</p>
               </div>
               <div>
-                <p className="text-sm font-medium text-gray-700">Invoice Number</p>
-                <p className="text-sm text-gray-900">{formData.invoiceNumber}</p>
-              </div>
-              <div>
                 <p className="text-sm font-medium text-gray-700">Transporter</p>
                 <p className="text-sm text-gray-900">{getTransporterName(formData.transporterId)}</p>
               </div>
@@ -619,7 +678,9 @@ export default function CreateDO() {
                     <tr>
                       <th className="px-3 py-2 text-left">Product Code</th>
                       <th className="px-3 py-2 text-left">Product Name</th>
+                      <th className="px-3 py-2 text-left">Unit</th>
                       <th className="px-3 py-2 text-left">Quantity</th>
+                      <th className="px-3 py-2 text-left">Total Weight</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200">
@@ -629,7 +690,11 @@ export default function CreateDO() {
                         <tr key={product.id}>
                           <td className="px-3 py-2">{product.productCode}</td>
                           <td className="px-3 py-2">{product.productName}</td>
+                          <td className="px-3 py-2">{product.unit}</td>
                           <td className="px-3 py-2">{product.quantity}</td>
+                          <td className="px-3 py-2">
+                            {product.total_weight ? `${product.total_weight.toFixed(2)} kg` : "0.00 kg"}
+                          </td>
                         </tr>
                       ))}
                   </tbody>
@@ -646,6 +711,29 @@ export default function CreateDO() {
             <Button onClick={handleConfirmSubmit} disabled={isSubmitting}>
               <Check className="h-4 w-4 mr-1" />
               {isSubmitting ? "Creating..." : "Confirm & Create"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel Confirmation Dialog */}
+      <Dialog open={showCancelConfirmation} onOpenChange={setShowCancelConfirmation}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              Confirm Cancel
+            </DialogTitle>
+            <DialogDescription>Are you sure you want to cancel? All unsaved changes will be lost.</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex justify-end space-x-3 pt-4">
+            <Button variant="outline" onClick={() => setShowCancelConfirmation(false)}>
+              No, Continue Editing
+            </Button>
+            <Button variant="destructive" onClick={handleConfirmCancel}>
+              <X className="h-4 w-4 mr-1" />
+              Yes, Cancel
             </Button>
           </div>
         </DialogContent>
