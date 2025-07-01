@@ -19,6 +19,15 @@ export default function Sidebar() {
     return "dashboard"
   })
 
+  const getTodayDateParam = () => {
+  const today = new Date()
+  const yyyy = today.getFullYear()
+  const mm = String(today.getMonth() + 1).padStart(2, "0")
+  const dd = String(today.getDate()).padStart(2, "0")
+  return `${yyyy}-${mm}-${dd}`
+}
+
+
   // Add state for mobile sidebar visibility
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
@@ -89,7 +98,7 @@ export default function Sidebar() {
       id: "dashboard",
       label: "DO Dashboard",
       icon: LayoutDashboard,
-      href: "/dashboard",
+      href: `/dashboard?date=${getTodayDateParam()}`,
       isLink: true,
     },
     {

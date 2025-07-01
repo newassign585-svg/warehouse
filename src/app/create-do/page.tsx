@@ -617,7 +617,7 @@ export default function CreateDO() {
                       <tr>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Unit</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Type</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Total Weight</th>
                         <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Action</th>
@@ -771,7 +771,7 @@ export default function CreateDO() {
                     <tr>
                       <th className="px-3 py-2 text-left">Product Code</th>
                       <th className="px-3 py-2 text-left">Product Name</th>
-                      <th className="px-3 py-2 text-left">Unit</th>
+                      <th className="px-3 py-2 text-left">Product Type</th>
                       <th className="px-3 py-2 text-left">Quantity</th>
                       <th className="px-3 py-2 text-left">Total Weight</th>
                     </tr>

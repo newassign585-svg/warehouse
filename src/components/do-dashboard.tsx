@@ -1,8 +1,8 @@
 "use client"
 
 import type React from "react"
-
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import DashboardHeader from "@/components/dashboard-header"
 import EnhancedDOTable from "@/components/do-table"
 import Sidebar from "@/components/sidebar"
@@ -10,16 +10,67 @@ import Link from "next/link"
 import { Calendar } from "lucide-react"
 
 export default function DODashboard() {
-  const now = new Date()
-  const [dateFilter, setDateFilter] = useState<string>(now.toISOString().split("T")[0])
+  const router = useRouter()
+  const searchParams = useSearchParams()
+
+  // Get date from URL params or default to empty
+const getInitialDate = () => {
+  const dateFromParams = searchParams.get("date")
+  if (dateFromParams) return dateFromParams
+
+  const today = new Date()
+  const yyyy = today.getFullYear()
+  const mm = String(today.getMonth() + 1).padStart(2, "0")
+  const dd = String(today.getDate()).padStart(2, "0")
+
+  return `${yyyy}-${mm}-${dd}`  // ✅ not dd-mm-yyyy
+}
+
+
+  const [dateFilter, setDateFilter] = useState<string>(getInitialDate())
+
+  // Update URL when date changes
+  const updateURL = (newDate: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (newDate) {
+      params.set("date", newDate)
+    } else {
+      params.delete("date")
+    }
+    router.push(`/dashboard?${params.toString()}`, { scroll: false })
+  }
 
   const handleDateChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setDateFilter(event.target.value)
+    const newDate = event.target.value
+    setDateFilter(newDate)
+    updateURL(newDate)
   }
 
   const clearDateFilter = () => {
     setDateFilter("")
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete("date")
+    router.push(`/dashboard?${params.toString()}`, { scroll: false })
   }
+
+  // Format date for display (DD/MM/YYYY)
+  const formatDateForDisplay = (dateString: string) => {
+    if (!dateString) return ""
+    const date = new Date(dateString)
+    return date.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    })
+  }
+
+  // Listen to URL changes (when user navigates back)
+  useEffect(() => {
+    const dateFromParams = searchParams.get("date")
+    if (dateFromParams !== dateFilter) {
+      setDateFilter(dateFromParams || "")
+    }
+  }, [searchParams])
 
   return (
     <div className="flex min-h-screen bg-gray-50">
@@ -52,18 +103,49 @@ export default function DODashboard() {
                         value={dateFilter}
                         onChange={handleDateChange}
                         className="border border-gray-300 rounded-lg px-3 py-2 w-40 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white shadow-sm"
-                        placeholder="Filter by date"
+                        style={{
+                          colorScheme: "light",
+                          // Force DD/MM/YYYY format in supported browsers
+                          direction: "ltr",
+                        }}
                       />
                       <Calendar className="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
                     </div>
-                    {dateFilter && (
-                      <button
-                        onClick={clearDateFilter}
-                        className="text-gray-500 hover:text-gray-700 text-sm font-medium px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
-                      >
-                        Show All
-                      </button>
-                    )}
+
+                    {/* Status indicator */}
+                    <div className="hidden sm:flex items-center gap-2">
+                      {dateFilter ? (
+                        <>
+                          <span className="text-sm text-blue-600 font-medium bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
+                            📅 {formatDateForDisplay(dateFilter)}
+                          </span>
+                          <button
+                            onClick={clearDateFilter}
+                            className="text-gray-500 hover:text-gray-700 text-sm font-medium px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+                          >
+                            Show All
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-sm text-gray-600 font-medium bg-gray-50 px-3 py-1 rounded-full border border-gray-200">
+                          📊 Showing All
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Mobile version */}
+                    <div className="sm:hidden">
+                      {dateFilter ? (
+                        <button
+                          onClick={clearDateFilter}
+                          className="text-gray-500 hover:text-gray-700 text-sm font-medium px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+                        >
+                          Show All
+                        </button>
+                      ) : (
+                        <span className="text-xs text-gray-500">All</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

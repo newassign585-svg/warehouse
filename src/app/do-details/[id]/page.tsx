@@ -92,6 +92,10 @@ export default function DODetailsPage() {
           .from("do_master")
           .select(`
             *,
+            client (
+              id,
+              name
+            ),
             loading_tasks (
               id,
               is_active,
@@ -206,7 +210,7 @@ export default function DODetailsPage() {
           do_date: doData.do_date,
           created_at: doData.created_at,
           vehicle_no: doData.vehicle_no,
-          client_name: doData.client_name,
+          client_name: doData.client?.name || null,
           invoice_number: doData.invoice_number,
           is_assigned: doData.is_assigned,
           loading_status,

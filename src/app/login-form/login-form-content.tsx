@@ -230,6 +230,14 @@ const [shifts, setShifts] = useState<ShiftOption[]>([])
     },
   })
 
+  const getTodayDateParam = () => {
+  const today = new Date()
+  const yyyy = today.getFullYear()
+  const mm = String(today.getMonth() + 1).padStart(2, "0")
+  const dd = String(today.getDate()).padStart(2, "0")
+  return `${yyyy}-${mm}-${dd}`
+}
+
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
 
@@ -302,7 +310,7 @@ const [shifts, setShifts] = useState<ShiftOption[]>([])
       })
 
       // Get redirect URL
-      const redirectTo = searchParams.get("redirectTo") || "/dashboard"
+      const redirectTo = searchParams.get("redirectTo") || `/dashboard?date=${getTodayDateParam()}`
 
       // Small delay to ensure cookies are set
       await new Promise((resolve) => setTimeout(resolve, 500))

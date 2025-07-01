@@ -1,11 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Loader2, Package, AlertCircle, Activity, CheckCircle, Info, Clock, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -135,7 +135,29 @@ interface SubmissionProductData {
   }
 }
 
+// Add this after the interfaces and before the component
+const formatDateDisplay = (dateString: string | null, format: "table" | "full" = "table") => {
+  if (!dateString) return "N/A"
+
+  const date = new Date(dateString)
+
+  if (format === "full") {
+    return date.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    })
+  }
+
+  return date.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  })
+}
+
 export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
+  const router = useRouter()
   const [allDOData, setAllDOData] = useState<DOEntry[]>([])
   const [filteredData, setFilteredData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(true)
@@ -150,6 +172,16 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
   const [allCount, setAllCount] = useState(0)
 
   const supabase = createClientComponentClient()
+
+  // Enhanced navigation function that preserves date filter
+  const navigateWithDateFilter = (path: string) => {
+    if (dateFilter) {
+      const separator = path.includes("?") ? "&" : "?"
+      router.push(`${path}${separator}date=${dateFilter}`)
+    } else {
+      router.push(path)
+    }
+  }
 
   const fetchDOs = async () => {
     setLoading(true)
@@ -572,7 +604,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => (window.location.href = `/edit-do/${row.id}`)}
+          onClick={() => navigateWithDateFilter(`/edit-do/${row.id}`)}
           className="text-blue-600 border-blue-200 hover:bg-blue-50"
         >
           <Edit className="h-3 w-3 mr-1" />
@@ -591,6 +623,17 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
     )
   }
 
+  // Format date for display in table (DD/MM/YYYY)
+  // const formatDateForTable = (dateString: string | null) => {
+  //   if (!dateString) return "N/A"
+  //   const date = new Date(dateString)
+  //   return date.toLocaleDateString("en-GB", {
+  //     day: "2-digit",
+  //     month: "2-digit",
+  //     year: "numeric",
+  //   })
+  // }
+
   const renderMobileCards = (data: DOEntry[]) => (
     <div className="block lg:hidden space-y-4 px-2 sm:px-0">
       {data.map((row) => (
@@ -600,12 +643,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
         >
           <div className="flex flex-col gap-3 mb-4">
             <div className="flex justify-between items-start gap-2">
-              <Link
-                href={`/do-details/${row.id}`}
-                className="text-blue-600 hover:text-blue-800 font-semibold text-lg truncate flex-1 min-w-0 hover:underline transition-colors"
+              <button
+                onClick={() => navigateWithDateFilter(`/do-details/${row.id}`)}
+                className="text-blue-600 hover:text-blue-800 font-semibold text-lg truncate flex-1 min-w-0 hover:underline transition-colors text-left"
               >
                 {row.do_number}
-              </Link>
+              </button>
               <div className="flex-shrink-0">{getStatusBadge(row.loading_status, row)}</div>
             </div>
           </div>
@@ -614,15 +657,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             <div className="space-y-2">
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Created Date</span>
-                <span className="font-medium">
-                  {row.created_at
-                    ? new Date(row.created_at).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })
-                    : "N/A"}
-                </span>
+                <span className="font-medium">{formatDateDisplay(row.created_at, "full")}</span>
               </div>
               <div className="flex flex-col gap-1">
                 <span className="text-gray-500 text-xs font-medium">Vehicle</span>
@@ -691,21 +726,22 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
 
           {row.loading_status === "in-progress" && (
             <div className="mt-4 pt-3 border-t border-gray-100">
-              <Link
-                href={`/loading-timer?id=${row.id}`}
+              <button
+                onClick={() => navigateWithDateFilter(`/loading-timer?id=${row.id}`)}
                 className="inline-flex items-center text-emerald-600 hover:text-emerald-700 text-sm font-medium hover:underline transition-colors"
               >
                 View Loading Progress →
-              </Link>
+              </button>
             </div>
           )}
+
           {/* Add action buttons for mobile cards */}
           {(row.loading_status === "pending" || row.loading_status === "in-progress") && (
             <div className="mt-4 pt-3 border-t border-gray-100 flex space-x-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => (window.location.href = `/edit-do/${row.id}`)}
+                onClick={() => navigateWithDateFilter(`/edit-do/${row.id}`)}
                 className="text-blue-600 border-blue-200 hover:bg-blue-50 flex-1"
               >
                 <Edit className="h-3 w-3 mr-1" />
@@ -771,22 +807,14 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-25"}`}
               >
                 <TableCell className="py-4">
-                  <Link
-                    href={`/do-details/${row.id}`}
+                  <button
+                    onClick={() => navigateWithDateFilter(`/do-details/${row.id}`)}
                     className="text-blue-600 hover:text-blue-800 font-semibold hover:underline transition-colors"
                   >
                     {row.do_number}
-                  </Link>
+                  </button>
                 </TableCell>
-                <TableCell className="text-gray-600">
-                  {row.created_at
-                    ? new Date(row.created_at).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })
-                    : "N/A"}
-                </TableCell>
+                <TableCell className="text-gray-600">{formatDateDisplay(row.created_at, "full")}</TableCell>
                 <TableCell>
                   <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">
                     {row.transporter_name || "No Transporter"}
@@ -849,7 +877,11 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       <div className="border border-gray-200 rounded-xl p-8 flex items-center justify-center bg-white">
         <div className="flex items-center space-x-3">
           <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
-          <span className="text-gray-600 font-medium">Loading delivery orders...</span>
+          <span className="text-gray-600 font-medium">
+            {dateFilter
+              ? `Loading orders for ${formatDateDisplay(dateFilter, "full")}...`
+              : "Loading all delivery orders..."}
+          </span>
         </div>
       </div>
     )
@@ -869,11 +901,16 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       <div className="border border-gray-200 rounded-xl p-8 text-center bg-white">
         <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />
         <div className="text-gray-600 font-medium mb-2">
-          {dateFilter ? "No delivery orders found for the selected date" : "No delivery orders found"}
+          {dateFilter
+            ? `No delivery orders found for ${formatDateDisplay(dateFilter, "full")}`
+            : "No delivery orders found"}
         </div>
-        <Link href="/create-do" className="text-blue-600 hover:text-blue-800 font-medium hover:underline">
+        <button
+          onClick={() => navigateWithDateFilter("/create-do")}
+          className="text-blue-600 hover:text-blue-800 font-medium hover:underline"
+        >
           Create your first DO
-        </Link>
+        </button>
       </div>
     )
   }
