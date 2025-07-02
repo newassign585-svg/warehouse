@@ -14,6 +14,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import Sidebar from "@/components/sidebar"
 
 interface Product {
   id: number
@@ -143,110 +144,122 @@ export default function CreateDO() {
   }, [supabase])
 
   // Enhanced Vehicle number validation for Indian vehicle numbers
-  const validateVehicleNumber = (value: string) => {
-    if (!value) {
-      setVehicleError("")
-      return true
-    }
-
-    // Normalize input: remove spaces, convert to uppercase
-    const cleanValue = value.replace(/\s/g, "").toUpperCase()
-
-    // List of valid Indian state codes
-    const validStateCodes = [
-      "AP",
-      "AR",
-      "AS",
-      "BR",
-      "CG",
-      "GA",
-      "GJ",
-      "HR",
-      "HP",
-      "JK",
-      "JH",
-      "KA",
-      "KL",
-      "MP",
-      "MH",
-      "MN",
-      "ML",
-      "MZ",
-      "NL",
-      "OD",
-      "PB",
-      "RJ",
-      "SK",
-      "TN",
-      "TS",
-      "TR",
-      "UP",
-      "UK",
-      "WB",
-      "AN",
-      "CH",
-      "DN",
-      "DD",
-      "DL",
-      "LD",
-      "PY",
-    ]
-
-    // Must start with valid state code
-    const stateCode = cleanValue.substring(0, 2)
-    if (!validStateCodes.includes(stateCode)) {
-      setVehicleError("Please enter a valid Indian state code (e.g., MH, DL, KA, UP)")
-      return false
-    }
-
-    // Indian vehicle number patterns:
-    const indianVehiclePatterns = [
-      /^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$/, // MH12AB1234
-      /^[A-Z]{2}[0-9]{1,2}[A-Z]{1}[0-9]{4}$/, // DL8C1234, UP32A1234
-      /^[A-Z]{2}[0-9]{3}[A-Z]{1}[0-9]{4}$/, // KA123A1234 (rare but possible)
-    ]
-
-    const isValidPattern = indianVehiclePatterns.some((pattern) => pattern.test(cleanValue))
-    if (!isValidPattern) {
-      setVehicleError("Please enter a valid Indian vehicle number (e.g., MH12AB1234, DL8C1234)")
-      return false
-    }
-
-    // Additional check to ensure no digits in the series part (e.g., AB or C must be only letters)
-    // Extract the part after the RTO code, assuming format like XX##XX####
-    const seriesStartIndex = 4 // Usually after XX## or XX# or XX###
-    const seriesMatch = cleanValue.substring(seriesStartIndex).match(/^([A-Z]{1,2})/)
-    if (!seriesMatch || !/^[A-Z]+$/.test(seriesMatch[1])) {
-      setVehicleError("Series (like 'AB') must contain only letters, no digits")
-      return false
-    }
-
+const validateVehicleNumber = (value: string) => {
+  if (!value) {
     setVehicleError("")
     return true
   }
 
-  const handleInputChange = (field: keyof FormData, value: string) => {
-    if (field === "vehicleNo") {
-      // Auto-format vehicle number as user types
-      let formattedValue = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  const cleanValue = value.replace(/\s+/g, "").toUpperCase()
 
-      // Add spacing for better readability: MH12AB1234 -> MH 12 AB 1234
-      if (formattedValue.length > 2) {
-        formattedValue = formattedValue.substring(0, 2) + " " + formattedValue.substring(2)
-      }
-      if (formattedValue.length > 5) {
-        formattedValue = formattedValue.substring(0, 5) + " " + formattedValue.substring(5)
-      }
-      if (formattedValue.length > 8) {
-        formattedValue = formattedValue.substring(0, 8) + " " + formattedValue.substring(8)
-      }
+  const validStateCodes = [
+    "AP", "AR", "AS", "BR", "CG", "GA", "GJ", "HR", "HP", "JK", "JH", "KA", "KL", "MP", "MH",
+    "MN", "ML", "MZ", "NL", "OD", "PB", "RJ", "SK", "TN", "TS", "TR", "UP", "UK", "WB",
+    "AN", "CH", "DN", "DD", "DL", "LD", "PY"
+  ]
 
-      validateVehicleNumber(formattedValue)
-      setFormData((prev) => ({ ...prev, [field]: formattedValue }))
-    } else {
-      setFormData((prev) => ({ ...prev, [field]: value }))
-    }
+  const stateCode = cleanValue.slice(0, 2)
+  if (!validStateCodes.includes(stateCode)) {
+    setVehicleError("Invalid state code (e.g., MH, DL, KA)")
+    return false
   }
+
+  // Updated pattern to handle both formats: XX##XX#### and XX##X####
+  const pattern = /^([A-Z]{2})(\d{2})([A-Z]{1,2})(\d{4})$/
+  const match = cleanValue.match(pattern)
+
+  if (!match) {
+    setVehicleError("Use format like MH12AB1234 or MH12A1234")
+    return false
+  }
+
+  const [, state, rto, series, lastFour] = match
+
+  // RTO must be exactly 2 digits
+  if (!/^\d{2}$/.test(rto)) {
+    setVehicleError("RTO code must be exactly 2 digits")
+    return false
+  }
+
+  // Series must be 1-2 letters only
+  if (!/^[A-Z]{1,2}$/.test(series)) {
+    setVehicleError("Series must be 1–2 English letters")
+    return false
+  }
+
+  // Last part must be exactly 4 digits
+  if (!/^\d{4}$/.test(lastFour)) {
+    setVehicleError("Last 4 digits must be exactly 4 numbers")
+    return false
+  }
+
+  setVehicleError("")
+  return true
+}
+
+const handleInputChange = (field: keyof FormData, value: string) => {
+  if (field === "vehicleNo") {
+    // Clean input: remove special chars and make uppercase
+    let cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+    
+    // Limit total length to 10 characters
+    if (cleaned.length > 10) {
+      cleaned = cleaned.slice(0, 10)
+    }
+
+    let formatted = ""
+
+    if (cleaned.length > 0) {
+      // State code (2 chars)
+      const state = cleaned.slice(0, 2)
+      formatted += state
+
+      if (cleaned.length > 2) {
+        // RTO code (2 digits)
+        const rto = cleaned.slice(2, 4)
+        formatted += " " + rto
+
+        if (cleaned.length > 4) {
+          // Handle series part
+          const remaining = cleaned.slice(4)
+          
+          // Check if we have enough characters for 2-letter series
+          if (remaining.length >= 6) {
+            // Try 2-letter series first (XX##XX####)
+            const potentialSeries = remaining.slice(0, 2)
+            if (/^[A-Z]{2}$/.test(potentialSeries)) {
+              formatted += " " + potentialSeries
+              const numbers = remaining.slice(2)
+              if (numbers) {
+                formatted += " " + numbers
+              }
+            } else {
+              // Fall back to 1-letter series (XX##X####)
+              formatted += " " + remaining.slice(0, 1)
+              const numbers = remaining.slice(1)
+              if (numbers) {
+                formatted += " " + numbers
+              }
+            }
+          } else {
+            // Not enough chars for 2-letter series, use 1-letter
+            formatted += " " + remaining.slice(0, 1)
+            const numbers = remaining.slice(1)
+            if (numbers) {
+              formatted += " " + numbers
+            }
+          }
+        }
+      }
+    }
+
+    const trimmed = formatted.trim()
+    validateVehicleNumber(trimmed)
+    setFormData((prev) => ({ ...prev, [field]: trimmed }))
+  } else {
+    setFormData((prev) => ({ ...prev, [field]: value }))
+  }
+}
 
   const addProductWithScroll = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
@@ -468,7 +481,10 @@ export default function CreateDO() {
   )
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
+        <div className="flex min-h-screen bg-gray-50">
+          {/* Sidebar */}
+          <Sidebar />
+    <div className="flex-1 min-h-screen bg-gray-50 p-4">
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-lg shadow-sm border border-gray-200">
           {/* Header */}
@@ -832,5 +848,6 @@ export default function CreateDO() {
         </DialogContent>
       </Dialog>
     </div>
+     </div>
   )
 }
