@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter, useParams } from "next/navigation"
+import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge"
 import { Loader2, Save, ArrowLeft, Plus, Trash2, Package, AlertCircle, Info } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
-import Link from "next/link"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import Sidebar from "@/components/sidebar"
 import type {
@@ -52,6 +51,19 @@ export default function EditDOPage() {
     invoice_number: "",
     transporter_id: "",
   })
+
+  const searchParams = useSearchParams()
+
+  // Enhanced navigation function that preserves date filter
+  const navigateWithDateFilter = (path: string) => {
+    const dateFilter = searchParams.get("date")
+    if (dateFilter) {
+      const separator = path.includes("?") ? "&" : "?"
+      router.push(`${path}${separator}date=${dateFilter}`)
+    } else {
+      router.push(path)
+    }
+  }
 
   const [products, setProducts] = useState<ProductFormData[]>([])
   const [newProduct, setNewProduct] = useState<NewProductForm>({
@@ -256,7 +268,7 @@ export default function EditDOPage() {
         description: "DO updated successfully",
       })
 
-      router.push("/")
+      navigateWithDateFilter("/dashboard")
     } catch (err) {
       console.error("Error updating DO:", err)
       const errorMessage = err instanceof Error ? err.message : "Failed to update DO"
@@ -310,12 +322,10 @@ export default function EditDOPage() {
             <AlertCircle className="h-16 w-16 mx-auto mb-4 text-red-400" />
             <h1 className="text-2xl font-bold text-gray-900 mb-2">Error Loading DO</h1>
             <p className="text-gray-600 mb-4">{error || "DO not found"}</p>
-            <Link href="/dashboard">
-              <Button variant="outline">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Back to Dashboard
-              </Button>
-            </Link>
+            <Button variant="outline" onClick={() => navigateWithDateFilter("/dashboard")}>
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Back to Dashboard
+            </Button>
           </div>
         </div>
       </div>
@@ -334,12 +344,10 @@ export default function EditDOPage() {
             {/* Header */}
             <div className="flex items-center justify-between mb-8">
               <div className="flex items-center space-x-4">
-                <Link href="/dashboard">
-                  <Button variant="outline" size="sm">
-                    <ArrowLeft className="h-4 w-4 mr-2" />
-                    Back
-                  </Button>
-                </Link>
+                <Button variant="outline" size="sm" onClick={() => navigateWithDateFilter("/dashboard")}>
+                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  Back
+                </Button>
                 <div>
                   <h1 className="text-3xl font-bold text-gray-900">Edit Delivery Order</h1>
                   <p className="text-gray-600">Update DO details and products</p>
@@ -591,11 +599,13 @@ export default function EditDOPage() {
                         </>
                       )}
                     </Button>
-                    <Link href="/dashboard" className="block">
-                      <Button variant="outline" className="w-full bg-transparent">
-                        Cancel
-                      </Button>
-                    </Link>
+                    <Button
+                      variant="outline"
+                      className="w-full bg-transparent"
+                      onClick={() => navigateWithDateFilter("/dashboard")}
+                    >
+                      Cancel
+                    </Button>
                   </CardContent>
                 </Card>
 
@@ -644,15 +654,13 @@ export default function EditDOPage() {
                           <span className="font-medium">{doData.bay_no}</span>
                         </div>
                       )}
-                      <div className="pt-2 mt-2 border-t border-gray-100">
-                        <Link
-                          href={`/do-details/${doId}`}
-                          className="text-blue-600 hover:text-blue-800 text-sm font-medium hover:underline flex items-center"
-                        >
-                          <Info className="h-3.5 w-3.5 mr-1" />
-                          View full DO details
-                        </Link>
-                      </div>
+                      <button
+                        onClick={() => navigateWithDateFilter(`/do-details/${doId}`)}
+                        className="text-blue-600 hover:text-blue-800 text-sm font-medium hover:underline flex items-center"
+                      >
+                        <Info className="h-3.5 w-3.5 mr-1" />
+                        View full DO details
+                      </button>
                     </div>
                   </CardContent>
                 </Card>
