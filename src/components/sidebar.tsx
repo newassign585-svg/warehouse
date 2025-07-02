@@ -10,26 +10,34 @@ import { Button } from "@/components/ui/button"
 export default function Sidebar() {
   const pathname = usePathname()
   const { user, isDOSupervisor, logout } = useUser()
-  const [activeItem, setActiveItem] = useState(() => {
-    if (pathname.includes("/dashboard")) return "dashboard"
+
+  // Improved active item detection
+  const getActiveItem = () => {
+    if (pathname === "/dashboard" || pathname.startsWith("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile")) return "profile"
     if (pathname.includes("/do-management")) return "do-management"
     if (pathname.includes("/create-do")) return "create-do"
+    if (pathname.includes("/edit-do")) return "do-management"
+    if (pathname.includes("/do-details")) return "dashboard"
     return "dashboard"
-  })
+  }
+
+  const [activeItem, setActiveItem] = useState(getActiveItem())
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
+
+  // Update active item when pathname changes
+  useEffect(() => {
+    setActiveItem(getActiveItem())
+  }, [pathname])
 
   const getTodayDateParam = () => {
-  const today = new Date()
-  const yyyy = today.getFullYear()
-  const mm = String(today.getMonth() + 1).padStart(2, "0")
-  const dd = String(today.getDate()).padStart(2, "0")
-  return `${yyyy}-${mm}-${dd}`
-}
-
-
-  // Add state for mobile sidebar visibility
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
+    const today = new Date()
+    const yyyy = today.getFullYear()
+    const mm = String(today.getMonth() + 1).padStart(2, "0")
+    const dd = String(today.getDate()).padStart(2, "0")
+    return `${yyyy}-${mm}-${dd}`
+  }
 
   // Close sidebar when route changes on mobile
   useEffect(() => {
@@ -59,7 +67,7 @@ export default function Sidebar() {
       id: "dashboard",
       label: "Loading Dashboard",
       icon: LayoutDashboard,
-      href: "/dashboard",
+      href: `/dashboard?date=${getTodayDateParam()}`,
       isLink: true,
     },
     {
@@ -88,7 +96,7 @@ export default function Sidebar() {
       label: "Logout",
       icon: LogOut,
       href: "/",
-      isLink: false, // This is not a link, it's a button action
+      isLink: false,
       action: handleLogout,
     },
   ]
@@ -134,7 +142,7 @@ export default function Sidebar() {
       label: "Logout",
       icon: LogOut,
       href: "/",
-      isLink: false, // This is not a link, it's a button action
+      isLink: false,
       action: handleLogout,
     },
   ]
@@ -162,7 +170,7 @@ export default function Sidebar() {
 
       {/* Sidebar */}
       <div
-        className={`fixed md:static inset-y-0 left-0 z-20 w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out ${
+        className={`fixed md:static inset-y-0 left-0 z-20 w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out min-h-screen ${
           isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         }`}
       >
@@ -171,6 +179,7 @@ export default function Sidebar() {
             <div className="text-sm text-gray-500">Logged in as:</div>
             <div className="font-medium">{user?.name}</div>
           </div>
+
           <nav className="flex-1 p-4 overflow-y-auto">
             <ul className="space-y-1">
               {menuItems.map((item, index) => (
@@ -178,7 +187,7 @@ export default function Sidebar() {
                   {item.isLink ? (
                     <Link
                       href={item.href}
-                      className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
+                      className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
                         activeItem === item.id
                           ? "bg-gray-100 text-gray-900 font-medium"
                           : "text-gray-700 hover:bg-gray-50"
@@ -194,7 +203,7 @@ export default function Sidebar() {
                     </Link>
                   ) : (
                     <button
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm ${
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
                         activeItem === item.id
                           ? "bg-gray-100 text-gray-900 font-medium"
                           : "text-gray-700 hover:bg-gray-50"

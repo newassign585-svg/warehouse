@@ -35,7 +35,6 @@ const UserContext = createContext<UserContextType | undefined>(undefined)
 // Helper function to get cookie value
 function getCookie(name: string): string | null {
   if (typeof window === "undefined") return null
-
   const value = `; ${document.cookie}`
   const parts = value.split(`; ${name}=`)
   if (parts.length === 2) {
@@ -48,7 +47,6 @@ function getCookie(name: string): string | null {
 // Helper function to clear auth cookies
 function clearAuthCookies() {
   if (typeof window === "undefined") return
-
   const cookiesToClear = ["auth-session", "auth-user", "auth-token"]
   cookiesToClear.forEach((name) => {
     document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
@@ -72,12 +70,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
           const sessionData = JSON.parse(sessionCookie)
 
           if (sessionData.expires_at && sessionData.expires_at < Math.floor(Date.now() / 1000)) {
+            console.log("🕐 [CONTEXT] Session expired, clearing cookies")
             clearAuthCookies()
             setUser(null)
             setIsLoading(false)
             return
           }
 
+          console.log("✅ [CONTEXT] Valid session found, setting user:", userData.name)
           setUser(userData)
 
           // Only redirect if on login page and no redirectTo parameter
@@ -87,6 +87,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             }, 100)
           }
         } else {
+          console.log("❌ [CONTEXT] No valid session found")
           setUser(null)
         }
       } catch (error) {
@@ -103,6 +104,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
+      console.log("🔄 [CONTEXT] Auth state changed:", event)
+
       if (event === "SIGNED_OUT" || !session) {
         clearAuthCookies()
         setUser(null)
@@ -135,10 +138,15 @@ export function UserProvider({ children }: { children: ReactNode }) {
       clearAuthCookies()
       console.log("🍪 [CONTEXT] Cookies after clearing:", document.cookie)
 
+      // Sign out from Supabase
+      await supabase.auth.signOut()
+
       setUser(null)
       router.push("/")
     } catch (error) {
       console.error("Logout error:", error)
+      // Force redirect even if there's an error
+      router.push("/")
     } finally {
       setIsLoading(false)
     }
