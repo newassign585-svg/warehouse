@@ -173,7 +173,7 @@ const validateVehicleNumber = (value: string) => {
     return false
   }
 
-  const [, state, rto, series, lastFour] = match
+  const [, rto, series, lastFour] = match
 
   // RTO must be exactly 2 digits
   if (!/^\d{2}$/.test(rto)) {
