@@ -1,5 +1,4 @@
 "use client"
-
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -10,8 +9,8 @@ import { Button } from "@/components/ui/button"
 export default function Sidebar() {
   const pathname = usePathname()
   const { user, isDOSupervisor, logout } = useUser()
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  // Improved active item detection
   const getActiveItem = () => {
     if (pathname === "/dashboard" || pathname.startsWith("/dashboard")) return "dashboard"
     if (pathname.includes("/performance")) return "performance"
@@ -24,9 +23,7 @@ export default function Sidebar() {
   }
 
   const [activeItem, setActiveItem] = useState(getActiveItem())
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-  // Update active item when pathname changes
   useEffect(() => {
     setActiveItem(getActiveItem())
   }, [pathname])
@@ -39,19 +36,16 @@ export default function Sidebar() {
     return `${yyyy}-${mm}-${dd}`
   }
 
-  // Close sidebar when route changes on mobile
   useEffect(() => {
     setIsMobileOpen(false)
   }, [pathname])
 
-  // Close sidebar when screen size changes from mobile to desktop
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth > 768) {
         setIsMobileOpen(false)
       }
     }
-
     window.addEventListener("resize", handleResize)
     return () => window.removeEventListener("resize", handleResize)
   }, [])
@@ -180,6 +174,7 @@ export default function Sidebar() {
             <div className="font-medium">{user?.name}</div>
           </div>
 
+          {/* Navigation */}
           <nav className="flex-1 p-4 overflow-y-auto">
             <ul className="space-y-1">
               {menuItems.map((item, index) => (
@@ -198,7 +193,7 @@ export default function Sidebar() {
                       }}
                     >
                       <span className="flex-none">{index + 1}.</span>
-                      <item.icon className="h-4 w-4" />
+                        <item.icon className="h-4 w-4" />
                       <span>{item.label}</span>
                     </Link>
                   ) : (
@@ -216,7 +211,7 @@ export default function Sidebar() {
                       }}
                     >
                       <span className="flex-none">{index + 1}.</span>
-                      <item.icon className="h-4 w-4" />
+                        <item.icon className="h-4 w-4" />
                       <span>{item.label}</span>
                     </button>
                   )}
@@ -224,6 +219,11 @@ export default function Sidebar() {
               ))}
             </ul>
           </nav>
+
+          {/* Footer */}
+          <div className="p-4 border-t border-gray-200 bg-gray-50">
+            <div className="text-xs text-gray-500 text-center">© 2024 Loading Management System</div>
+          </div>
         </div>
       </div>
     </>
