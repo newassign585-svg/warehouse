@@ -30,7 +30,7 @@ type Notification = {
   }
 }
 
-export default function DashboardHeader({ title = "Loading Dashboard", notificationCount = 0 }: DashboardHeaderProps) {
+export default function DashboardHeader({ title = "Loading Dashboard" }: DashboardHeaderProps) {
   const { user, isWareHouseIncharge } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
@@ -162,7 +162,7 @@ export default function DashboardHeader({ title = "Loading Dashboard", notificat
                   </div>
                   <h3 className="text-lg font-semibold text-gray-800 mb-2">All Caught Up!</h3>
                   <p className="text-gray-500 text-sm">No pending notifications at the moment</p>
-                  <p className="text-gray-400 text-xs mt-1">You're doing great!</p>
+                   <p className="text-gray-400 text-xs mt-1">You&apos;re doing great!</p>
                 </div>
               ) : (
                 <div className="space-y-4">
