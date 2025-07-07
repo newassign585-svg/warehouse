@@ -1,5 +1,5 @@
 "use client"
-import { Bell, Info, Sparkles, Calendar, Package, Truck, Play } from "lucide-react"
+import { Bell, Info, Calendar, Package, Truck, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
