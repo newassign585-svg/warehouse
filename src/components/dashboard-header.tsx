@@ -269,11 +269,11 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
           </Button>
         </Link>
 
-        {/* Premium Badge */}
+        {/* Premium Badge
         <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">
           <Sparkles className="h-4 w-4 mr-2" />
           <span className="text-xs font-semibold">Pro</span>
-        </div>
+        </div> */}
       </div>
     </div>
   )
