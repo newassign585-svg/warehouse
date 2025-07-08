@@ -1,7 +1,7 @@
 "use client"
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeft, Plus, Users, X, User, Camera, History } from "lucide-react"
+import { Plus, Users, X, Camera, History } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/lib/supabaseClient"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import Sidebar from "@/components/sidebar"
 
 interface TaskData {
   id: number
@@ -95,7 +96,6 @@ export default function LoadingTimerContent() {
   const [showSnapshotConfirm, setShowSnapshotConfirm] = useState(false)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
-
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isTakingSnapshot, setIsTakingSnapshot] = useState(false)
@@ -104,7 +104,6 @@ export default function LoadingTimerContent() {
   // Fetch shifts
   const fetchShifts = useCallback(async () => {
     const { data, error } = await supabase.from("shifts").select("*").order("start_time")
-
     if (error) {
       console.error("Error fetching shifts:", error)
     } else {
@@ -115,7 +114,6 @@ export default function LoadingTimerContent() {
   // Fetch snapshots
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select(`
@@ -143,7 +141,6 @@ export default function LoadingTimerContent() {
     } else {
       // Group snapshots by snapshot_time and shift_id
       const groupedSnapshots: { [key: string]: Snapshot } = {}
-
       data?.forEach((item) => {
         const key = `${item.snapshot_time}_${item.shift_id}`
         if (!groupedSnapshots[key]) {
@@ -155,14 +152,12 @@ export default function LoadingTimerContent() {
             products: [],
           }
         }
-
         groupedSnapshots[key].products.push({
           product_id: item.product_id,
           quantity: item.quantity,
           product: Array.isArray(item.product) ? item.product[0] : item.product,
         })
       })
-
       setSnapshots(Object.values(groupedSnapshots))
     }
   }, [taskId])
@@ -171,7 +166,6 @@ export default function LoadingTimerContent() {
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
-
     const { data: task, error } = await supabase
       .from("loading_tasks")
       .select(`
@@ -224,7 +218,6 @@ export default function LoadingTimerContent() {
       }))
       setProducts(initialProducts)
     }
-
     setLoading(false)
   }, [taskId])
 
@@ -237,7 +230,6 @@ export default function LoadingTimerContent() {
   // Fetch assigned loaders
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
       .from("loading_task_loaders")
       .select(`
@@ -358,12 +350,10 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
-
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
-
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
@@ -377,7 +367,6 @@ export default function LoadingTimerContent() {
         setElapsedTime("00:00:00")
       }
     }, 1000)
-
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
@@ -410,6 +399,13 @@ export default function LoadingTimerContent() {
       return
     }
 
+    // Prevent null shift_id from being inserted
+    const shiftId = dispatchMode === "shift" ? Number(selectedShift) : null
+    if (shiftId === null && dispatchMode === "shift") {
+      toast.error("Invalid shift selection")
+      return
+    }
+
     setIsTakingSnapshot(true)
     try {
       const snapshotData = products.map((product) => ({
@@ -417,7 +413,8 @@ export default function LoadingTimerContent() {
         product_id: Number(product.id),
         quantity: product.actualQuantity,
         snapshot_time: new Date().toISOString(),
-        shift_id: dispatchMode === "shift" ? Number(selectedShift) : null,
+        // Only include shift_id if we're in shift mode and have a valid shift
+        ...(dispatchMode === "shift" && shiftId ? { shift_id: shiftId } : {}),
       }))
 
       const { error: snapshotError } = await supabase.from("loading_snapshots").insert(snapshotData)
@@ -532,10 +529,13 @@ export default function LoadingTimerContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading task data...</p>
+      <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
+        <Sidebar />
+        <div className="flex-1 md:ml-0 flex items-center justify-center">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+            <p className="text-gray-600">Loading task data...</p>
+          </div>
         </div>
       </div>
     )
@@ -543,12 +543,15 @@ export default function LoadingTimerContent() {
 
   if (!taskData) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-600">Task not found</p>
-          <Link href="/dashboard" className="text-blue-600 hover:underline mt-2 inline-block">
-            Return to Dashboard
-          </Link>
+      <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
+        <Sidebar />
+        <div className="flex-1 md:ml-0 flex items-center justify-center">
+          <div className="text-center">
+            <p className="text-gray-600">Task not found</p>
+            <Link href="/dashboard" className="text-blue-600 hover:underline mt-2 inline-block">
+              Return to Dashboard
+            </Link>
+          </div>
         </div>
       </div>
     )
@@ -557,780 +560,842 @@ export default function LoadingTimerContent() {
   const { loading_date, planned_start_time, do_master } = taskData
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
-      {/* Mobile Header with Timer */}
-      <div className="bg-white border-b border-gray-200 shadow-sm md:hidden">
-        <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-3">
-            <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
-              <ArrowLeft className="h-5 w-5" />
-            </Link>
-            <div>
-              <h1 className="text-lg font-bold text-gray-900">Loading Task</h1>
-              <p className="text-xs text-gray-500">{do_master?.do_number}</p>
+    <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
+      <Sidebar />
+      <div className="flex-1 md:ml-0">
+        {/* Mobile Header with Timer */}
+        <div className="bg-white border-b border-gray-200 shadow-sm md:hidden">
+          <div className="flex items-center justify-between px-4 py-3 ml-16">
+            <div className="flex items-center gap-3">
+              <div>
+                <h1 className="text-lg font-bold text-gray-900">Loading Task</h1>
+                <p className="text-xs text-gray-500">{do_master?.do_number}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              {/* Timer Display in Header */}
+              <div className="bg-gradient-to-r from-blue-100 to-indigo-100 px-3 py-2 rounded-xl">
+                <div className="text-center">
+                  <p className="text-xs text-blue-700 font-medium">Elapsed</p>
+                  <p className="text-sm font-bold text-blue-800">{elapsedTime}</p>
+                </div>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            {/* Timer Display in Header */}
-            <div className="bg-gradient-to-r from-blue-100 to-indigo-100 px-3 py-2 rounded-xl">
-              <div className="text-center">
-                <p className="text-xs text-blue-700 font-medium">Elapsed</p>
-                <p className="text-sm font-bold text-blue-800">{elapsedTime}</p>
-              </div>
-            </div>
-            <Link href="/account" className="text-blue-500 hover:text-blue-700">
-              <User className="h-5 w-5" />
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      <div className="md:hidden p-3 space-y-4">
-        {/* Compact Info Cards */}
-        <div className="grid grid-cols-2 gap-2">
-          <Card className="bg-white border-0 shadow-sm rounded-xl">
-            <CardContent className="p-3">
-              <Label className="text-xs text-gray-500">Date</Label>
-              <p className="text-sm font-semibold text-gray-900">
-                {new Date(loading_date).toLocaleDateString("en-US", {
-                  day: "numeric",
-                  month: "short",
-                })}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white border-0 shadow-sm rounded-xl">
-            <CardContent className="p-3">
-              <Label className="text-xs text-gray-500">Vehicle</Label>
-              <p className="text-sm font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
-            </CardContent>
-          </Card>
         </div>
 
-        {/* Status and Team Section */}
-        <Card className="bg-white border-0 shadow-sm rounded-xl">
-          <CardContent className="p-3 space-y-3">
-            <div className="flex items-center justify-between">
-              <Badge className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0">
-                In Progress
-              </Badge>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs bg-transparent"
-                onClick={handleOpenLoaderSelector}
-              >
-                <Plus className="h-3 w-3 mr-1" /> Add Member
-              </Button>
-            </div>
-
-            {/* Team Members */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <Users className="h-4 w-4 text-gray-600" />
-                <Label className="text-sm font-medium">Team ({assignedLoaders.length})</Label>
-              </div>
-              {assignedLoaders.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {assignedLoaders.map((assignment) => (
-                    <Badge key={assignment.loader_id} variant="secondary" className="flex items-center gap-2 px-2 py-1">
-                      <Avatar className="h-4 w-4">
-                        <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
-                      </Avatar>
-                      <span className="text-xs">{assignment.loader.name}</span>
-                      <button
-                        onClick={() => removeLoaderFromTask(assignment.loader_id)}
-                        className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
-                        title="Remove from team"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-gray-500 italic">No team members assigned</p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Loader Selector Modal */}
-        {showLoaderSelector && (
-          <Card className="border-2 border-blue-200 rounded-xl">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm">Add Team Member</CardTitle>
-                <Button variant="ghost" size="sm" onClick={() => setShowLoaderSelector(false)} className="h-6 w-6 p-0">
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <ScrollArea className="h-40">
-                {loadersLoading ? (
-                  <div className="flex items-center justify-center p-4">
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                    <span className="ml-2 text-sm text-gray-600">Loading...</span>
-                  </div>
-                ) : availableLoaders.length === 0 ? (
-                  <p className="text-sm text-gray-500 text-center p-4">No additional members available</p>
-                ) : (
-                  <div className="space-y-2">
-                    {availableLoaders.map((loader) => (
-                      <button
-                        key={loader.id}
-                        onClick={() => addLoaderToTask(loader)}
-                        className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
-                      >
-                        <Avatar className="h-6 w-6">
-                          <AvatarFallback className="text-xs">{getInitials(loader.name)}</AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1 text-left">
-                          <p className="text-sm font-medium">{loader.name}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ScrollArea>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Dispatch Details */}
-        <Card className="bg-white border-0 shadow-sm rounded-xl">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Dispatch Details</CardTitle>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowSnapshots(!showSnapshots)}
-                  className="h-7 text-xs"
-                >
-                  <History className="h-3 w-3 mr-1" />
-                  History
-                </Button>
-              </div>
-            </div>
-
-            {/* Mode Selection */}
-            <div className="flex items-center gap-2 mt-2">
-              <Button
-                variant={dispatchMode === "present" ? "default" : "outline"}
-                size="sm"
-                onClick={() => {
-                  setDispatchMode("present")
-                  setSelectedShift("")
-                }}
-                className="h-7 text-xs"
-              >
-                Present Time
-              </Button>
-              <Button
-                variant={dispatchMode === "shift" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setDispatchMode("shift")}
-                className="h-7 text-xs"
-              >
-                Select Shift
-              </Button>
-            </div>
-
-            {/* Shift Selector */}
-            {dispatchMode === "shift" && (
-              <div className="mt-2">
-                <Select value={selectedShift} onValueChange={setSelectedShift}>
-                  <SelectTrigger className="h-8 text-sm">
-                    <SelectValue placeholder="Select a shift" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {shifts.map((shift) => (
-                      <SelectItem key={shift.id} value={shift.id.toString()}>
-                        {shift.name} ({shift.start_time} - {shift.end_time})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            <div className="text-sm text-gray-600 mt-2">
-              Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
-            </div>
-          </CardHeader>
-
-          <CardContent className="pt-0">
-            {/* Products Table */}
-            <div className="border rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
-                      <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
-                      <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
-                      <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
-                      <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Tonnage</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.length > 0 ? (
-                      products.map((product, idx) => (
-                        <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
-                          <td className="px-2 py-2">
-                            <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
-                              {product.originalQuantity}
-                            </div>
-                          </td>
-                          <td className="px-2 py-2">
-                            <Input
-                              type="number"
-                              value={product.actualQuantity}
-                              onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
-                              className={`h-10 text-base w-20 text-center rounded-lg ${
-                                product.actualQuantity !== product.originalQuantity
-                                  ? product.actualQuantity > product.originalQuantity
-                                    ? "border-orange-300 bg-orange-50"
-                                    : "border-red-300 bg-red-50"
-                                  : "border-green-300 bg-green-50"
-                              } md:h-8 md:text-sm md:w-16`}
-                              min="0"
-                            />
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="text-sm font-medium text-gray-900">
-                              {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={4} className="px-2 py-4 text-center text-gray-500 text-sm">
-                          No products found
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Legend */}
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-500">
-              <div className="flex items-center gap-1">
-                <div className="w-3 h-3 bg-green-50 border border-green-300 rounded"></div>
-                <span>Match</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <div className="w-3 h-3 bg-red-50 border border-red-300 rounded"></div>
-                <span>Less</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <div className="w-3 h-3 bg-orange-50 border border-orange-300 rounded"></div>
-                <span>More</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Snapshots History */}
-        {showSnapshots && snapshots.length > 0 && (
-          <Card className="bg-white border-0 shadow-sm rounded-xl">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center gap-2">
-                <History className="h-4 w-4" />
-                Snapshot History
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <ScrollArea className="h-60">
-                <div className="space-y-3">
-                  {snapshots.map((snapshot, idx) => (
-                    <div key={snapshot.id} className="border rounded-lg p-3 bg-gray-50">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="text-sm font-medium text-gray-900">Snapshot #{snapshots.length - idx}</div>
-                        <div className="text-xs text-gray-500">{new Date(snapshot.snapshot_time).toLocaleString()}</div>
-                      </div>
-                      {snapshot.shift && <div className="text-xs text-blue-600 mb-2">Shift: {snapshot.shift.name}</div>}
-                      <div className="space-y-1">
-                        {snapshot.products.map((product) => (
-                          <div key={product.product_id} className="flex justify-between text-sm">
-                            <span className="text-gray-700">{product.product.name}</span>
-                            <span className="font-medium">
-                              {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-xs text-gray-600 mt-2 pt-2 border-t">
-                        Total:{" "}
-                        {snapshot.products.reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0).toFixed(1)}{" "}
-                        tons
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Remark */}
-        <Card className="bg-white border-0 shadow-sm rounded-xl">
-          <CardContent className="p-3">
-            <Label htmlFor="remark" className="text-sm font-medium">
-              Remark
-            </Label>
-            <Textarea
-              id="remark"
-              value={remark}
-              onChange={(e) => setRemark(e.target.value)}
-              placeholder="Add any remarks here..."
-              className="min-h-[60px] mt-2"
-            />
-          </CardContent>
-        </Card>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col gap-2 pb-4">
-          <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
-            <DialogTrigger asChild>
-              <Button
-                variant="secondary"
-                className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
-                disabled={dispatchMode === "shift" && (!selectedShift || selectedShift === "")}
-                onClick={() => {
-                  // Additional check before opening dialog
-                  if (dispatchMode === "shift" && (!selectedShift || selectedShift === "")) {
-                    toast.error("Please select a shift first", {
-                      description: "Choose a shift from the dropdown before taking snapshot",
-                    })
-                    return
-                  }
-                }}
-              >
-                <Camera className="h-4 w-4 mr-2" />
-                Take Snapshot
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="w-[95vw] max-w-md mx-auto rounded-2xl">
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <Camera className="h-5 w-5 text-amber-600" />
-                  Confirm Snapshot
-                </DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div className="text-sm text-gray-600">
-                  {dispatchMode === "present" ? (
-                    <p>Taking snapshot at present time</p>
-                  ) : (
-                    <p>
-                      Taking snapshot for shift:{" "}
-                      <span className="font-medium">{shifts.find((s) => s.id.toString() === selectedShift)?.name}</span>
-                    </p>
-                  )}
-                </div>
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <div className="text-sm font-medium mb-2">Current Quantities:</div>
-                  <div className="space-y-1 max-h-40 overflow-y-auto">
-                    {products.map((product) => (
-                      <div key={product.id} className="flex justify-between text-sm">
-                        <span>{product.product.name}</span>
-                        <span className="font-medium">{product.actualQuantity}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="text-sm font-medium mt-2 pt-2 border-t">Total: {totalTonnage.toFixed(2)} tons</div>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setShowSnapshotConfirm(false)} className="flex-1">
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleTakeSnapshot}
-                    disabled={isTakingSnapshot}
-                    className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700"
-                  >
-                    {isTakingSnapshot ? "Taking..." : "Confirm"}
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          <Button variant="outline" className="w-full bg-transparent" onClick={handleSubmit} disabled={isSubmitting}>
-            {isSubmitting ? "Submitting..." : "Submit Task"}
-          </Button>
-
-          <Link href="/dashboard" className="w-full">
-            <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
-              Complete & Return
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* Desktop Layout */}
-      <div className="hidden md:block p-6">
-        <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
-            <h2 className="text-2xl font-bold mb-2">Loading Task Details</h2>
-            <p className="text-blue-100">Track and manage your loading operations</p>
-          </div>
-          <div className="p-6 space-y-4">
-            {/* Compact Info Cards */}
-            <div className="grid grid-cols-2 gap-4">
-              <Card className="bg-white border-0 shadow-sm rounded-xl">
-                <CardContent className="p-4">
-                  <Label className="text-xs text-gray-500">Date</Label>
-                  <p className="text-sm font-semibold text-gray-900">
-                    {new Date(loading_date).toLocaleDateString("en-US", {
-                      day: "numeric",
-                      month: "short",
-                    })}
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white border-0 shadow-sm rounded-xl">
-                <CardContent className="p-4">
-                  <Label className="text-xs text-gray-500">Vehicle</Label>
-                  <p className="text-sm font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Status and Team Section */}
+        <div className="md:hidden p-3 space-y-4">
+          {/* Compact Info Cards */}
+          <div className="grid grid-cols-2 gap-2">
             <Card className="bg-white border-0 shadow-sm rounded-xl">
-              <CardContent className="p-4 space-y-4">
-                <div className="flex items-center justify-between">
-                  <Badge className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0">
-                    In Progress
-                  </Badge>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs bg-transparent"
-                    onClick={handleOpenLoaderSelector}
-                  >
-                    <Plus className="h-3 w-3 mr-1" /> Add Member
-                  </Button>
-                </div>
-
-                {/* Team Members */}
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Users className="h-4 w-4 text-gray-600" />
-                    <Label className="text-sm font-medium">Team ({assignedLoaders.length})</Label>
-                  </div>
-                  {assignedLoaders.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {assignedLoaders.map((assignment) => (
-                        <Badge
-                          key={assignment.loader_id}
-                          variant="secondary"
-                          className="flex items-center gap-2 px-2 py-1"
-                        >
-                          <Avatar className="h-4 w-4">
-                            <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
-                          </Avatar>
-                          <span className="text-xs">{assignment.loader.name}</span>
-                          <button
-                            onClick={() => removeLoaderFromTask(assignment.loader_id)}
-                            className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
-                            title="Remove from team"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 italic">No team members assigned</p>
-                  )}
-                </div>
+              <CardContent className="p-3">
+                <Label className="text-xs text-gray-500">Date</Label>
+                <p className="text-sm font-semibold text-gray-900">
+                  {new Date(loading_date).toLocaleDateString("en-US", {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </p>
               </CardContent>
             </Card>
-
-            {/* Dispatch Details */}
             <Card className="bg-white border-0 shadow-sm rounded-xl">
+              <CardContent className="p-3">
+                <Label className="text-xs text-gray-500">Vehicle</Label>
+                <p className="text-sm font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Status and Team Section */}
+          <Card className="bg-white border-0 shadow-sm rounded-xl">
+            <CardContent className="p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <Badge className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0">
+                  In Progress
+                </Badge>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs bg-transparent"
+                  onClick={handleOpenLoaderSelector}
+                >
+                  <Plus className="h-3 w-3 mr-1" /> Add Member
+                </Button>
+              </div>
+
+              {/* Team Members */}
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <Users className="h-4 w-4 text-gray-600" />
+                  <Label className="text-sm font-medium">Team ({assignedLoaders.length})</Label>
+                </div>
+                {assignedLoaders.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {assignedLoaders.map((assignment) => (
+                      <Badge
+                        key={assignment.loader_id}
+                        variant="secondary"
+                        className="flex items-center gap-2 px-2 py-1"
+                      >
+                        <Avatar className="h-4 w-4">
+                          <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
+                        </Avatar>
+                        <span className="text-xs">{assignment.loader.name}</span>
+                        <button
+                          onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                          className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
+                          title="Remove from team"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-500 italic">No team members assigned</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Loader Selector Modal */}
+          {showLoaderSelector && (
+            <Card className="border-2 border-blue-200 rounded-xl">
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">Dispatch Details</CardTitle>
-                  <div className="flex items-center gap-2">
+                  <CardTitle className="text-sm">Add Team Member</CardTitle>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowLoaderSelector(false)}
+                    className="h-6 w-6 p-0"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <ScrollArea className="h-40">
+                  {loadersLoading ? (
+                    <div className="flex items-center justify-center p-4">
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                      <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                    </div>
+                  ) : availableLoaders.length === 0 ? (
+                    <p className="text-sm text-gray-500 text-center p-4">No additional members available</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {availableLoaders.map((loader) => (
+                        <button
+                          key={loader.id}
+                          onClick={() => addLoaderToTask(loader)}
+                          className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
+                        >
+                          <Avatar className="h-6 w-6">
+                            <AvatarFallback className="text-xs">{getInitials(loader.name)}</AvatarFallback>
+                          </Avatar>
+                          <div className="flex-1 text-left">
+                            <p className="text-sm font-medium">{loader.name}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </ScrollArea>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Dispatch Details */}
+          <Card className="bg-white border-0 shadow-sm rounded-xl">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Dispatch Details</CardTitle>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowSnapshots(!showSnapshots)}
+                    className="h-7 text-xs"
+                  >
+                    <History className="h-3 w-3 mr-1" />
+                    History
+                  </Button>
+                </div>
+              </div>
+
+              {/* Mode Selection */}
+              <div className="flex items-center gap-2 mt-2">
+                <Button
+                  variant={dispatchMode === "present" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => {
+                    setDispatchMode("present")
+                    setSelectedShift("")
+                  }}
+                  className="h-7 text-xs"
+                >
+                  Present Time
+                </Button>
+                <Button
+                  variant={dispatchMode === "shift" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setDispatchMode("shift")}
+                  className="h-7 text-xs"
+                >
+                  Select Shift
+                </Button>
+              </div>
+
+              {/* Shift Selector */}
+              {dispatchMode === "shift" && (
+                <div className="mt-2">
+                  <Select value={selectedShift} onValueChange={setSelectedShift}>
+                    <SelectTrigger className="h-8 text-sm">
+                      <SelectValue placeholder="Select a shift" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {shifts.map((shift) => (
+                        <SelectItem key={shift.id} value={shift.id.toString()}>
+                          {shift.name} ({shift.start_time} - {shift.end_time})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <div className="text-sm text-gray-600 mt-2">
+                Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {/* Products Table */}
+              <div className="border rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Tonnage</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {products.length > 0 ? (
+                        products.map((product, idx) => (
+                          <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
+                            <td className="px-2 py-2">
+                              <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
+                            </td>
+                            <td className="px-2 py-2">
+                              <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
+                                {product.originalQuantity}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2">
+                              <Input
+                                type="number"
+                                value={product.actualQuantity}
+                                onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
+                                className={`h-10 text-base w-20 text-center rounded-lg ${
+                                  product.actualQuantity !== product.originalQuantity
+                                    ? product.actualQuantity > product.originalQuantity
+                                      ? "border-orange-300 bg-orange-50"
+                                      : "border-red-300 bg-red-50"
+                                    : "border-green-300 bg-green-50"
+                                } md:h-8 md:text-sm md:w-16`}
+                                min="0"
+                              />
+                            </td>
+                            <td className="px-2 py-2">
+                              <div className="text-sm font-medium text-gray-900">
+                                {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={4} className="px-2 py-4 text-center text-gray-500 text-sm">
+                            No products found
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Legend */}
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-500">
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-green-50 border border-green-300 rounded"></div>
+                  <span>Match</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-red-50 border border-red-300 rounded"></div>
+                  <span>Less</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-orange-50 border border-orange-300 rounded"></div>
+                  <span>More</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Snapshots History */}
+          {showSnapshots && snapshots.length > 0 && (
+            <Card className="bg-white border-0 shadow-sm rounded-xl">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <History className="h-4 w-4" />
+                  Snapshot History
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <ScrollArea className="h-60">
+                  <div className="space-y-3">
+                    {snapshots.map((snapshot, idx) => (
+                      <div key={snapshot.id} className="border rounded-lg p-3 bg-gray-50">
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="text-sm font-medium text-gray-900">Snapshot #{snapshots.length - idx}</div>
+                          <div className="text-xs text-gray-500">
+                            {new Date(snapshot.snapshot_time).toLocaleString()}
+                          </div>
+                        </div>
+                        {snapshot.shift && (
+                          <div className="text-xs text-blue-600 mb-2">Shift: {snapshot.shift.name}</div>
+                        )}
+                        <div className="space-y-1">
+                          {snapshot.products.map((product) => (
+                            <div key={product.product_id} className="flex justify-between text-sm">
+                              <span className="text-gray-700">{product.product.name}</span>
+                              <span className="font-medium">
+                                {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-xs text-gray-600 mt-2 pt-2 border-t">
+                          Total:{" "}
+                          {snapshot.products.reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0).toFixed(1)}{" "}
+                          tons
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Remark */}
+          <Card className="bg-white border-0 shadow-sm rounded-xl">
+            <CardContent className="p-3">
+              <Label htmlFor="remark" className="text-sm font-medium">
+                Remark
+              </Label>
+              <Textarea
+                id="remark"
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="Add any remarks here..."
+                className="min-h-[60px] mt-2"
+              />
+            </CardContent>
+          </Card>
+
+          {/* Action Buttons */}
+          <div className="flex flex-col gap-2 pb-4">
+            <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
+              <DialogTrigger asChild>
+                <Button
+                  variant="secondary"
+                  className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                  disabled={dispatchMode === "shift" && (!selectedShift || selectedShift === "")}
+                  onClick={() => {
+                    // Additional check before opening dialog
+                    if (dispatchMode === "shift" && (!selectedShift || selectedShift === "")) {
+                      toast.error("Please select a shift first", {
+                        description: "Choose a shift from the dropdown before taking snapshot",
+                      })
+                      return
+                    }
+                  }}
+                >
+                  <Camera className="h-4 w-4 mr-2" />
+                  Take Snapshot
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="w-[95vw] max-w-md mx-auto rounded-2xl">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <Camera className="h-5 w-5 text-amber-600" />
+                    Confirm Snapshot
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <div className="text-sm text-gray-600">
+                    {dispatchMode === "present" ? (
+                      <p>Taking snapshot at present time</p>
+                    ) : (
+                      <p>
+                        Taking snapshot for shift:{" "}
+                        <span className="font-medium">
+                          {shifts.find((s) => s.id.toString() === selectedShift)?.name}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3">
+                    <div className="text-sm font-medium mb-2">Current Quantities:</div>
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {products.map((product) => (
+                        <div key={product.id} className="flex justify-between text-sm">
+                          <span>{product.product.name}</span>
+                          <span className="font-medium">{product.actualQuantity}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="text-sm font-medium mt-2 pt-2 border-t">Total: {totalTonnage.toFixed(2)} tons</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => setShowSnapshotConfirm(false)} className="flex-1">
+                      Cancel
+                    </Button>
                     <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setShowSnapshots(!showSnapshots)}
-                      className="h-7 text-xs"
+                      onClick={handleTakeSnapshot}
+                      disabled={isTakingSnapshot}
+                      className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700"
                     >
-                      <History className="h-3 w-3 mr-1" />
-                      History
+                      {isTakingSnapshot ? "Taking..." : "Confirm"}
                     </Button>
                   </div>
                 </div>
+              </DialogContent>
+            </Dialog>
+            <Button variant="outline" className="w-full bg-transparent" onClick={handleSubmit} disabled={isSubmitting}>
+              {isSubmitting ? "Submitting..." : "Submit Task"}
+            </Button>
+            <Link href="/dashboard" className="w-full">
+              <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
+                Complete & Return
+              </Button>
+            </Link>
+          </div>
+        </div>
 
-                {/* Mode Selection */}
-                <div className="flex items-center gap-2 mt-2">
-                  <Button
-                    variant={dispatchMode === "present" ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                      setDispatchMode("present")
-                      setSelectedShift("")
-                    }}
-                    className="h-7 text-xs"
-                  >
-                    Present Time
-                  </Button>
-                  <Button
-                    variant={dispatchMode === "shift" ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setDispatchMode("shift")}
-                    className="h-7 text-xs"
-                  >
-                    Select Shift
-                  </Button>
+        {/* Desktop Layout */}
+        <div className="hidden md:block p-6">
+          <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold mb-2">Loading Task Details</h2>
+                  <p className="text-blue-100">Track and manage your loading operations</p>
                 </div>
-
-                {/* Shift Selector */}
-                {dispatchMode === "shift" && (
-                  <div className="mt-2">
-                    <Select value={selectedShift} onValueChange={setSelectedShift}>
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue placeholder="Select a shift" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {shifts.map((shift) => (
-                          <SelectItem key={shift.id} value={shift.id.toString()}>
-                            {shift.name} ({shift.start_time} - {shift.end_time})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                <div className="text-sm text-gray-600 mt-2">
-                  Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
-                </div>
-              </CardHeader>
-
-              <CardContent className="pt-0">
-                {/* Products Table */}
-                <div className="border rounded-lg overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
-                          <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
-                          <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
-                          <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
-                          <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Tonnage</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {products.length > 0 ? (
-                          products.map((product, idx) => (
-                            <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
-                              <td className="px-2 py-2">
-                                <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
-                              </td>
-                              <td className="px-2 py-2">
-                                <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
-                                  {product.originalQuantity}
-                                </div>
-                              </td>
-                              <td className="px-2 py-2">
-                                <Input
-                                  type="number"
-                                  value={product.actualQuantity}
-                                  onChange={(e) =>
-                                    handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)
-                                  }
-                                  className="h-8 text-sm w-16 text-center border border-gray-300 rounded"
-                                  min="0"
-                                />
-                              </td>
-                              <td className="px-2 py-2">
-                                <div className="text-sm font-medium text-gray-900">
-                                  {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td colSpan={4} className="px-2 py-4 text-center text-gray-500 text-sm">
-                              No products found
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
+                <div className="bg-white/20 backdrop-blur-sm px-4 py-3 rounded-xl">
+                  <div className="text-center">
+                    <p className="text-xs text-blue-100 font-medium">Elapsed Time</p>
+                    <p className="text-lg font-bold text-white">{elapsedTime}</p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              {/* Compact Info Cards */}
+              <div className="grid grid-cols-2 gap-4">
+                <Card className="bg-white border-0 shadow-sm rounded-xl">
+                  <CardContent className="p-4">
+                    <Label className="text-xs text-gray-500">Date</Label>
+                    <p className="text-sm font-semibold text-gray-900">
+                      {new Date(loading_date).toLocaleDateString("en-US", {
+                        day: "numeric",
+                        month: "short",
+                      })}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card className="bg-white border-0 shadow-sm rounded-xl">
+                  <CardContent className="p-4">
+                    <Label className="text-xs text-gray-500">Vehicle</Label>
+                    <p className="text-sm font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
+                  </CardContent>
+                </Card>
+              </div>
 
-            {/* Snapshots History */}
-            {showSnapshots && snapshots.length > 0 && (
+              {/* Status and Team Section */}
               <Card className="bg-white border-0 shadow-sm rounded-xl">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <History className="h-4 w-4" />
-                    Snapshot History
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <ScrollArea className="h-60">
-                    <div className="space-y-3">
-                      {snapshots.map((snapshot, idx) => (
-                        <div key={snapshot.id} className="border rounded-lg p-3 bg-gray-50">
-                          <div className="flex items-center justify-between mb-2">
-                            <div className="text-sm font-medium text-gray-900">Snapshot #{snapshots.length - idx}</div>
-                            <div className="text-xs text-gray-500">
-                              {new Date(snapshot.snapshot_time).toLocaleString()}
-                            </div>
-                          </div>
-                          {snapshot.shift && (
-                            <div className="text-xs text-blue-600 mb-2">Shift: {snapshot.shift.name}</div>
-                          )}
-                          <div className="space-y-1">
-                            {snapshot.products.map((product) => (
-                              <div key={product.product_id} className="flex justify-between text-sm">
-                                <span className="text-gray-700">{product.product.name}</span>
-                                <span className="font-medium">
-                                  {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="text-xs text-gray-600 mt-2 pt-2 border-t">
-                            Total:{" "}
-                            {snapshot.products
-                              .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
-                              .toFixed(1)}{" "}
-                            tons
-                          </div>
-                        </div>
-                      ))}
+                <CardContent className="p-4 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Badge className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0">
+                      In Progress
+                    </Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs bg-transparent"
+                      onClick={handleOpenLoaderSelector}
+                    >
+                      <Plus className="h-3 w-3 mr-1" /> Add Member
+                    </Button>
+                  </div>
+
+                  {/* Team Members */}
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Users className="h-4 w-4 text-gray-600" />
+                      <Label className="text-sm font-medium">Team ({assignedLoaders.length})</Label>
                     </div>
-                  </ScrollArea>
+                    {assignedLoaders.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {assignedLoaders.map((assignment) => (
+                          <Badge
+                            key={assignment.loader_id}
+                            variant="secondary"
+                            className="flex items-center gap-2 px-2 py-1"
+                          >
+                            <Avatar className="h-4 w-4">
+                              <AvatarFallback className="text-xs">{getInitials(assignment.loader.name)}</AvatarFallback>
+                            </Avatar>
+                            <span className="text-xs">{assignment.loader.name}</span>
+                            <button
+                              onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                              className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
+                              title="Remove from team"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-gray-500 italic">No team members assigned</p>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
-            )}
 
-            {/* Remark */}
-            <Card className="bg-white border-0 shadow-sm rounded-xl">
-              <CardContent className="p-4">
-                <Label htmlFor="remark" className="text-sm font-medium">
-                  Remark
-                </Label>
-                <Textarea
-                  id="remark"
-                  value={remark}
-                  onChange={(e) => setRemark(e.target.value)}
-                  placeholder="Add any remarks here..."
-                  className="min-h-[60px] mt-2"
-                />
-              </CardContent>
-            </Card>
-
-            {/* Action Buttons */}
-            <div className="flex flex-col gap-2 pb-4">
-              <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
-                <DialogTrigger asChild>
-                  <Button
-                    variant="secondary"
-                    className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
-                    disabled={dispatchMode === "shift" && (!selectedShift || selectedShift === "")}
-                    onClick={() => {
-                      // Additional check before opening dialog
-                      if (dispatchMode === "shift" && (!selectedShift || selectedShift === "")) {
-                        toast.error("Please select a shift first", {
-                          description: "Choose a shift from the dropdown before taking snapshot",
-                        })
-                        return
-                      }
-                    }}
-                  >
-                    <Camera className="h-4 w-4 mr-2" />
-                    Take Snapshot
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="w-[95vw] max-w-md mx-auto rounded-2xl">
-                  <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                      <Camera className="h-5 w-5 text-amber-600" />
-                      Confirm Snapshot
-                    </DialogTitle>
-                  </DialogHeader>
-                  <div className="space-y-4">
-                    <div className="text-sm text-gray-600">
-                      {dispatchMode === "present" ? (
-                        <p>Taking snapshot at present time</p>
-                      ) : (
-                        <p>
-                          Taking snapshot for shift:{" "}
-                          <span className="font-medium">
-                            {shifts.find((s) => s.id.toString() === selectedShift)?.name}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                    <div className="bg-gray-50 rounded-lg p-3">
-                      <div className="text-sm font-medium mb-2">Current Quantities:</div>
-                      <div className="space-y-1 max-h-40 overflow-y-auto">
-                        {products.map((product) => (
-                          <div key={product.id} className="flex justify-between text-sm">
-                            <span>{product.product.name}</span>
-                            <span className="font-medium">{product.actualQuantity}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-sm font-medium mt-2 pt-2 border-t">
-                        Total: {totalTonnage.toFixed(2)} tons
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button variant="outline" onClick={() => setShowSnapshotConfirm(false)} className="flex-1">
-                        Cancel
-                      </Button>
+              {/* Loader Selector Modal */}
+              {showLoaderSelector && (
+                <Card className="border-2 border-blue-200 rounded-xl">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm">Add Team Member</CardTitle>
                       <Button
-                        onClick={handleTakeSnapshot}
-                        disabled={isTakingSnapshot}
-                        className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowLoaderSelector(false)}
+                        className="h-6 w-6 p-0"
                       >
-                        {isTakingSnapshot ? "Taking..." : "Confirm"}
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <ScrollArea className="h-40">
+                      {loadersLoading ? (
+                        <div className="flex items-center justify-center p-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                        </div>
+                      ) : availableLoaders.length === 0 ? (
+                        <p className="text-sm text-gray-500 text-center p-4">No additional members available</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {availableLoaders.map((loader) => (
+                            <button
+                              key={loader.id}
+                              onClick={() => addLoaderToTask(loader)}
+                              className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
+                            >
+                              <Avatar className="h-6 w-6">
+                                <AvatarFallback className="text-xs">{getInitials(loader.name)}</AvatarFallback>
+                              </Avatar>
+                              <div className="flex-1 text-left">
+                                <p className="text-sm font-medium">{loader.name}</p>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Dispatch Details */}
+              <Card className="bg-white border-0 shadow-sm rounded-xl">
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-base">Dispatch Details</CardTitle>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowSnapshots(!showSnapshots)}
+                        className="h-7 text-xs"
+                      >
+                        <History className="h-3 w-3 mr-1" />
+                        History
                       </Button>
                     </div>
                   </div>
-                </DialogContent>
-              </Dialog>
 
-              <Button
-                variant="outline"
-                className="w-full bg-transparent"
-                onClick={handleSubmit}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? "Submitting..." : "Submit Task"}
-              </Button>
+                  {/* Mode Selection */}
+                  <div className="flex items-center gap-2 mt-2">
+                    <Button
+                      variant={dispatchMode === "present" ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => {
+                        setDispatchMode("present")
+                        setSelectedShift("")
+                      }}
+                      className="h-7 text-xs"
+                    >
+                      Present Time
+                    </Button>
+                    <Button
+                      variant={dispatchMode === "shift" ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setDispatchMode("shift")}
+                      className="h-7 text-xs"
+                    >
+                      Select Shift
+                    </Button>
+                  </div>
 
-              <Link href="/dashboard" className="w-full">
-                <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
-                  Complete & Return
+                  {/* Shift Selector */}
+                  {dispatchMode === "shift" && (
+                    <div className="mt-2">
+                      <Select value={selectedShift} onValueChange={setSelectedShift}>
+                        <SelectTrigger className="h-8 text-sm">
+                          <SelectValue placeholder="Select a shift" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {shifts.map((shift) => (
+                            <SelectItem key={shift.id} value={shift.id.toString()}>
+                              {shift.name} ({shift.start_time} - {shift.end_time})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  <div className="text-sm text-gray-600 mt-2">
+                    Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {/* Products Table */}
+                  <div className="border rounded-lg overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
+                            <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
+                            <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
+                            <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
+                            <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Tonnage</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {products.length > 0 ? (
+                            products.map((product, idx) => (
+                              <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
+                                <td className="px-2 py-2">
+                                  <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
+                                </td>
+                                <td className="px-2 py-2">
+                                  <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
+                                    {product.originalQuantity}
+                                  </div>
+                                </td>
+                                <td className="px-2 py-2">
+                                  <Input
+                                    type="number"
+                                    value={product.actualQuantity}
+                                    onChange={(e) =>
+                                      handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)
+                                    }
+                                    className="h-8 text-sm w-16 text-center border border-gray-300 rounded"
+                                    min="0"
+                                  />
+                                </td>
+                                <td className="px-2 py-2">
+                                  <div className="text-sm font-medium text-gray-900">
+                                    {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={4} className="px-2 py-4 text-center text-gray-500 text-sm">
+                                No products found
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Snapshots History */}
+              {showSnapshots && snapshots.length > 0 && (
+                <Card className="bg-white border-0 shadow-sm rounded-xl">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <History className="h-4 w-4" />
+                      Snapshot History
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <ScrollArea className="h-60">
+                      <div className="space-y-3">
+                        {snapshots.map((snapshot, idx) => (
+                          <div key={snapshot.id} className="border rounded-lg p-3 bg-gray-50">
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="text-sm font-medium text-gray-900">
+                                Snapshot #{snapshots.length - idx}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                {new Date(snapshot.snapshot_time).toLocaleString()}
+                              </div>
+                            </div>
+                            {snapshot.shift && (
+                              <div className="text-xs text-blue-600 mb-2">Shift: {snapshot.shift.name}</div>
+                            )}
+                            <div className="space-y-1">
+                              {snapshot.products.map((product) => (
+                                <div key={product.product_id} className="flex justify-between text-sm">
+                                  <span className="text-gray-700">{product.product.name}</span>
+                                  <span className="font-medium">
+                                    {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="text-xs text-gray-600 mt-2 pt-2 border-t">
+                              Total:{" "}
+                              {snapshot.products
+                                .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
+                                .toFixed(1)}{" "}
+                              tons
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Remark */}
+              <Card className="bg-white border-0 shadow-sm rounded-xl">
+                <CardContent className="p-4">
+                  <Label htmlFor="remark" className="text-sm font-medium">
+                    Remark
+                  </Label>
+                  <Textarea
+                    id="remark"
+                    value={remark}
+                    onChange={(e) => setRemark(e.target.value)}
+                    placeholder="Add any remarks here..."
+                    className="min-h-[60px] mt-2"
+                  />
+                </CardContent>
+              </Card>
+
+              {/* Action Buttons */}
+              <div className="flex flex-col gap-2 pb-4">
+                <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
+                  <DialogTrigger asChild>
+                    <Button
+                      variant="secondary"
+                      className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                      disabled={dispatchMode === "shift" && (!selectedShift || selectedShift === "")}
+                      onClick={() => {
+                        // Additional check before opening dialog
+                        if (dispatchMode === "shift" && (!selectedShift || selectedShift === "")) {
+                          toast.error("Please select a shift first", {
+                            description: "Choose a shift from the dropdown before taking snapshot",
+                          })
+                          return
+                        }
+                      }}
+                    >
+                      <Camera className="h-4 w-4 mr-2" />
+                      Take Snapshot
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="w-[95vw] max-w-md mx-auto rounded-2xl">
+                    <DialogHeader>
+                      <DialogTitle className="flex items-center gap-2">
+                        <Camera className="h-5 w-5 text-amber-600" />
+                        Confirm Snapshot
+                      </DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                      <div className="text-sm text-gray-600">
+                        {dispatchMode === "present" ? (
+                          <p>Taking snapshot at present time</p>
+                        ) : (
+                          <p>
+                            Taking snapshot for shift:{" "}
+                            <span className="font-medium">
+                              {shifts.find((s) => s.id.toString() === selectedShift)?.name}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                      <div className="bg-gray-50 rounded-lg p-3">
+                        <div className="text-sm font-medium mb-2">Current Quantities:</div>
+                        <div className="space-y-1 max-h-40 overflow-y-auto">
+                          {products.map((product) => (
+                            <div key={product.id} className="flex justify-between text-sm">
+                              <span>{product.product.name}</span>
+                              <span className="font-medium">{product.actualQuantity}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-sm font-medium mt-2 pt-2 border-t">
+                          Total: {totalTonnage.toFixed(2)} tons
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button variant="outline" onClick={() => setShowSnapshotConfirm(false)} className="flex-1">
+                          Cancel
+                        </Button>
+                        <Button
+                          onClick={handleTakeSnapshot}
+                          disabled={isTakingSnapshot}
+                          className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700"
+                        >
+                          {isTakingSnapshot ? "Taking..." : "Confirm"}
+                        </Button>
+                      </div>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+                <Button
+                  variant="outline"
+                  className="w-full bg-transparent"
+                  onClick={handleSubmit}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? "Submitting..." : "Submit Task"}
                 </Button>
-              </Link>
+                <Link href="/dashboard" className="w-full">
+                  <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
+                    Complete & Return
+                  </Button>
+                </Link>
+              </div>
             </div>
           </div>
         </div>
