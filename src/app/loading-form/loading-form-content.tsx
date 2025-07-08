@@ -74,11 +74,11 @@ export default function LoadingFormContent() {
   const supabase = createClientComponentClient()
 
   // Get today's date in the format DD-Mon-YYYY
-  const today = new Date().toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  })
+  // const today = new Date().toLocaleDateString("en-GB", {
+  //   day: "2-digit",
+  //   month: "short",
+  //   year: "numeric",
+  // })
 
   // Fetch DO data with useCallback to avoid dependency issues
   const fetchDO = useCallback(async () => {
