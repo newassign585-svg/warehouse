@@ -146,62 +146,57 @@ export default function CreateDO() {
   // Enhanced Vehicle number validation for Indian vehicle numbers
 const validateVehicleNumber = (value: string) => {
   if (!value) {
-    setVehicleError("")
-    return true
+    setVehicleError("");
+    return true;
   }
 
-  const cleanValue = value.replace(/\s+/g, "").toUpperCase()
+  const cleanValue = value.replace(/\s+/g, "").toUpperCase();
 
-  const validStateCodes = [
-    "AP", "AR", "AS", "BR", "CG", "GA", "GJ", "HR", "HP", "JK", "JH", "KA", "KL", "MP", "MH",
-    "MN", "ML", "MZ", "NL", "OD", "PB", "RJ", "SK", "TN", "TS", "TR", "UP", "UK", "WB",
-    "AN", "CH", "DN", "DD", "DL", "LD", "PY"
-  ]
-
-  const stateCode = cleanValue.slice(0, 2)
+const validStateCodes = [
+  "AP", "AR", "AS", "BR", "CH", "CG", "DD", "DL", "DN", "GA", "GJ", "HP", "HR",
+  "JH", "JK", "KA", "KL", "LD", "MH", "ML", "MN", "MP", "MZ", "NL", "OD", "PB",
+  "PY", "RJ", "SK", "TN", "TR", "TS", "UK", "UP", "WB", "AN"
+];
+  const stateCode = cleanValue.slice(0, 2);
   if (!validStateCodes.includes(stateCode)) {
-    setVehicleError("Invalid state code (e.g., MH, DL, KA)")
-    return false
+    setVehicleError("Invalid state code (e.g., MH, DL, KA)");
+    return false;
   }
 
-  // Updated pattern to handle both formats: XX##XX#### and XX##X####
-  const pattern = /^([A-Z]{2})(\d{2})([A-Z]{1,2})(\d{4})$/
-  const match = cleanValue.match(pattern)
-
+  const pattern = /^([A-Z]{2})(\d{2})([A-Z]{1,2})(\d{4})$/;
+  const match = cleanValue.match(pattern);
   if (!match) {
-    setVehicleError("Use format like MH12AB1234 or MH12A1234")
-    return false
+    setVehicleError("Use format like MH12AB1234 or MH12A1234");
+    return false;
   }
 
-  const [, rto, series, lastFour] = match
+  const [, , rto, series, lastFour] = match;
 
-  // RTO must be exactly 2 digits
   if (!/^\d{2}$/.test(rto)) {
-    setVehicleError("RTO code must be exactly 2 digits")
-    return false
+    setVehicleError("RTO code must be exactly 2 digits");
+    return false;
   }
 
-  // Series must be 1-2 letters only
   if (!/^[A-Z]{1,2}$/.test(series)) {
-    setVehicleError("Series must be 1–2 English letters")
-    return false
+    setVehicleError("Series must be 1–2 English letters");
+    return false;
   }
 
-  // Last part must be exactly 4 digits
   if (!/^\d{4}$/.test(lastFour)) {
-    setVehicleError("Last 4 digits must be exactly 4 numbers")
-    return false
+    setVehicleError("Last 4 digits must be exactly 4 numbers");
+    return false;
   }
 
-  setVehicleError("")
-  return true
-}
+  setVehicleError("");
+  return true;
+};
+
 
 const handleInputChange = (field: keyof FormData, value: string) => {
   if (field === "vehicleNo") {
     // Clean input: remove special chars and make uppercase
     let cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
-    
+
     // Limit total length to 10 characters
     if (cleaned.length > 10) {
       cleaned = cleaned.slice(0, 10)
