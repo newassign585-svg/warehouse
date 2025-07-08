@@ -170,9 +170,9 @@ export default function LoadingFormContent() {
 
     // Validate required fields
     if (
-      !formData.doNumber ||
+      // !formData.doNumber ||
       // !formData.invoiceNumber ||
-      !formData.vehicleNo ||
+      // !formData.vehicleNo ||
       !formData.bayNumber ||
       !formData.plannedStartTime ||
       !formData.plannedEndTime ||
@@ -243,6 +243,12 @@ export default function LoadingFormContent() {
         toast.error("Warning", {
           description: "Loading task created but some team members couldn't be assigned.",
         })
+      }
+
+      const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", Number(doId))
+
+      if (error) {
+        console.error("Failed to mark notification as read:", error.message)
       }
 
       toast.success("Loading task created successfully", {
@@ -335,7 +341,7 @@ export default function LoadingFormContent() {
             )}
 
             <div className="space-y-4">
-              <div>
+              {/* <div>
                 <Label htmlFor="date">Date</Label>
                 <Input id="date" value={today} readOnly className="bg-gray-50 cursor-not-allowed" />
               </div>
@@ -356,7 +362,7 @@ export default function LoadingFormContent() {
                     </SelectContent>
                   </Select>
                 )}
-              </div>
+              </div> */}
 
               {/* <div>
                 <Label htmlFor="invoiceNumber">Invoice No</Label>
@@ -370,7 +376,7 @@ export default function LoadingFormContent() {
                   disabled={isSubmitting}
                 />
               </div> */}
-
+{/* 
               <div>
                 <Label htmlFor="vehicleNo">Vehicle No</Label>
                 <Input
@@ -382,7 +388,7 @@ export default function LoadingFormContent() {
                   className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
                   disabled={isSubmitting}
                 />
-              </div>
+              </div> */}
 
               <div>
                 <Label htmlFor="bayNumber">Select Bay</Label>

@@ -93,11 +93,11 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
   const handleStartLoading = async (notificationId: number) => {
     console.log("the notificationId is", notificationId)
     try {
-      const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", notificationId)
+      // const { error } = await supabase.from("notifications").update({ is_read: false }).eq("do_id", notificationId)
 
-      if (error) {
-        console.error("Failed to mark notification as read:", error.message)
-      }
+      // if (error) {
+      //   console.error("Failed to mark notification as read:", error.message)
+      // }
     } catch (err) {
       console.error("Error updating notification:", err)
     } finally {
