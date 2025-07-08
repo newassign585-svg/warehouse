@@ -752,20 +752,22 @@ export default function LoadingTimerContent() {
                       {products.length > 0 ? (
                         products.map((product, idx) => (
                           <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
-                            <td className="px-2 py-2">
+                            <td className="px-2 py-3">
                               <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
                             </td>
-                            <td className="px-2 py-2">
+                            <td className="px-2 py-3">
                               <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
                                 {product.originalQuantity}
                               </div>
                             </td>
-                            <td className="px-2 py-2">
+                            <td className="px-2 py-3">
                               <Input
                                 type="number"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
                                 value={product.actualQuantity}
                                 onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
-                                className={`h-10 text-base w-20 text-center rounded-lg ${
+                                className={`h-12 text-lg w-24 text-center rounded-lg touch-manipulation ${
                                   product.actualQuantity !== product.originalQuantity
                                     ? product.actualQuantity > product.originalQuantity
                                       ? "border-orange-300 bg-orange-50"
@@ -773,9 +775,12 @@ export default function LoadingTimerContent() {
                                     : "border-green-300 bg-green-50"
                                 } md:h-8 md:text-sm md:w-16`}
                                 min="0"
+                                step="1"
+                                autoComplete="off"
+                                onFocus={(e) => e.target.select()}
                               />
                             </td>
-                            <td className="px-2 py-2">
+                            <td className="px-2 py-3">
                               <div className="text-sm font-medium text-gray-900">
                                 {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
                               </div>
@@ -1357,8 +1362,3 @@ export default function LoadingTimerContent() {
     </div>
   )
 }
-
-
-
-
-
