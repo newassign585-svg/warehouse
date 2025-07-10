@@ -568,7 +568,7 @@ export default function LoadingTimerContent() {
       <div className="flex-1 md:ml-0">
         {/* Mobile Header with Timer */}
         <div className="bg-white border-b border-gray-200 shadow-sm md:hidden">
-          <div className="flex items-center justify-between px-4 py-3 ml-16">
+          <div className="flex items-center justify-between px-2 sm:px-4 py-3 ml-12 sm:ml-16">
             <div className="flex items-center gap-3">
               <div>
                 <h1 className="text-lg font-bold text-gray-900">Loading Task</h1>
@@ -588,9 +588,9 @@ export default function LoadingTimerContent() {
         </div>
 
         {/* MOBILE LAYOUT */}
-        <div className="md:hidden p-3 space-y-4">
+        <div className="md:hidden p-2 sm:p-3 space-y-3 sm:space-y-4">
           {/* Compact Info Cards */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3">
             <Card className="bg-white border-0 shadow-sm rounded-xl">
               <CardContent className="p-3">
                 <Label className="text-xs text-gray-500">Date</Label>
@@ -735,14 +735,14 @@ export default function LoadingTimerContent() {
               {/* Products Table */}
               <div className="border rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full text-sm min-w-[500px]">
                     <thead>
                       <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Shift</th>
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Date</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs w-[30%]">Product</th>
+                        <th className="px-1 py-2 text-left font-medium text-gray-700 text-xs w-[12%]">DO</th>
+                        <th className="px-1 py-2 text-left font-medium text-gray-700 text-xs w-[15%]">Qty</th>
+                        <th className="px-1 py-2 text-left font-medium text-gray-700 text-xs w-[20%]">Shift</th>
+                        <th className="px-1 py-2 text-left font-medium text-gray-700 text-xs w-[23%]">Date</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -750,21 +750,23 @@ export default function LoadingTimerContent() {
                         products.map((product, idx) => (
                           <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
                             <td className="px-2 py-3">
-                              <div className="text-sm font-medium text-gray-900">{product.product.name}</div>
+                              <div className="text-xs font-medium text-gray-900 leading-tight">
+                                {product.product.name}
+                              </div>
                             </td>
-                            <td className="px-2 py-3">
-                              <div className="text-sm text-gray-600 bg-gray-50 px-2 py-1 rounded text-center min-w-[50px]">
+                            <td className="px-1 py-3">
+                              <div className="text-xs text-gray-600 bg-gray-50 px-1 py-1 rounded text-center">
                                 {product.originalQuantity}
                               </div>
                             </td>
-                            <td className="px-2 py-3">
+                            <td className="px-1 py-3">
                               <Input
                                 type="number"
                                 inputMode="numeric"
                                 pattern="[0-9]*"
                                 value={product.actualQuantity}
                                 onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
-                                className={`h-8 text-sm w-16 text-center rounded-lg ${
+                                className={`h-7 text-xs w-12 text-center rounded ${
                                   product.actualQuantity !== product.originalQuantity
                                     ? product.actualQuantity > product.originalQuantity
                                       ? "border-orange-300 bg-orange-50"
@@ -777,12 +779,12 @@ export default function LoadingTimerContent() {
                                 onFocus={(e) => e.target.select()}
                               />
                             </td>
-                            <td className="px-2 py-3">
+                            <td className="px-1 py-3">
                               <Select
                                 value={product.selectedShift || ""}
                                 onValueChange={(value) => handleProductShiftChange(product.id, value)}
                               >
-                                <SelectTrigger className="h-8 w-20 text-xs">
+                                <SelectTrigger className="h-7 w-16 text-xs">
                                   <SelectValue placeholder="Shift" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -794,12 +796,12 @@ export default function LoadingTimerContent() {
                                 </SelectContent>
                               </Select>
                             </td>
-                            <td className="px-2 py-3">
+                            <td className="px-1 py-3">
                               <Input
                                 type="date"
                                 value={product.selectedDate || ""}
                                 onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                                className="h-8 w-24 text-xs"
+                                className="h-7 w-20 text-xs"
                               />
                             </td>
                           </tr>
@@ -813,6 +815,11 @@ export default function LoadingTimerContent() {
                       )}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Scroll indicator for mobile */}
+                <div className="md:hidden text-center py-1 bg-gray-50 border-t">
+                  <p className="text-xs text-gray-500">← Swipe to scroll →</p>
                 </div>
               </div>
 
@@ -844,7 +851,7 @@ export default function LoadingTimerContent() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-0">
-                <ScrollArea className="h-60">
+                <ScrollArea className="h-48 sm:h-60">
                   <div className="space-y-3">
                     {snapshots.map((snapshot, idx) => (
                       <div key={snapshot.id} className="border rounded-lg p-3 bg-gray-50">
@@ -918,7 +925,7 @@ export default function LoadingTimerContent() {
                   Take Snapshot
                 </Button>
               </DialogTrigger>
-              <DialogContent className="w-[95vw] max-w-md mx-auto rounded-2xl">
+              <DialogContent className="w-[90vw] sm:w-[95vw] max-w-md mx-auto rounded-2xl">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <Camera className="h-5 w-5 text-amber-600" />
@@ -976,7 +983,7 @@ export default function LoadingTimerContent() {
         </div>
 
         {/* DESKTOP LAYOUT */}
-        <div className="hidden md:block p-6">
+        <div className="hidden md:block p-4 lg:p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
               <div className="flex items-center justify-between">
@@ -995,7 +1002,7 @@ export default function LoadingTimerContent() {
 
             <div className="p-6 space-y-6">
               {/* Desktop Info Cards */}
-              <div className="grid grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <Card className="bg-white border-0 shadow-sm rounded-xl">
                   <CardContent className="p-4">
                     <Label className="text-sm text-gray-500">Date</Label>
@@ -1121,8 +1128,8 @@ export default function LoadingTimerContent() {
               )}
 
               {/* Desktop Dispatch Details */}
-              <div className="grid grid-cols-3 gap-6">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div className="xl:col-span-2">
                   <Card className="bg-white border-0 shadow-sm rounded-xl">
                     <CardHeader className="pb-4">
                       <div className="flex items-center justify-between">
@@ -1139,113 +1146,115 @@ export default function LoadingTimerContent() {
                     <CardContent className="pt-0">
                       {/* Desktop Products Table */}
                       <div className="border rounded-lg overflow-hidden">
-                        <table className="w-full">
-                          <thead>
-                            <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">Product</th>
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">DO Qty</th>
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">Loading Qty</th>
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">Shift</th>
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">Date</th>
-                              <th className="px-4 py-3 text-left font-medium text-gray-700">Tonnage</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {products.length > 0 ? (
-                              products.map((product, idx) => (
-                                <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
-                                  <td className="px-4 py-3">
-                                    <div className="font-medium text-gray-900">{product.product.name}</div>
-                                  </td>
-                                  <td className="px-4 py-3">
-                                    <div className="text-gray-600 bg-gray-50 px-3 py-2 rounded text-center w-20">
-                                      {product.originalQuantity}
-                                    </div>
-                                  </td>
-                                  <td className="px-4 py-3">
-                                    <Input
-                                      type="number"
-                                      value={product.actualQuantity}
-                                      onChange={(e) =>
-                                        handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)
-                                      }
-                                      className={`w-24 text-center ${
-                                        product.actualQuantity !== product.originalQuantity
-                                          ? product.actualQuantity > product.originalQuantity
-                                            ? "border-orange-300 bg-orange-50"
-                                            : "border-red-300 bg-red-50"
-                                          : "border-green-300 bg-green-50"
-                                      }`}
-                                      min="0"
-                                    />
-                                  </td>
-                                  <td className="px-4 py-3">
-                                    <Select
-                                      value={product.selectedShift || ""}
-                                      onValueChange={(value) => handleProductShiftChange(product.id, value)}
-                                    >
-                                      <SelectTrigger className="w-24">
-                                        <SelectValue placeholder="Shift" />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {shifts.map((shift) => (
-                                          <SelectItem key={shift.id} value={shift.id.toString()}>
-                                            {shift.name}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                  </td>
-                                  <td className="px-4 py-3">
-                                    <Input
-                                      type="date"
-                                      value={product.selectedDate || ""}
-                                      onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                                      className="w-32"
-                                    />
-                                  </td>
-                                  <td className="px-4 py-3">
-                                    <div className="font-medium text-gray-900">
-                                      {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
-                                    </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[800px]">
+                            <thead>
+                              <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Product</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">DO Qty</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Loading Qty</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Shift</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Date</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Tonnage</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {products.length > 0 ? (
+                                products.map((product, idx) => (
+                                  <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
+                                    <td className="px-3 py-3">
+                                      <div className="font-medium text-gray-900 text-sm">{product.product.name}</div>
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
+                                        {product.originalQuantity}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <Input
+                                        type="number"
+                                        value={product.actualQuantity}
+                                        onChange={(e) =>
+                                          handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)
+                                        }
+                                        className={`w-full max-w-[100px] text-center text-sm ${
+                                          product.actualQuantity !== product.originalQuantity
+                                            ? product.actualQuantity > product.originalQuantity
+                                              ? "border-orange-300 bg-orange-50"
+                                              : "border-red-300 bg-red-50"
+                                            : "border-green-300 bg-green-50"
+                                        }`}
+                                        min="0"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <Select
+                                        value={product.selectedShift || ""}
+                                        onValueChange={(value) => handleProductShiftChange(product.id, value)}
+                                      >
+                                        <SelectTrigger className="w-full max-w-[120px] text-sm">
+                                          <SelectValue placeholder="Shift" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {shifts.map((shift) => (
+                                            <SelectItem key={shift.id} value={shift.id.toString()}>
+                                              {shift.name}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <Input
+                                        type="date"
+                                        value={product.selectedDate || ""}
+                                        onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                        className="w-full max-w-[140px] text-sm"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <div className="font-medium text-gray-900 text-sm">
+                                        {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))
+                              ) : (
+                                <tr>
+                                  <td colSpan={6} className="px-3 py-8 text-center text-gray-500">
+                                    No products found
                                   </td>
                                 </tr>
-                              ))
-                            ) : (
-                              <tr>
-                                <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
-                                  No products found
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
 
-                      {/* Desktop Legend */}
-                      <div className="mt-4 flex items-center gap-6 text-sm text-gray-500">
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 bg-green-50 border border-green-300 rounded"></div>
-                          <span>Match</span>
+                        {/* Desktop Legend */}
+                        <div className="mt-4 flex items-center gap-6 text-sm text-gray-500">
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-green-50 border border-green-300 rounded"></div>
+                            <span>Match</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-red-50 border border-red-300 rounded"></div>
+                            <span>Less</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-orange-50 border border-orange-300 rounded"></div>
+                            <span>More</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 bg-red-50 border border-red-300 rounded"></div>
-                          <span>Less</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 bg-orange-50 border border-orange-300 rounded"></div>
-                          <span>More</span>
-                        </div>
-                      </div>
 
-                      {/* Validation Message */}
-                      {!canTakeSnapshot && (
-                        <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                          <p className="text-sm text-yellow-700">
-                            Please select shift and date for all products before taking a snapshot.
-                          </p>
-                        </div>
-                      )}
+                        {/* Validation Message */}
+                        {!canTakeSnapshot && (
+                          <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                            <p className="text-sm text-yellow-700">
+                              Please select shift and date for all products before taking a snapshot.
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     </CardContent>
                   </Card>
                 </div>
