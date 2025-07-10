@@ -36,6 +36,8 @@ interface Product {
   product_id: number
   originalQuantity: number
   actualQuantity: number
+  selectedShift: string | null
+  selectedDate: string | null
   product: {
     name: string
     unit_weight: number
@@ -69,6 +71,7 @@ interface Snapshot {
   products: {
     product_id: number
     quantity: number
+    snapshot_date: string
     product: {
       name: string
       unit_weight: number
@@ -92,7 +95,6 @@ export default function LoadingTimerContent() {
 
   // Shift and snapshot states
   const [shifts, setShifts] = useState<Shift[]>([])
-  const [selectedShift, setSelectedShift] = useState<string>("")
   const [showSnapshotConfirm, setShowSnapshotConfirm] = useState(false)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
@@ -101,25 +103,19 @@ export default function LoadingTimerContent() {
   const [isTakingSnapshot, setIsTakingSnapshot] = useState(false)
   const router = useRouter()
 
-  // Fetch shifts - FIXED: Removed selectedShift dependency to prevent refresh
+  // Fetch shifts
   const fetchShifts = useCallback(async () => {
     const { data, error } = await supabase.from("shifts").select("*").order("start_time")
-
     if (error) {
       console.error("Error fetching shifts:", error)
     } else {
       setShifts(data || [])
-      // Auto-select the first shift if none selected and shifts exist
-      if (data && data.length > 0 && !selectedShift) {
-        setSelectedShift(data[0].id.toString())
-      }
     }
-  }, []) // Removed selectedShift dependency
+  }, [])
 
   // Fetch snapshots
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select(`
@@ -128,6 +124,7 @@ export default function LoadingTimerContent() {
         shift_id,
         quantity,
         product_id,
+        snapshot_date,
         product (name, unit_weight),
         shifts (id, name, start_time, end_time)
       `)
@@ -153,6 +150,7 @@ export default function LoadingTimerContent() {
         groupedSnapshots[key].products.push({
           product_id: item.product_id,
           quantity: item.quantity,
+          snapshot_date: item.snapshot_date,
           product: Array.isArray(item.product) ? item.product[0] : item.product,
         })
       })
@@ -164,7 +162,6 @@ export default function LoadingTimerContent() {
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
-
     const { data: task, error } = await supabase
       .from("loading_tasks")
       .select(`
@@ -206,11 +203,12 @@ export default function LoadingTimerContent() {
         product_id: row.product_id,
         originalQuantity: row.quantity,
         actualQuantity: row.quantity,
+        selectedShift: null,
+        selectedDate: null,
         product: Array.isArray(row.product) ? row.product[0] : row.product,
       }))
       setProducts(initialProducts)
     }
-
     setLoading(false)
   }, [taskId])
 
@@ -223,7 +221,6 @@ export default function LoadingTimerContent() {
   // Fetch assigned loaders
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
       .from("loading_task_loaders")
       .select(`
@@ -372,25 +369,37 @@ export default function LoadingTimerContent() {
     )
   }
 
+  // Handle shift change for individual product
+  const handleProductShiftChange = (productId: string, shiftId: string) => {
+    setProducts((prevProducts) =>
+      prevProducts.map((product) => (product.id === productId ? { ...product, selectedShift: shiftId } : product)),
+    )
+  }
+
+  // Handle date change for individual product
+  const handleProductDateChange = (productId: string, date: string) => {
+    setProducts((prevProducts) =>
+      prevProducts.map((product) => (product.id === productId ? { ...product, selectedDate: date } : product)),
+    )
+  }
+
   // Calculate total tonnage
   const totalTonnage = products.reduce((total, product) => {
     return total + product.actualQuantity * product.product.unit_weight
   }, 0)
 
-  // Handle taking snapshot - UPDATED: Always capture both time and shift
+  // Check if all products have shift and date selected
+  const canTakeSnapshot = products.every((product) => product.selectedShift && product.selectedDate)
+
+  // Handle taking snapshot
   const handleTakeSnapshot = async () => {
     if (!taskData?.id) {
       toast.error("No task data available")
       return
     }
 
-    // Use selected shift or default to first available shift
-    const shiftToUse = selectedShift || (shifts.length > 0 ? shifts[0].id.toString() : null)
-
-    if (!shiftToUse) {
-      toast.error("No shift available", {
-        description: "Please ensure shifts are configured in the system",
-      })
+    if (!canTakeSnapshot) {
+      toast.error("Please select shift and date for all products before taking snapshot")
       return
     }
 
@@ -400,8 +409,9 @@ export default function LoadingTimerContent() {
         loading_task_id: taskData.id,
         product_id: Number(product.id),
         quantity: product.actualQuantity,
-        snapshot_time: new Date().toISOString(), // Always capture present time
-        shift_id: Number(shiftToUse), // Always include shift
+        snapshot_time: new Date().toISOString(),
+        shift_id: Number(product.selectedShift),
+        snapshot_date: product.selectedDate,
       }))
 
       const { error: snapshotError } = await supabase.from("loading_snapshots").insert(snapshotData)
@@ -414,11 +424,18 @@ export default function LoadingTimerContent() {
         return
       }
 
-      const selectedShiftName = shifts.find((s) => s.id.toString() === shiftToUse)?.name || "Unknown"
-
       toast.success("Snapshot Taken Successfully!", {
-        description: `Captured ${products.length} products at ${new Date().toLocaleTimeString()} for shift: ${selectedShiftName}`,
+        description: `Captured ${products.length} products at ${new Date().toLocaleTimeString()}`,
       })
+
+      // Reset shift and date selections for all products
+      setProducts((prevProducts) =>
+        prevProducts.map((product) => ({
+          ...product,
+          selectedShift: null,
+          selectedDate: null,
+        })),
+      )
 
       // Refresh snapshots
       fetchSnapshots()
@@ -710,27 +727,6 @@ export default function LoadingTimerContent() {
                   </Button>
                 </div>
               </div>
-
-              {/* Shift Selector - Always visible now */}
-              <div className="mt-2">
-                <Label className="text-sm font-medium mb-2 block">Select Shift for Snapshot</Label>
-                <Select value={selectedShift} onValueChange={setSelectedShift}>
-                  <SelectTrigger className="h-8 text-sm">
-                    <SelectValue placeholder="Select a shift" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {shifts.map((shift) => (
-                      <SelectItem key={shift.id} value={shift.id.toString()}>
-                        {shift.name} ({shift.start_time} - {shift.end_time})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-gray-500 mt-1">
-                  Snapshots will capture current time and selected shift data
-                </p>
-              </div>
-
               <div className="text-sm text-gray-600 mt-2">
                 Total Tonnage: <span className="font-semibold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
               </div>
@@ -745,7 +741,8 @@ export default function LoadingTimerContent() {
                         <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Product</th>
                         <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">DO Qty</th>
                         <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Loading</th>
-                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Tonnage</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Shift</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-700 text-xs">Date</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -767,13 +764,13 @@ export default function LoadingTimerContent() {
                                 pattern="[0-9]*"
                                 value={product.actualQuantity}
                                 onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
-                                className={`h-12 text-lg w-24 text-center rounded-lg touch-manipulation ${
+                                className={`h-8 text-sm w-16 text-center rounded-lg ${
                                   product.actualQuantity !== product.originalQuantity
                                     ? product.actualQuantity > product.originalQuantity
                                       ? "border-orange-300 bg-orange-50"
                                       : "border-red-300 bg-red-50"
                                     : "border-green-300 bg-green-50"
-                                } md:h-8 md:text-sm md:w-16`}
+                                }`}
                                 min="0"
                                 step="1"
                                 autoComplete="off"
@@ -781,15 +778,35 @@ export default function LoadingTimerContent() {
                               />
                             </td>
                             <td className="px-2 py-3">
-                              <div className="text-sm font-medium text-gray-900">
-                                {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
-                              </div>
+                              <Select
+                                value={product.selectedShift || ""}
+                                onValueChange={(value) => handleProductShiftChange(product.id, value)}
+                              >
+                                <SelectTrigger className="h-8 w-20 text-xs">
+                                  <SelectValue placeholder="Shift" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {shifts.map((shift) => (
+                                    <SelectItem key={shift.id} value={shift.id.toString()}>
+                                      {shift.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="px-2 py-3">
+                              <Input
+                                type="date"
+                                value={product.selectedDate || ""}
+                                onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                className="h-8 w-24 text-xs"
+                              />
                             </td>
                           </tr>
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={4} className="px-2 py-4 text-center text-gray-500 text-sm">
+                          <td colSpan={5} className="px-2 py-4 text-center text-gray-500 text-sm">
                             No products found
                           </td>
                         </tr>
@@ -844,9 +861,14 @@ export default function LoadingTimerContent() {
                           {snapshot.products.map((product) => (
                             <div key={product.product_id} className="flex justify-between text-sm">
                               <span className="text-gray-700">{product.product.name}</span>
-                              <span className="font-medium">
-                                {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
-                              </span>
+                              <div className="text-right">
+                                <span className="font-medium">
+                                  {product.quantity} ({(product.quantity * product.product.unit_weight).toFixed(1)}t)
+                                </span>
+                                <div className="text-xs text-gray-500">
+                                  {new Date(product.snapshot_date).toLocaleDateString()}
+                                </div>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -885,7 +907,12 @@ export default function LoadingTimerContent() {
               <DialogTrigger asChild>
                 <Button
                   variant="secondary"
-                  className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                  className={`w-full ${
+                    canTakeSnapshot
+                      ? "bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                      : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                  }`}
+                  disabled={!canTakeSnapshot}
                 >
                   <Camera className="h-4 w-4 mr-2" />
                   Take Snapshot
@@ -900,15 +927,7 @@ export default function LoadingTimerContent() {
                 </DialogHeader>
                 <div className="space-y-4">
                   <div className="text-sm text-gray-600">
-                    <p>Taking snapshot at present time</p>
-                    {selectedShift && (
-                      <p className="mt-1">
-                        For shift:{" "}
-                        <span className="font-medium">
-                          {shifts.find((s) => s.id.toString() === selectedShift)?.name}
-                        </span>
-                      </p>
-                    )}
+                    <p>Taking snapshot at present time with individual product settings</p>
                   </div>
                   <div className="bg-gray-50 rounded-lg p-3">
                     <div className="text-sm font-medium mb-2">Current Quantities:</div>
@@ -916,7 +935,13 @@ export default function LoadingTimerContent() {
                       {products.map((product) => (
                         <div key={product.id} className="flex justify-between text-sm">
                           <span>{product.product.name}</span>
-                          <span className="font-medium">{product.actualQuantity}</span>
+                          <div className="text-right">
+                            <span className="font-medium">{product.actualQuantity}</span>
+                            <div className="text-xs text-gray-500">
+                              {shifts.find((s) => s.id.toString() === product.selectedShift)?.name} |{" "}
+                              {product.selectedDate}
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -950,7 +975,7 @@ export default function LoadingTimerContent() {
           </div>
         </div>
 
-        {/* DESKTOP LAYOUT - ADDED COMPLETE IMPLEMENTATION */}
+        {/* DESKTOP LAYOUT */}
         <div className="hidden md:block p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
@@ -1107,27 +1132,6 @@ export default function LoadingTimerContent() {
                           History
                         </Button>
                       </div>
-
-                      {/* Desktop Shift Selector */}
-                      <div className="mt-4">
-                        <Label className="text-sm font-medium mb-2 block">Select Shift for Snapshot</Label>
-                        <Select value={selectedShift} onValueChange={setSelectedShift}>
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select a shift" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {shifts.map((shift) => (
-                              <SelectItem key={shift.id} value={shift.id.toString()}>
-                                {shift.name} ({shift.start_time} - {shift.end_time})
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <p className="text-xs text-gray-500 mt-2">
-                          Snapshots will capture current time and selected shift data
-                        </p>
-                      </div>
-
                       <div className="text-lg text-gray-600 mt-4">
                         Total Tonnage: <span className="font-bold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
                       </div>
@@ -1141,6 +1145,8 @@ export default function LoadingTimerContent() {
                               <th className="px-4 py-3 text-left font-medium text-gray-700">Product</th>
                               <th className="px-4 py-3 text-left font-medium text-gray-700">DO Qty</th>
                               <th className="px-4 py-3 text-left font-medium text-gray-700">Loading Qty</th>
+                              <th className="px-4 py-3 text-left font-medium text-gray-700">Shift</th>
+                              <th className="px-4 py-3 text-left font-medium text-gray-700">Date</th>
                               <th className="px-4 py-3 text-left font-medium text-gray-700">Tonnage</th>
                             </tr>
                           </thead>
@@ -1174,6 +1180,31 @@ export default function LoadingTimerContent() {
                                     />
                                   </td>
                                   <td className="px-4 py-3">
+                                    <Select
+                                      value={product.selectedShift || ""}
+                                      onValueChange={(value) => handleProductShiftChange(product.id, value)}
+                                    >
+                                      <SelectTrigger className="w-24">
+                                        <SelectValue placeholder="Shift" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {shifts.map((shift) => (
+                                          <SelectItem key={shift.id} value={shift.id.toString()}>
+                                            {shift.name}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <Input
+                                      type="date"
+                                      value={product.selectedDate || ""}
+                                      onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                      className="w-32"
+                                    />
+                                  </td>
+                                  <td className="px-4 py-3">
                                     <div className="font-medium text-gray-900">
                                       {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
                                     </div>
@@ -1182,7 +1213,7 @@ export default function LoadingTimerContent() {
                               ))
                             ) : (
                               <tr>
-                                <td colSpan={4} className="px-4 py-8 text-center text-gray-500">
+                                <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
                                   No products found
                                 </td>
                               </tr>
@@ -1206,6 +1237,15 @@ export default function LoadingTimerContent() {
                           <span>More</span>
                         </div>
                       </div>
+
+                      {/* Validation Message */}
+                      {!canTakeSnapshot && (
+                        <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                          <p className="text-sm text-yellow-700">
+                            Please select shift and date for all products before taking a snapshot.
+                          </p>
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
@@ -1239,10 +1279,15 @@ export default function LoadingTimerContent() {
                                   {snapshot.products.map((product) => (
                                     <div key={product.product_id} className="flex justify-between text-sm">
                                       <span className="text-gray-700">{product.product.name}</span>
-                                      <span className="font-medium">
-                                        {product.quantity} (
-                                        {(product.quantity * product.product.unit_weight).toFixed(1)}t)
-                                      </span>
+                                      <div className="text-right">
+                                        <span className="font-medium">
+                                          {product.quantity} (
+                                          {(product.quantity * product.product.unit_weight).toFixed(1)}t)
+                                        </span>
+                                        <div className="text-xs text-gray-500">
+                                          {new Date(product.snapshot_date).toLocaleDateString()}
+                                        </div>
+                                      </div>
                                     </div>
                                   ))}
                                 </div>
@@ -1283,7 +1328,12 @@ export default function LoadingTimerContent() {
                       <DialogTrigger asChild>
                         <Button
                           variant="secondary"
-                          className="w-full bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                          className={`w-full ${
+                            canTakeSnapshot
+                              ? "bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
+                              : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                          }`}
+                          disabled={!canTakeSnapshot}
                         >
                           <Camera className="h-4 w-4 mr-2" />
                           Take Snapshot
@@ -1298,15 +1348,7 @@ export default function LoadingTimerContent() {
                         </DialogHeader>
                         <div className="space-y-4">
                           <div className="text-sm text-gray-600">
-                            <p>Taking snapshot at present time</p>
-                            {selectedShift && (
-                              <p className="mt-1">
-                                For shift:{" "}
-                                <span className="font-medium">
-                                  {shifts.find((s) => s.id.toString() === selectedShift)?.name}
-                                </span>
-                              </p>
-                            )}
+                            <p>Taking snapshot at present time with individual product settings</p>
                           </div>
                           <div className="bg-gray-50 rounded-lg p-3">
                             <div className="text-sm font-medium mb-2">Current Quantities:</div>
@@ -1314,7 +1356,13 @@ export default function LoadingTimerContent() {
                               {products.map((product) => (
                                 <div key={product.id} className="flex justify-between text-sm">
                                   <span>{product.product.name}</span>
-                                  <span className="font-medium">{product.actualQuantity}</span>
+                                  <div className="text-right">
+                                    <span className="font-medium">{product.actualQuantity}</span>
+                                    <div className="text-xs text-gray-500">
+                                      {shifts.find((s) => s.id.toString() === product.selectedShift)?.name} |{" "}
+                                      {product.selectedDate}
+                                    </div>
+                                  </div>
                                 </div>
                               ))}
                             </div>
