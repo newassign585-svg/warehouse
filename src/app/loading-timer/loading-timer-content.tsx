@@ -14,11 +14,35 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { supabase } from "@/lib/supabaseClient"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import Sidebar from "@/components/sidebar"
+
+// Database interfaces
+interface LoadingSnapshot {
+  id: number
+  loading_task_id: number
+  product_id: number
+  quantity: number
+  snapshot_time: string
+  shift_id: number | null
+  snapshot_date: string | null
+}
+
+// interface LoadingSnapshotWithRelations extends LoadingSnapshot {
+//   product: {
+//     id: number
+//     name: string
+//     unit_weight: number
+//   }
+//   shifts: {
+//     id: number
+//     name: string
+//     start_time: string
+//     end_time: string
+//   } | null
+// }
 
 interface TaskData {
   id: number
@@ -36,7 +60,8 @@ interface Product {
   id: string
   product_id: number
   originalQuantity: number
-  actualQuantity: number
+  currentInput: number // Current input amount (resets to 0 after snapshot)
+  cumulativeLoaded: number // Total loaded so far from database
   selectedShift: string | null
   selectedDate: string | null
   product: {
@@ -96,16 +121,21 @@ export default function LoadingTimerContent() {
 
   // Shift and snapshot states
   const [shifts, setShifts] = useState<Shift[]>([])
-  const [showSnapshotConfirm, setShowSnapshotConfirm] = useState(false)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isTakingSnapshot, setIsTakingSnapshot] = useState(false)
+
+  // Individual product snapshot states
+  const [productSnapshotStates, setProductSnapshotStates] = useState<{
+    [key: string]: {
+      showConfirm: boolean
+      isTaking: boolean
+    }
+  }>({})
 
   // Mobile UI state
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
-  const [showTeamSection, setShowTeamSection] = useState(false)
 
   const router = useRouter()
 
@@ -119,9 +149,37 @@ export default function LoadingTimerContent() {
     }
   }, [])
 
-  // Fetch snapshots
+  // Fetch cumulative loaded amounts from database
+  const fetchCumulativeLoaded = useCallback(async () => {
+    if (!taskId) return {}
+
+    const { data, error } = await supabase
+      .from("loading_snapshots")
+      .select("product_id, quantity")
+      .eq("loading_task_id", taskId)
+
+    if (error) {
+      console.error("Error fetching cumulative loaded:", error)
+      return {}
+    }
+
+    // Calculate cumulative loaded for each product
+    const productCumulatives: { [key: number]: number } = {}
+
+    data?.forEach((snapshot) => {
+      if (!productCumulatives[snapshot.product_id]) {
+        productCumulatives[snapshot.product_id] = 0
+      }
+      productCumulatives[snapshot.product_id] += snapshot.quantity
+    })
+
+    return productCumulatives
+  }, [taskId])
+
+  // Fetch snapshots and calculate cumulative loaded amounts
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
+
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select(`
@@ -140,8 +198,9 @@ export default function LoadingTimerContent() {
     if (error) {
       console.error("Error fetching snapshots:", error)
     } else {
-      // Group snapshots by snapshot_time and shift_id
+      // Group snapshots by snapshot_time and shift_id for display
       const groupedSnapshots: { [key: string]: Snapshot } = {}
+
       data?.forEach((item) => {
         const key = `${item.snapshot_time}_${item.shift_id}`
         if (!groupedSnapshots[key]) {
@@ -160,14 +219,27 @@ export default function LoadingTimerContent() {
           product: Array.isArray(item.product) ? item.product[0] : item.product,
         })
       })
+
       setSnapshots(Object.values(groupedSnapshots))
+
+      // Fetch and update cumulative loaded amounts
+      const productCumulatives = await fetchCumulativeLoaded()
+
+      // Update products with cumulative loaded amounts from database
+      setProducts((prevProducts) =>
+        prevProducts.map((product) => ({
+          ...product,
+          cumulativeLoaded: productCumulatives[product.product_id] || 0,
+        })),
+      )
     }
-  }, [taskId])
+  }, [taskId, fetchCumulativeLoaded])
 
   // Define fetchLoadingDetails as a useCallback to avoid dependency issues
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
+
     const { data: task, error } = await supabase
       .from("loading_tasks")
       .select(`
@@ -204,19 +276,24 @@ export default function LoadingTimerContent() {
     if (prodError) {
       console.error("Products fetch error", prodError)
     } else {
+      // Get cumulative loaded amounts from database
+      const productCumulatives = await fetchCumulativeLoaded()
+
       const initialProducts = (productRows || []).map((row, index) => ({
         id: String(row.product_id) || `product-${index}`,
         product_id: row.product_id,
         originalQuantity: row.quantity,
-        actualQuantity: row.quantity,
+        currentInput: 0, // Start with 0 input
+        cumulativeLoaded: productCumulatives[row.product_id] || 0, // Load from database
         selectedShift: null,
         selectedDate: null,
         product: Array.isArray(row.product) ? row.product[0] : row.product,
       }))
       setProducts(initialProducts)
     }
+
     setLoading(false)
-  }, [taskId])
+  }, [taskId, fetchCumulativeLoaded])
 
   useEffect(() => {
     fetchLoadingDetails()
@@ -227,6 +304,7 @@ export default function LoadingTimerContent() {
   // Fetch assigned loaders
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
+
     const { data, error } = await supabase
       .from("loading_task_loaders")
       .select(`
@@ -343,10 +421,12 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
+
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
+
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
@@ -360,14 +440,15 @@ export default function LoadingTimerContent() {
         setElapsedTime("00:00:00")
       }
     }, 1000)
+
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
-  // Handle quantity change
-  const handleQuantityChange = (productId: string, newQuantity: number) => {
+  // Handle current input change
+  const handleCurrentInputChange = (productId: string, newInput: number) => {
     setProducts((prevProducts) =>
       prevProducts.map((product) =>
-        product.id === productId ? { ...product, actualQuantity: Math.max(0, newQuantity) } : product,
+        product.id === productId ? { ...product, currentInput: Math.max(0, newInput) } : product,
       ),
     )
   }
@@ -386,37 +467,45 @@ export default function LoadingTimerContent() {
     )
   }
 
-  // Calculate total tonnage
+  // Calculate total tonnage (cumulative + current inputs)
   const totalTonnage = products.reduce((total, product) => {
-    return total + product.actualQuantity * product.product.unit_weight
+    return total + (product.cumulativeLoaded + product.currentInput) * product.product.unit_weight
   }, 0)
 
-  // Check if all products have shift and date selected
-  const canTakeSnapshot = products.every((product) => product.selectedShift && product.selectedDate)
+  // Check if individual product can take snapshot
+  const canTakeProductSnapshot = (product: Product) => {
+    return product.currentInput > 0 && product.selectedShift && product.selectedDate
+  }
 
-  // Handle taking snapshot
-  const handleTakeSnapshot = async () => {
-    if (!taskData?.id) {
-      toast.error("No task data available")
+  // Handle taking snapshot for individual product
+  const handleTakeProductSnapshot = async (productId: string) => {
+    const product = products.find((p) => p.id === productId)
+    if (!product || !taskData?.id) {
+      toast.error("Product or task data not available")
       return
     }
-    if (!canTakeSnapshot) {
-      toast.error("Please select shift and date for all products before taking snapshot")
+
+    if (!canTakeProductSnapshot(product)) {
+      toast.error("Please enter quantity and select shift and date before taking snapshot")
       return
     }
 
-    setIsTakingSnapshot(true)
+    setProductSnapshotStates((prev) => ({
+      ...prev,
+      [productId]: { ...prev[productId], isTaking: true },
+    }))
+
     try {
-      const snapshotData = products.map((product) => ({
+      const snapshotData: Omit<LoadingSnapshot, "id"> = {
         loading_task_id: taskData.id,
-        product_id: Number(product.id),
-        quantity: product.actualQuantity,
+        product_id: Number(productId),
+        quantity: product.currentInput,
         snapshot_time: new Date().toISOString(),
         shift_id: Number(product.selectedShift),
         snapshot_date: product.selectedDate,
-      }))
+      }
 
-      const { error: snapshotError } = await supabase.from("loading_snapshots").insert(snapshotData)
+      const { error: snapshotError } = await supabase.from("loading_snapshots").insert([snapshotData])
 
       if (snapshotError) {
         console.error("Snapshot error:", snapshotError)
@@ -427,28 +516,44 @@ export default function LoadingTimerContent() {
       }
 
       toast.success("Snapshot Taken Successfully!", {
-        description: `Captured ${products.length} products at ${new Date().toLocaleTimeString()}`,
+        description: `Captured ${product.currentInput} units of ${product.product.name}`,
       })
 
-      // Reset shift and date selections for all products
+      // Update product: add current input to cumulative (from database), reset current input and selections
+      const newCumulativeLoaded = product.cumulativeLoaded + product.currentInput
+
       setProducts((prevProducts) =>
-        prevProducts.map((product) => ({
-          ...product,
-          selectedShift: null,
-          selectedDate: null,
-        })),
+        prevProducts.map((p) =>
+          p.id === productId
+            ? {
+                ...p,
+                cumulativeLoaded: newCumulativeLoaded,
+                currentInput: 0,
+                selectedShift: null,
+                selectedDate: null,
+              }
+            : p,
+        ),
       )
 
-      // Refresh snapshots
+      // Refresh snapshots to get updated data from database
       fetchSnapshots()
-      setShowSnapshotConfirm(false)
+
+      // Close confirmation dialog
+      setProductSnapshotStates((prev) => ({
+        ...prev,
+        [productId]: { showConfirm: false, isTaking: false },
+      }))
     } catch (error) {
       console.error("Unexpected snapshot error:", error)
       toast.error("Unexpected Error", {
         description: "An unexpected error occurred while taking snapshot",
       })
     } finally {
-      setIsTakingSnapshot(false)
+      setProductSnapshotStates((prev) => ({
+        ...prev,
+        [productId]: { ...prev[productId], isTaking: false },
+      }))
     }
   }
 
@@ -485,7 +590,7 @@ export default function LoadingTimerContent() {
       const productSubmissions = products.map((product) => ({
         loading_task_submission_id: submission.id,
         product_id: Number(product.id),
-        quantity: product.actualQuantity,
+        quantity: product.cumulativeLoaded + product.currentInput, // Total loaded
       }))
 
       const { error: productsError } = await supabase
@@ -605,6 +710,54 @@ export default function LoadingTimerContent() {
             </div>
           </div>
 
+          {/* Team Members - Always Visible at Top */}
+          <div className="bg-white/70 backdrop-blur-xl border-b border-gray-200/50 px-3 py-3">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-pink-600 rounded-xl flex items-center justify-center">
+                  <Users className="h-4 w-4 text-white" />
+                </div>
+                <span className="font-bold text-gray-800">Team ({assignedLoaders.length})</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleOpenLoaderSelector}
+                className="h-8 text-xs bg-white/50 backdrop-blur-sm border border-white/50 hover:bg-white/70"
+              >
+                <Plus className="h-3 w-3 mr-1" />
+                Add
+              </Button>
+            </div>
+            {assignedLoaders.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {assignedLoaders.map((assignment) => (
+                  <div
+                    key={assignment.loader_id}
+                    className="flex items-center gap-2 bg-gradient-to-r from-gray-100 to-gray-50 rounded-full px-3 py-2 border border-gray-200 shadow-sm"
+                  >
+                    <Avatar className="h-6 w-6 ring-2 ring-white">
+                      <AvatarFallback className="text-xs bg-gradient-to-r from-blue-500 to-purple-600 text-white">
+                        {getInitials(assignment.loader.name)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="text-sm font-medium text-gray-700">{assignment.loader.name}</span>
+                    <button
+                      onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                      className="hover:bg-red-100 rounded-full p-1 transition-colors duration-200"
+                    >
+                      <X className="h-3 w-3 text-red-500" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-2">
+                <p className="text-sm text-gray-500">No team members assigned</p>
+              </div>
+            )}
+          </div>
+
           {/* Main Content with Enhanced Styling */}
           <div className="p-4 space-y-4 pb-24 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
             {/* Enhanced Quick Stats with Glass Morphism */}
@@ -625,7 +778,7 @@ export default function LoadingTimerContent() {
                   </div>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-600 text-sm">Loading Weight:</span>
+                  <span className="text-gray-600 text-sm">Total Loaded:</span>
                   <div className="bg-gradient-to-r from-green-50 to-emerald-50 px-3 py-1 rounded-lg border border-green-200">
                     <span className="font-bold text-green-700">{totalTonnage.toFixed(2)} kg</span>
                   </div>
@@ -665,75 +818,6 @@ export default function LoadingTimerContent() {
               </div>
             </div>
 
-            {/* Enhanced Team Section */}
-            <Collapsible open={showTeamSection} onOpenChange={setShowTeamSection}>
-              <div className="bg-white/70 backdrop-blur-xl rounded-2xl shadow-xl border border-white/50 overflow-hidden">
-                <CollapsibleTrigger asChild>
-                  <button className="w-full p-4 flex items-center justify-between text-left hover:bg-white/50 transition-all duration-200">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-pink-600 rounded-xl flex items-center justify-center">
-                        <Users className="h-5 w-5 text-white" />
-                      </div>
-                      <div>
-                        <span className="font-bold text-gray-800">Team Members</span>
-                        <div className="text-xs text-gray-500">{assignedLoaders.length} assigned</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="bg-purple-100 text-purple-700 px-2 py-1 rounded-lg text-xs font-medium">
-                        {assignedLoaders.length}
-                      </div>
-                      <ChevronDown
-                        className={`h-5 w-5 text-gray-400 transition-transform duration-200 ${showTeamSection ? "rotate-180" : ""}`}
-                      />
-                    </div>
-                  </button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div className="px-4 pb-4 space-y-3">
-                    {assignedLoaders.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {assignedLoaders.map((assignment) => (
-                          <div
-                            key={assignment.loader_id}
-                            className="flex items-center gap-2 bg-gradient-to-r from-gray-100 to-gray-50 rounded-full px-3 py-2 border border-gray-200 shadow-sm"
-                          >
-                            <Avatar className="h-6 w-6 ring-2 ring-white">
-                              <AvatarFallback className="text-xs bg-gradient-to-r from-blue-500 to-purple-600 text-white">
-                                {getInitials(assignment.loader.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="text-sm font-medium text-gray-700">{assignment.loader.name}</span>
-                            <button
-                              onClick={() => removeLoaderFromTask(assignment.loader_id)}
-                              className="hover:bg-red-100 rounded-full p-1 transition-colors duration-200"
-                            >
-                              <X className="h-3 w-3 text-red-500" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-center py-4">
-                        <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-2">
-                          <Users className="h-6 w-6 text-gray-400" />
-                        </div>
-                        <p className="text-sm text-gray-500">No team members assigned</p>
-                      </div>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full h-10 bg-gradient-to-r from-blue-50 to-purple-50 border-blue-200 text-blue-700 hover:from-blue-100 hover:to-purple-100 transition-all duration-200"
-                      onClick={handleOpenLoaderSelector}
-                    >
-                      <Plus className="h-4 w-4 mr-2" /> Add Team Member
-                    </Button>
-                  </div>
-                </CollapsibleContent>
-              </div>
-            </Collapsible>
-
             {/* Enhanced Products List */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -766,100 +850,60 @@ export default function LoadingTimerContent() {
                     <div className="flex items-center justify-between">
                       <div className="min-w-0 flex-1">
                         <h4 className="text-sm font-bold text-gray-900 truncate mb-2">{product.product.name}</h4>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-3 border border-blue-100">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-2 border border-blue-100">
                             <div className="text-xs text-blue-600 font-medium mb-1">📋 Required</div>
-                            <div className="font-bold text-blue-800">{product.originalQuantity} units</div>
-                            <div className="text-xs text-blue-600 mt-1">
+                            <div className="font-bold text-blue-800 text-sm">{product.originalQuantity}</div>
+                            <div className="text-xs text-blue-600">
                               {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
                             </div>
                           </div>
-                          <div
-                            className={`rounded-xl p-3 border ${
-                              product.actualQuantity === product.originalQuantity
-                                ? "bg-gradient-to-r from-green-50 to-emerald-50 border-green-100"
-                                : product.actualQuantity > product.originalQuantity
-                                  ? "bg-gradient-to-r from-orange-50 to-amber-50 border-orange-100"
-                                  : "bg-gradient-to-r from-red-50 to-pink-50 border-red-100"
-                            }`}
-                          >
-                            <div
-                              className={`text-xs font-medium mb-1 ${
-                                product.actualQuantity === product.originalQuantity
-                                  ? "text-green-600"
-                                  : product.actualQuantity > product.originalQuantity
-                                    ? "text-orange-600"
-                                    : "text-red-600"
-                              }`}
-                            >
-                              🚛 Loading
-                            </div>
-                            <div
-                              className={`font-bold ${
-                                product.actualQuantity === product.originalQuantity
-                                  ? "text-green-800"
-                                  : product.actualQuantity > product.originalQuantity
-                                    ? "text-orange-800"
-                                    : "text-red-800"
-                              }`}
-                            >
-                              {product.actualQuantity} units
-                            </div>
-                            <div
-                              className={`text-xs mt-1 ${
-                                product.actualQuantity === product.originalQuantity
-                                  ? "text-green-600"
-                                  : product.actualQuantity > product.originalQuantity
-                                    ? "text-orange-600"
-                                    : "text-red-600"
-                              }`}
-                            >
-                              {(product.actualQuantity * product.product.unit_weight).toFixed(1)} kg
+                          <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl p-2 border border-purple-100">
+                            <div className="text-xs text-purple-600 font-medium mb-1">✅ Loaded</div>
+                            <div className="font-bold text-purple-800 text-sm">{product.cumulativeLoaded}</div>
+                            <div className="text-xs text-purple-600">
+                              {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
                             </div>
                           </div>
                         </div>
-                        {/* Enhanced Difference indicator */}
-                        {product.actualQuantity !== product.originalQuantity && (
-                          <div className="mt-3 p-2 rounded-lg bg-white/50 border border-gray-200">
-                            <div className="flex items-center gap-2">
-                              <div
-                                className={`w-2 h-2 rounded-full ${
-                                  product.actualQuantity > product.originalQuantity ? "bg-orange-500" : "bg-red-500"
-                                }`}
-                              ></div>
-                              <span
-                                className={`text-xs font-bold ${
-                                  product.actualQuantity > product.originalQuantity ? "text-orange-700" : "text-red-700"
-                                }`}
-                              >
-                                {product.actualQuantity > product.originalQuantity ? "+" : ""}
-                                {product.actualQuantity - product.originalQuantity} units (
-                                {product.actualQuantity > product.originalQuantity ? "+" : ""}
-                                {(
-                                  (product.actualQuantity - product.originalQuantity) *
-                                  product.product.unit_weight
-                                ).toFixed(1)}{" "}
-                                kg)
-                              </span>
-                            </div>
+
+                        {/* Total Progress Bar */}
+                        <div className="mt-3">
+                          <div className="flex justify-between text-xs text-gray-600 mb-1">
+                            <span>Progress</span>
+                            <span>
+                              {(
+                                ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) *
+                                100
+                              ).toFixed(1)}
+                              %
+                            </span>
                           </div>
-                        )}
+                          <div className="w-full bg-gray-200 rounded-full h-2">
+                            <div
+                              className="bg-gradient-to-r from-blue-500 to-purple-600 h-2 rounded-full transition-all duration-300"
+                              style={{
+                                width: `${Math.min(100, ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100)}%`,
+                              }}
+                            ></div>
+                          </div>
+                        </div>
                       </div>
                       <div className="flex items-center gap-3 ml-3">
                         <div
-                          className={`px-3 py-2 rounded-xl text-xs font-bold shadow-sm ${
-                            product.actualQuantity === product.originalQuantity
+                          className={`px-2 py-1 rounded-xl text-xs font-bold shadow-sm ${
+                            product.cumulativeLoaded + product.currentInput === product.originalQuantity
                               ? "bg-gradient-to-r from-green-400 to-emerald-500 text-white"
-                              : product.actualQuantity > product.originalQuantity
+                              : product.cumulativeLoaded + product.currentInput > product.originalQuantity
                                 ? "bg-gradient-to-r from-orange-400 to-amber-500 text-white"
-                                : "bg-gradient-to-r from-red-400 to-pink-500 text-white"
+                                : "bg-gradient-to-r from-blue-400 to-indigo-500 text-white"
                           }`}
                         >
-                          {product.actualQuantity === product.originalQuantity
-                            ? "✓ Match"
-                            : product.actualQuantity > product.originalQuantity
+                          {product.cumulativeLoaded + product.currentInput === product.originalQuantity
+                            ? "✓ Complete"
+                            : product.cumulativeLoaded + product.currentInput > product.originalQuantity
                               ? "↗ Over"
-                              : "↘ Under"}
+                              : "⏳ Loading"}
                         </div>
                         <ChevronDown
                           className={`h-5 w-5 text-gray-400 transition-transform duration-200 ${expandedProduct === product.id ? "rotate-180" : ""}`}
@@ -870,24 +914,19 @@ export default function LoadingTimerContent() {
 
                   {expandedProduct === product.id && (
                     <div className="px-4 pb-4 space-y-4 border-t border-gray-200/50 bg-white/30">
-                      {/* Enhanced Quantity Input */}
+                      {/* Enhanced Current Input */}
                       <div>
-                        <Label className="text-xs text-gray-600 font-medium mb-2 block">Loading Quantity</Label>
+                        <Label className="text-xs text-gray-600 font-medium mb-2 block">Current Loading Amount</Label>
                         <div className="relative">
                           <Input
                             type="number"
                             inputMode="numeric"
-                            value={product.actualQuantity}
-                            onChange={(e) => handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)}
-                            className={`h-12 text-center font-bold text-lg rounded-xl border-2 transition-all duration-200 ${
-                              product.actualQuantity !== product.originalQuantity
-                                ? product.actualQuantity > product.originalQuantity
-                                  ? "border-orange-300 bg-gradient-to-r from-orange-50 to-amber-50 text-orange-800"
-                                  : "border-red-300 bg-gradient-to-r from-red-50 to-pink-50 text-red-800"
-                                : "border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800"
-                            }`}
+                            value={product.currentInput}
+                            onChange={(e) => handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)}
+                            className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
                             min="0"
                             step="1"
+                            placeholder="Enter amount to load"
                           />
                           <div className="absolute -bottom-6 left-0 right-0 text-center">
                             <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
@@ -917,7 +956,6 @@ export default function LoadingTimerContent() {
                             </SelectContent>
                           </Select>
                         </div>
-
                         <div>
                           <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
                           <Input
@@ -927,6 +965,76 @@ export default function LoadingTimerContent() {
                             className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
                           />
                         </div>
+                      </div>
+
+                      {/* Individual Product Snapshot Button */}
+                      <div className="mt-4">
+                        <Dialog
+                          open={productSnapshotStates[product.id]?.showConfirm || false}
+                          onOpenChange={(open) =>
+                            setProductSnapshotStates((prev) => ({
+                              ...prev,
+                              [product.id]: { ...prev[product.id], showConfirm: open },
+                            }))
+                          }
+                        >
+                          <DialogTrigger asChild>
+                            <Button
+                              className={`w-full h-10 rounded-xl font-bold text-sm transition-all duration-200 ${
+                                canTakeProductSnapshot(product)
+                                  ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl"
+                                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                              }`}
+                              disabled={!canTakeProductSnapshot(product)}
+                            >
+                              <Camera className="h-4 w-4 mr-2" />📸 Take Snapshot ({product.currentInput} units)
+                            </Button>
+                          </DialogTrigger>
+                          <DialogContent className="w-[90vw] max-w-sm mx-auto rounded-2xl">
+                            <DialogHeader>
+                              <DialogTitle className="flex items-center gap-2">
+                                <Camera className="h-5 w-5 text-amber-600" />
+                                Confirm Snapshot
+                              </DialogTitle>
+                            </DialogHeader>
+                            <div className="space-y-4">
+                              <p className="text-sm text-gray-600">
+                                Taking snapshot for <strong>{product.product.name}</strong>
+                              </p>
+                              <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
+                                <div className="text-sm font-medium mb-2">
+                                  Current: {product.currentInput} units (
+                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                </div>
+                                <div className="text-sm text-gray-600 mb-2">
+                                  Shift: {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
+                                </div>
+                                <div className="text-sm text-gray-600">Date: {product.selectedDate}</div>
+                              </div>
+                              <div className="flex gap-2">
+                                <Button
+                                  variant="outline"
+                                  onClick={() =>
+                                    setProductSnapshotStates((prev) => ({
+                                      ...prev,
+                                      [product.id]: { ...prev[product.id], showConfirm: false },
+                                    }))
+                                  }
+                                  className="flex-1 rounded-xl"
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  onClick={() => handleTakeProductSnapshot(product.id)}
+                                  disabled={productSnapshotStates[product.id]?.isTaking || false}
+                                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 rounded-xl"
+                                >
+                                  {productSnapshotStates[product.id]?.isTaking ? "Taking..." : "Confirm"}
+                                </Button>
+                              </div>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
                       </div>
                     </div>
                   )}
@@ -966,7 +1074,6 @@ export default function LoadingTimerContent() {
                               {new Date(snapshot.snapshot_time).toLocaleString()}
                             </span>
                           </div>
-
                           {snapshot.shift && (
                             <div className="mb-3">
                               <div className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 px-2 py-1 rounded-lg text-xs font-medium">
@@ -974,7 +1081,6 @@ export default function LoadingTimerContent() {
                               </div>
                             </div>
                           )}
-
                           {/* Enhanced Product Details */}
                           <div className="space-y-2">
                             {snapshot.products.map((product) => (
@@ -1002,7 +1108,6 @@ export default function LoadingTimerContent() {
                               </div>
                             ))}
                           </div>
-
                           {/* Enhanced Total Summary */}
                           <div className="mt-3 pt-3 border-t border-gray-200">
                             <div className="bg-gradient-to-r from-blue-100 to-purple-100 rounded-lg p-3">
@@ -1049,54 +1154,6 @@ export default function LoadingTimerContent() {
 
           {/* Enhanced Fixed Bottom Actions */}
           <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-gray-200/50 p-4 space-y-3">
-            <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
-              <DialogTrigger asChild>
-                <Button
-                  className={`w-full h-12 rounded-xl font-bold text-sm transition-all duration-200 ${
-                    canTakeSnapshot
-                      ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02]"
-                      : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                  }`}
-                  disabled={!canTakeSnapshot}
-                >
-                  <Camera className="h-5 w-5 mr-2" />📸 Take Snapshot
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="w-[90vw] max-w-sm mx-auto rounded-2xl">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <Camera className="h-5 w-5 text-amber-600" />
-                    Confirm Snapshot
-                  </DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <p className="text-sm text-gray-600">Taking snapshot with current quantities and settings</p>
-                  <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
-                    <div className="text-sm font-medium mb-2">Total: {totalTonnage.toFixed(2)} kg</div>
-                    <div className="text-xs text-gray-500">
-                      {products.length} products • {new Date().toLocaleTimeString()}
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => setShowSnapshotConfirm(false)}
-                      className="flex-1 rounded-xl"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      onClick={handleTakeSnapshot}
-                      disabled={isTakingSnapshot}
-                      className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 rounded-xl"
-                    >
-                      {isTakingSnapshot ? "Taking..." : "Confirm"}
-                    </Button>
-                  </div>
-                </div>
-              </DialogContent>
-            </Dialog>
-
             <div className="flex gap-3">
               <Button
                 variant="outline"
@@ -1171,7 +1228,7 @@ export default function LoadingTimerContent() {
           )}
         </div>
 
-        {/* DESKTOP LAYOUT - Keep existing desktop layout unchanged */}
+        {/* DESKTOP LAYOUT */}
         <div className="hidden md:block p-4 lg:p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
@@ -1226,7 +1283,7 @@ export default function LoadingTimerContent() {
                 </Card>
               </div>
 
-              {/* Desktop Team Section */}
+              {/* Desktop Team Section - Always Visible */}
               <Card className="bg-white border-0 shadow-sm rounded-xl">
                 <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
@@ -1328,23 +1385,27 @@ export default function LoadingTimerContent() {
                           History
                         </Button>
                       </div>
-                      <div className="text-lg text-gray-600 mt-4">
-                        Total Tonnage: <span className="font-bold text-gray-900">{totalTonnage.toFixed(2)} tons</span>
+                      <div className="text-lg text-gray-600 mt-4 space-y-2">
+                        <div>
+                          Total Loading: <span className="font-bold text-gray-900">{totalTonnage.toFixed(2)} kg</span>
+                        </div>
                       </div>
                     </CardHeader>
                     <CardContent className="pt-0">
                       {/* Desktop Products Table */}
                       <div className="border rounded-lg overflow-hidden">
                         <div className="overflow-x-auto">
-                          <table className="w-full min-w-[800px]">
+                          <table className="w-full min-w-[900px]">
                             <thead>
                               <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Product</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">DO Qty</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Loading Qty</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Shift</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Date</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Tonnage</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Product</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[8%]">Required</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[8%]">Loaded</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Current Input</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Date</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">Weight</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Action</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1353,6 +1414,14 @@ export default function LoadingTimerContent() {
                                   <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
                                     <td className="px-3 py-3">
                                       <div className="font-medium text-gray-900 text-sm">{product.product.name}</div>
+                                      <div className="w-full bg-gray-200 rounded-full h-1.5 mt-1">
+                                        <div
+                                          className="bg-gradient-to-r from-blue-500 to-purple-600 h-1.5 rounded-full transition-all duration-300"
+                                          style={{
+                                            width: `${Math.min(100, ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100)}%`,
+                                          }}
+                                        ></div>
+                                      </div>
                                     </td>
                                     <td className="px-3 py-3">
                                       <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
@@ -1360,20 +1429,20 @@ export default function LoadingTimerContent() {
                                       </div>
                                     </td>
                                     <td className="px-3 py-3">
+                                      <div className="text-purple-700 bg-purple-50 px-2 py-2 rounded text-center text-sm font-medium">
+                                        {product.cumulativeLoaded}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-3">
                                       <Input
                                         type="number"
-                                        value={product.actualQuantity}
+                                        value={product.currentInput}
                                         onChange={(e) =>
-                                          handleQuantityChange(product.id, Number.parseInt(e.target.value) || 0)
+                                          handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)
                                         }
-                                        className={`w-full max-w-[100px] text-center text-sm ${
-                                          product.actualQuantity !== product.originalQuantity
-                                            ? product.actualQuantity > product.originalQuantity
-                                              ? "border-orange-300 bg-orange-50"
-                                              : "border-red-300 bg-red-50"
-                                            : "border-green-300 bg-green-50"
-                                        }`}
+                                        className="w-full max-w-[100px] text-center text-sm border-2 border-green-300 bg-green-50 text-green-800"
                                         min="0"
+                                        placeholder="0"
                                       />
                                     </td>
                                     <td className="px-3 py-3">
@@ -1402,15 +1471,98 @@ export default function LoadingTimerContent() {
                                       />
                                     </td>
                                     <td className="px-3 py-3">
-                                      <div className="font-medium text-gray-900 text-sm">
-                                        {(product.actualQuantity * product.product.unit_weight).toFixed(1)}
+                                      <div className="text-sm space-y-1">
+                                        <div className="font-medium text-gray-900">
+                                          {(
+                                            (product.cumulativeLoaded + product.currentInput) *
+                                            product.product.unit_weight
+                                          ).toFixed(1)}{" "}
+                                          kg
+                                        </div>
+                                        <div className="text-xs text-purple-600">
+                                          Loaded: {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)}{" "}
+                                          kg
+                                        </div>
                                       </div>
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <Dialog
+                                        open={productSnapshotStates[product.id]?.showConfirm || false}
+                                        onOpenChange={(open) =>
+                                          setProductSnapshotStates((prev) => ({
+                                            ...prev,
+                                            [product.id]: { ...prev[product.id], showConfirm: open },
+                                          }))
+                                        }
+                                      >
+                                        <DialogTrigger asChild>
+                                          <Button
+                                            size="sm"
+                                            className={`text-xs ${
+                                              canTakeProductSnapshot(product)
+                                                ? "bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white"
+                                                : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                                            }`}
+                                            disabled={!canTakeProductSnapshot(product)}
+                                          >
+                                            <Camera className="h-3 w-3 mr-1" />
+                                            Snapshot
+                                          </Button>
+                                        </DialogTrigger>
+                                        <DialogContent className="max-w-md">
+                                          <DialogHeader>
+                                            <DialogTitle className="flex items-center gap-2">
+                                              <Camera className="h-5 w-5 text-amber-600" />
+                                              Confirm Snapshot
+                                            </DialogTitle>
+                                          </DialogHeader>
+                                          <div className="space-y-4">
+                                            <div className="text-sm text-gray-600">
+                                              <p>
+                                                Taking snapshot for <strong>{product.product.name}</strong>
+                                              </p>
+                                            </div>
+                                            <div className="bg-gray-50 rounded-lg p-3">
+                                              <div className="text-sm font-medium mb-2">
+                                                Current: {product.currentInput} units (
+                                                {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                              </div>
+                                              <div className="text-sm text-gray-600 mb-2">
+                                                Shift:{" "}
+                                                {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
+                                              </div>
+                                              <div className="text-sm text-gray-600">Date: {product.selectedDate}</div>
+                                            </div>
+                                            <div className="flex gap-2">
+                                              <Button
+                                                variant="outline"
+                                                onClick={() =>
+                                                  setProductSnapshotStates((prev) => ({
+                                                    ...prev,
+                                                    [product.id]: { ...prev[product.id], showConfirm: false },
+                                                  }))
+                                                }
+                                                className="flex-1"
+                                              >
+                                                Cancel
+                                              </Button>
+                                              <Button
+                                                onClick={() => handleTakeProductSnapshot(product.id)}
+                                                disabled={productSnapshotStates[product.id]?.isTaking || false}
+                                                className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700"
+                                              >
+                                                {productSnapshotStates[product.id]?.isTaking ? "Taking..." : "Confirm"}
+                                              </Button>
+                                            </div>
+                                          </div>
+                                        </DialogContent>
+                                      </Dialog>
                                     </td>
                                   </tr>
                                 ))
                               ) : (
                                 <tr>
-                                  <td colSpan={6} className="px-3 py-8 text-center text-gray-500">
+                                  <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
                                     No products found
                                   </td>
                                 </tr>
@@ -1418,31 +1570,21 @@ export default function LoadingTimerContent() {
                             </tbody>
                           </table>
                         </div>
-
                         {/* Desktop Legend */}
                         <div className="mt-4 flex items-center gap-6 text-sm text-gray-500">
                           <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-purple-50 border border-purple-300 rounded"></div>
+                            <span>Cumulative Loaded</span>
+                          </div>
+                          <div className="flex items-center gap-2">
                             <div className="w-4 h-4 bg-green-50 border border-green-300 rounded"></div>
-                            <span>Match</span>
+                            <span>Current Input</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <div className="w-4 h-4 bg-red-50 border border-red-300 rounded"></div>
-                            <span>Less</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="w-4 h-4 bg-orange-50 border border-orange-300 rounded"></div>
-                            <span>More</span>
+                            <div className="w-4 h-4 bg-gray-50 border border-gray-300 rounded"></div>
+                            <span>Required</span>
                           </div>
                         </div>
-
-                        {/* Validation Message */}
-                        {!canTakeSnapshot && (
-                          <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                            <p className="text-sm text-yellow-700">
-                              Please select shift and date for all products before taking a snapshot.
-                            </p>
-                          </div>
-                        )}
                       </div>
                     </CardContent>
                   </Card>
@@ -1480,7 +1622,7 @@ export default function LoadingTimerContent() {
                                       <div className="text-right">
                                         <span className="font-medium">
                                           {product.quantity} (
-                                          {(product.quantity * product.product.unit_weight).toFixed(1)}t)
+                                          {(product.quantity * product.product.unit_weight).toFixed(1)}kg)
                                         </span>
                                         <div className="text-xs text-gray-500">
                                           {new Date(product.snapshot_date).toLocaleDateString()}
@@ -1494,7 +1636,7 @@ export default function LoadingTimerContent() {
                                   {snapshot.products
                                     .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                     .toFixed(1)}{" "}
-                                  tons
+                                  kg
                                 </div>
                               </div>
                             ))}
@@ -1522,68 +1664,6 @@ export default function LoadingTimerContent() {
 
                   {/* Desktop Action Buttons */}
                   <div className="space-y-3">
-                    <Dialog open={showSnapshotConfirm} onOpenChange={setShowSnapshotConfirm}>
-                      <DialogTrigger asChild>
-                        <Button
-                          variant="secondary"
-                          className={`w-full ${
-                            canTakeSnapshot
-                              ? "bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 hover:from-amber-200 hover:to-yellow-200"
-                              : "bg-gray-100 text-gray-400 cursor-not-allowed"
-                          }`}
-                          disabled={!canTakeSnapshot}
-                        >
-                          <Camera className="h-4 w-4 mr-2" />
-                          Take Snapshot
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-md">
-                        <DialogHeader>
-                          <DialogTitle className="flex items-center gap-2">
-                            <Camera className="h-5 w-5 text-amber-600" />
-                            Confirm Snapshot
-                          </DialogTitle>
-                        </DialogHeader>
-                        <div className="space-y-4">
-                          <div className="text-sm text-gray-600">
-                            <p>Taking snapshot at present time with individual product settings</p>
-                          </div>
-                          <div className="bg-gray-50 rounded-lg p-3">
-                            <div className="text-sm font-medium mb-2">Current Quantities:</div>
-                            <div className="space-y-1 max-h-40 overflow-y-auto">
-                              {products.map((product) => (
-                                <div key={product.id} className="flex justify-between text-sm">
-                                  <span>{product.product.name}</span>
-                                  <div className="text-right">
-                                    <span className="font-medium">{product.actualQuantity}</span>
-                                    <div className="text-xs text-gray-500">
-                                      {shifts.find((s) => s.id.toString() === product.selectedShift)?.name} |{" "}
-                                      {product.selectedDate}
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="text-sm font-medium mt-2 pt-2 border-t">
-                              Total: {totalTonnage.toFixed(2)} tons
-                            </div>
-                          </div>
-                          <div className="flex gap-2">
-                            <Button variant="outline" onClick={() => setShowSnapshotConfirm(false)} className="flex-1">
-                              Cancel
-                            </Button>
-                            <Button
-                              onClick={handleTakeSnapshot}
-                              disabled={isTakingSnapshot}
-                              className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700"
-                            >
-                              {isTakingSnapshot ? "Taking..." : "Confirm"}
-                            </Button>
-                          </div>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-
                     <Button
                       variant="outline"
                       className="w-full bg-transparent"
@@ -1592,7 +1672,6 @@ export default function LoadingTimerContent() {
                     >
                       {isSubmitting ? "Submitting..." : "Submit Task"}
                     </Button>
-
                     <Link href="/dashboard" className="w-full block">
                       <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
                         Complete & Return
