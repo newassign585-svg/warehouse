@@ -8,9 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -30,20 +28,6 @@ interface LoadingSnapshot {
   snapshot_date: string | null
 }
 
-// interface LoadingSnapshotWithRelations extends LoadingSnapshot {
-//   product: {
-//     id: number
-//     name: string
-//     unit_weight: number
-//   }
-//   shifts: {
-//     id: number
-//     name: string
-//     start_time: string
-//     end_time: string
-//   } | null
-// }
-
 interface TaskData {
   id: number
   loading_date: string
@@ -60,8 +44,8 @@ interface Product {
   id: string
   product_id: number
   originalQuantity: number
-  currentInput: number // Current input amount (resets to 0 after snapshot)
-  cumulativeLoaded: number // Total loaded so far from database
+  currentInput: number
+  cumulativeLoaded: number
   selectedShift: string | null
   selectedDate: string | null
   product: {
@@ -74,11 +58,14 @@ interface Loader {
   id: number
   name: string
   is_active: boolean
+  status?: string
 }
 
 interface AssignedLoader {
+  id: number
   loader_id: number
   assigned_at: string
+  status: string
   loader: Loader
 }
 
@@ -136,7 +123,6 @@ export default function LoadingTimerContent() {
 
   // Mobile UI state
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
-
   const router = useRouter()
 
   // Fetch shifts
@@ -152,7 +138,6 @@ export default function LoadingTimerContent() {
   // Fetch cumulative loaded amounts from database
   const fetchCumulativeLoaded = useCallback(async () => {
     if (!taskId) return {}
-
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select("product_id, quantity")
@@ -165,7 +150,6 @@ export default function LoadingTimerContent() {
 
     // Calculate cumulative loaded for each product
     const productCumulatives: { [key: number]: number } = {}
-
     data?.forEach((snapshot) => {
       if (!productCumulatives[snapshot.product_id]) {
         productCumulatives[snapshot.product_id] = 0
@@ -179,7 +163,6 @@ export default function LoadingTimerContent() {
   // Fetch snapshots and calculate cumulative loaded amounts
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select(`
@@ -200,7 +183,6 @@ export default function LoadingTimerContent() {
     } else {
       // Group snapshots by snapshot_time and shift_id for display
       const groupedSnapshots: { [key: string]: Snapshot } = {}
-
       data?.forEach((item) => {
         const key = `${item.snapshot_time}_${item.shift_id}`
         if (!groupedSnapshots[key]) {
@@ -239,7 +221,6 @@ export default function LoadingTimerContent() {
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
-
     const { data: task, error } = await supabase
       .from("loading_tasks")
       .select(`
@@ -278,20 +259,19 @@ export default function LoadingTimerContent() {
     } else {
       // Get cumulative loaded amounts from database
       const productCumulatives = await fetchCumulativeLoaded()
-
       const initialProducts = (productRows || []).map((row, index) => ({
         id: String(row.product_id) || `product-${index}`,
         product_id: row.product_id,
         originalQuantity: row.quantity,
-        currentInput: 0, // Start with 0 input
-        cumulativeLoaded: productCumulatives[row.product_id] || 0, // Load from database
+        currentInput: 0,
+        cumulativeLoaded: productCumulatives[row.product_id] || 0,
         selectedShift: null,
         selectedDate: null,
         product: Array.isArray(row.product) ? row.product[0] : row.product,
       }))
+
       setProducts(initialProducts)
     }
-
     setLoading(false)
   }, [taskId, fetchCumulativeLoaded])
 
@@ -301,18 +281,20 @@ export default function LoadingTimerContent() {
     fetchSnapshots()
   }, [fetchLoadingDetails, fetchShifts, fetchSnapshots])
 
-  // Fetch assigned loaders
+  // Fetch assigned loaders using new schema
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
-
     const { data, error } = await supabase
-      .from("loading_task_loaders")
+      .from("loading_task_assignments")
       .select(`
+        id,
         loader_id,
         assigned_at,
-        loader:loaders (id, name, is_active)
+        status,
+        loader:loaders (id, name, is_active, status)
       `)
       .eq("loading_task_id", taskId)
+      .eq("status", "active")
 
     if (error) {
       console.error("Error fetching assigned loaders:", error)
@@ -332,7 +314,12 @@ export default function LoadingTimerContent() {
   // Fetch available loaders when selector is opened
   const fetchAvailableLoaders = async () => {
     setLoadersLoading(true)
-    const { data: allLoaders, error } = await supabase.from("loaders").select("*").eq("is_active", true).order("name")
+    const { data: allLoaders, error } = await supabase
+      .from("loaders")
+      .select("*")
+      .eq("is_active", true)
+      .eq("status", "available")
+      .order("name")
 
     if (error) {
       console.error("Error fetching loaders:", error)
@@ -352,25 +339,54 @@ export default function LoadingTimerContent() {
     fetchAvailableLoaders()
   }
 
-  // Add loader to task
+  // Add loader to task using new schema
   const addLoaderToTask = async (loader: Loader) => {
     try {
-      const { error } = await supabase.from("loading_task_loaders").insert({
+      // Start transaction-like operations
+      const { error: assignmentError } = await supabase.from("loading_task_assignments").insert({
         loading_task_id: Number(taskId),
         loader_id: loader.id,
+        status: "active",
       })
 
-      if (error) {
-        console.error("Error adding loader:", error)
+      if (assignmentError) {
+        console.error("Error adding loader assignment:", assignmentError)
         toast.error("Failed to add team member")
         return
       }
 
+      // Update loader status to busy
+      const { error: statusError } = await supabase
+        .from("loaders")
+        .update({
+          status: "busy",
+          current_task_id: Number(taskId),
+        })
+        .eq("id", loader.id)
+
+      if (statusError) {
+        console.error("Error updating loader status:", statusError)
+      }
+
+      // Log the activity
+      const { error: logError } = await supabase.from("loader_activity_logs").insert({
+        loader_id: loader.id,
+        loading_task_id: Number(taskId),
+        activity_type: "assigned",
+        notes: `Assigned to loading task ${taskId}`,
+      })
+
+      if (logError) {
+        console.error("Error logging activity:", logError)
+      }
+
       // Update local state
       const newAssignment: AssignedLoader = {
+        id: Date.now(), // temporary ID
         loader_id: loader.id,
         assigned_at: new Date().toISOString(),
-        loader: loader,
+        status: "active",
+        loader: { ...loader, status: "busy" },
       }
       setAssignedLoaders((prev) => [...prev, newAssignment])
       setAvailableLoaders((prev) => prev.filter((l) => l.id !== loader.id))
@@ -382,19 +398,50 @@ export default function LoadingTimerContent() {
     }
   }
 
-  // Remove loader from task
+  // Remove loader from task using new schema
   const removeLoaderFromTask = async (loaderId: number) => {
     try {
-      const { error } = await supabase
-        .from("loading_task_loaders")
-        .delete()
+      // Update assignment status to removed
+      const { error: assignmentError } = await supabase
+        .from("loading_task_assignments")
+        .update({
+          status: "removed",
+          unassigned_at: new Date().toISOString(),
+          notes: "Manually removed from task",
+        })
         .eq("loading_task_id", Number(taskId))
         .eq("loader_id", loaderId)
+        .eq("status", "active")
 
-      if (error) {
-        console.error("Error removing loader:", error)
+      if (assignmentError) {
+        console.error("Error removing loader assignment:", assignmentError)
         toast.error("Failed to remove team member")
         return
+      }
+
+      // Update loader status to available
+      const { error: statusError } = await supabase
+        .from("loaders")
+        .update({
+          status: "available",
+          current_task_id: null,
+        })
+        .eq("id", loaderId)
+
+      if (statusError) {
+        console.error("Error updating loader status:", statusError)
+      }
+
+      // Log the activity
+      const { error: logError } = await supabase.from("loader_activity_logs").insert({
+        loader_id: loaderId,
+        loading_task_id: Number(taskId),
+        activity_type: "unassigned",
+        notes: `Removed from loading task ${taskId}`,
+      })
+
+      if (logError) {
+        console.error("Error logging activity:", logError)
       }
 
       // Update local state
@@ -421,12 +468,10 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
-
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
-
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
@@ -440,7 +485,6 @@ export default function LoadingTimerContent() {
         setElapsedTime("00:00:00")
       }
     }, 1000)
-
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
@@ -474,10 +518,10 @@ export default function LoadingTimerContent() {
 
   // Check if individual product can take snapshot
   const canTakeProductSnapshot = (product: Product) => {
-    return product.currentInput > 0 && product.selectedShift && product.selectedDate
+    return product.currentInput > 0 && product.selectedShift && product.selectedDate && assignedLoaders.length > 0
   }
 
-  // Handle taking snapshot for individual product
+  // Handle taking snapshot for individual product with loader contribution tracking
   const handleTakeProductSnapshot = async (productId: string) => {
     const product = products.find((p) => p.id === productId)
     if (!product || !taskData?.id) {
@@ -486,7 +530,12 @@ export default function LoadingTimerContent() {
     }
 
     if (!canTakeProductSnapshot(product)) {
-      toast.error("Please enter quantity and select shift and date before taking snapshot")
+      toast.error("Please enter quantity, select shift and date, and ensure team members are assigned")
+      return
+    }
+
+    if (assignedLoaders.length === 0) {
+      toast.error("No team members assigned to this task")
       return
     }
 
@@ -496,6 +545,7 @@ export default function LoadingTimerContent() {
     }))
 
     try {
+      // Create snapshot record
       const snapshotData: Omit<LoadingSnapshot, "id"> = {
         loading_task_id: taskData.id,
         product_id: Number(productId),
@@ -515,13 +565,48 @@ export default function LoadingTimerContent() {
         return
       }
 
+      // Calculate individual loader contributions (divide equally among assigned loaders)
+      const contributionPerLoader = Math.floor(product.currentInput / assignedLoaders.length)
+      const remainder = product.currentInput % assignedLoaders.length
+
+      // Create loader contributions
+      const loaderContributions = assignedLoaders.map((assignment, index) => ({
+        loading_task_id: taskData.id,
+        loader_id: assignment.loader_id,
+        product_id: Number(productId),
+        quantity_loaded: contributionPerLoader + (index < remainder ? 1 : 0), // Distribute remainder
+        shift_id: Number(product.selectedShift),
+        notes: `Snapshot contribution - equally divided among ${assignedLoaders.length} loaders`,
+      }))
+
+      const { error: contributionsError } = await supabase.from("loader_contributions").insert(loaderContributions)
+
+      if (contributionsError) {
+        console.error("Contributions error:", contributionsError)
+        toast.error("Failed to record loader contributions")
+        return
+      }
+
+      // Log screenshot activity for all assigned loaders
+      const activityLogs = assignedLoaders.map((assignment) => ({
+        loader_id: assignment.loader_id,
+        loading_task_id: taskData.id,
+        activity_type: "screenshot_taken" as const,
+        notes: `Snapshot taken for ${product.product.name} - ${contributionPerLoader + (assignedLoaders.indexOf(assignment) < remainder ? 1 : 0)} units contributed`,
+      }))
+
+      const { error: activityError } = await supabase.from("loader_activity_logs").insert(activityLogs)
+
+      if (activityError) {
+        console.error("Activity log error:", activityError)
+      }
+
       toast.success("Snapshot Taken Successfully!", {
-        description: `Captured ${product.currentInput} units of ${product.product.name}`,
+        description: `Captured ${product.currentInput} units of ${product.product.name}. Contributions recorded for ${assignedLoaders.length} team members.`,
       })
 
-      // Update product: add current input to cumulative (from database), reset current input and selections
+      // Update product: add current input to cumulative, reset current input and selections
       const newCumulativeLoaded = product.cumulativeLoaded + product.currentInput
-
       setProducts((prevProducts) =>
         prevProducts.map((p) =>
           p.id === productId
@@ -563,7 +648,6 @@ export default function LoadingTimerContent() {
       toast.error("No task data available")
       return
     }
-
     setIsSubmitting(true)
     try {
       const { data: submission, error: submissionError } = await supabase
@@ -590,7 +674,7 @@ export default function LoadingTimerContent() {
       const productSubmissions = products.map((product) => ({
         loading_task_submission_id: submission.id,
         product_id: Number(product.id),
-        quantity: product.cumulativeLoaded + product.currentInput, // Total loaded
+        quantity: product.cumulativeLoaded + product.currentInput,
       }))
 
       const { error: productsError } = await supabase
@@ -606,6 +690,7 @@ export default function LoadingTimerContent() {
         return
       }
 
+      // Update task status and release all assigned loaders
       const { error: updateError } = await supabase
         .from("loading_tasks")
         .update({ is_active: false })
@@ -620,8 +705,50 @@ export default function LoadingTimerContent() {
         return
       }
 
+      // Release all assigned loaders
+      const { error: releaseError } = await supabase
+        .from("loaders")
+        .update({ status: "available", current_task_id: null })
+        .in(
+          "id",
+          assignedLoaders.map((al) => al.loader_id),
+        )
+
+      if (releaseError) {
+        console.error("Failed to release loaders:", releaseError)
+      }
+
+      // Update all assignments to completed
+      const { error: assignmentUpdateError } = await supabase
+        .from("loading_task_assignments")
+        .update({
+          status: "completed",
+          unassigned_at: new Date().toISOString(),
+          notes: "Task completed and submitted",
+        })
+        .eq("loading_task_id", taskData.id)
+        .eq("status", "active")
+
+      if (assignmentUpdateError) {
+        console.error("Failed to update assignments:", assignmentUpdateError)
+      }
+
+      // Log completion activity for all loaders
+      const completionLogs = assignedLoaders.map((assignment) => ({
+        loader_id: assignment.loader_id,
+        loading_task_id: taskData.id,
+        activity_type: "task_completed" as const,
+        notes: `Loading task ${taskData.id} completed and submitted`,
+      }))
+
+      const { error: completionLogError } = await supabase.from("loader_activity_logs").insert(completionLogs)
+
+      if (completionLogError) {
+        console.error("Completion log error:", completionLogError)
+      }
+
       toast.success("Loading Task Submitted Successfully!", {
-        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} tons`,
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} kg. All team members released.`,
       })
 
       setTimeout(() => {
@@ -754,6 +881,7 @@ export default function LoadingTimerContent() {
             ) : (
               <div className="text-center py-2">
                 <p className="text-sm text-gray-500">No team members assigned</p>
+                <p className="text-xs text-orange-600 mt-1">⚠️ Assign team members to take snapshots</p>
               </div>
             )}
           </div>
@@ -866,7 +994,6 @@ export default function LoadingTimerContent() {
                             </div>
                           </div>
                         </div>
-
                         {/* Total Progress Bar */}
                         <div className="mt-3">
                           <div className="flex justify-between text-xs text-gray-600 mb-1">
@@ -967,6 +1094,20 @@ export default function LoadingTimerContent() {
                         </div>
                       </div>
 
+                      {/* Team Members Info */}
+                      {assignedLoaders.length > 0 && (
+                        <div className="mt-4 p-3 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
+                          <div className="text-xs text-blue-700 font-medium mb-2">
+                            📊 Contribution will be divided among {assignedLoaders.length} team members:
+                          </div>
+                          <div className="text-xs text-blue-600">
+                            Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)} units
+                            {product.currentInput % assignedLoaders.length > 0 &&
+                              ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Individual Product Snapshot Button */}
                       <div className="mt-4">
                         <Dialog
@@ -1009,7 +1150,10 @@ export default function LoadingTimerContent() {
                                 <div className="text-sm text-gray-600 mb-2">
                                   Shift: {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
                                 </div>
-                                <div className="text-sm text-gray-600">Date: {product.selectedDate}</div>
+                                <div className="text-sm text-gray-600 mb-2">Date: {product.selectedDate}</div>
+                                <div className="text-sm text-blue-600 font-medium">
+                                  👥 {assignedLoaders.length} team members will get equal contribution
+                                </div>
                               </div>
                               <div className="flex gap-2">
                                 <Button
@@ -1217,7 +1361,10 @@ export default function LoadingTimerContent() {
                               {getInitials(loader.name)}
                             </AvatarFallback>
                           </Avatar>
-                          <span className="font-medium text-gray-800">{loader.name}</span>
+                          <div className="flex-1 text-left">
+                            <span className="font-medium text-gray-800">{loader.name}</span>
+                            <div className="text-xs text-green-600 mt-1">✅ Available</div>
+                          </div>
                         </button>
                       ))}
                     </div>
@@ -1228,14 +1375,14 @@ export default function LoadingTimerContent() {
           )}
         </div>
 
-        {/* DESKTOP LAYOUT */}
+        {/* DESKTOP LAYOUT - Similar updates would be applied here */}
         <div className="hidden md:block p-4 lg:p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-bold mb-2">Loading Task Details</h2>
-                  <p className="text-blue-100">Track and manage your loading operations</p>
+                  <p className="text-blue-100">Track and manage your loading operations with team contributions</p>
                 </div>
                 <div className="bg-white/20 backdrop-blur-sm px-4 py-3 rounded-xl">
                   <div className="text-center">
@@ -1245,92 +1392,90 @@ export default function LoadingTimerContent() {
                 </div>
               </div>
             </div>
-
             <div className="p-6 space-y-6">
               {/* Desktop Info Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="bg-white border-0 shadow-sm rounded-xl">
-                  <CardContent className="p-4">
-                    <Label className="text-sm text-gray-500">Date</Label>
-                    <p className="text-lg font-semibold text-gray-900">
-                      {new Date(loading_date).toLocaleDateString("en-US", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-white border-0 shadow-sm rounded-xl">
-                  <CardContent className="p-4">
-                    <Label className="text-sm text-gray-500">Vehicle</Label>
-                    <p className="text-lg font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-white border-0 shadow-sm rounded-xl">
-                  <CardContent className="p-4">
-                    <Label className="text-sm text-gray-500">DO Number</Label>
-                    <p className="text-lg font-semibold text-gray-900">{do_master?.do_number}</p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-white border-0 shadow-sm rounded-xl">
-                  <CardContent className="p-4">
-                    <Label className="text-sm text-gray-500">Status</Label>
-                    <Badge className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0 mt-1">
-                      In Progress
-                    </Badge>
-                  </CardContent>
-                </Card>
+                <div className="bg-white border-0 shadow-sm rounded-xl p-4">
+                  <Label className="text-sm text-gray-500">Date</Label>
+                  <p className="text-lg font-semibold text-gray-900">
+                    {new Date(loading_date).toLocaleDateString("en-US", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </p>
+                </div>
+                <div className="bg-white border-0 shadow-sm rounded-xl p-4">
+                  <Label className="text-sm text-gray-500">Vehicle</Label>
+                  <p className="text-lg font-semibold text-gray-900">{do_master?.vehicle_no || "N/A"}</p>
+                </div>
+                <div className="bg-white border-0 shadow-sm rounded-xl p-4">
+                  <Label className="text-sm text-gray-500">DO Number</Label>
+                  <p className="text-lg font-semibold text-gray-900">{do_master?.do_number}</p>
+                </div>
+                <div className="bg-white border-0 shadow-sm rounded-xl p-4">
+                  <Label className="text-sm text-gray-500">Status</Label>
+                  <div className="bg-gradient-to-r from-yellow-100 to-amber-100 text-yellow-700 border-0 mt-1 px-2 py-1 rounded-lg text-sm font-medium">
+                    In Progress
+                  </div>
+                </div>
               </div>
 
               {/* Desktop Team Section - Always Visible */}
-              <Card className="bg-white border-0 shadow-sm rounded-xl">
-                <CardHeader className="pb-4">
+              <div className="bg-white border-0 shadow-sm rounded-xl">
+                <div className="p-4 pb-4">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg flex items-center gap-2">
+                    <h3 className="text-lg flex items-center gap-2 font-semibold">
                       <Users className="h-5 w-5 text-gray-600" />
                       Team Members ({assignedLoaders.length})
-                    </CardTitle>
+                    </h3>
                     <Button variant="outline" size="sm" className="bg-transparent" onClick={handleOpenLoaderSelector}>
                       <Plus className="h-4 w-4 mr-2" /> Add Member
                     </Button>
                   </div>
-                </CardHeader>
-                <CardContent className="pt-0">
+                </div>
+                <div className="px-4 pb-4">
                   {assignedLoaders.length > 0 ? (
                     <div className="flex flex-wrap gap-3">
                       {assignedLoaders.map((assignment) => (
-                        <Badge
+                        <div
                           key={assignment.loader_id}
-                          variant="secondary"
-                          className="flex items-center gap-3 px-3 py-2 text-sm"
+                          className="flex items-center gap-3 px-3 py-2 text-sm bg-gray-100 rounded-lg border"
                         >
                           <Avatar className="h-6 w-6">
-                            <AvatarFallback className="text-sm">{getInitials(assignment.loader.name)}</AvatarFallback>
+                            <AvatarFallback className="text-sm bg-gradient-to-r from-blue-500 to-purple-600 text-white">
+                              {getInitials(assignment.loader.name)}
+                            </AvatarFallback>
                           </Avatar>
-                          <span>{assignment.loader.name}</span>
+                          <span className="font-medium">{assignment.loader.name}</span>
+                          <div className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded-full">
+                            {assignment.loader.status || "busy"}
+                          </div>
                           <button
                             onClick={() => removeLoaderFromTask(assignment.loader_id)}
                             className="ml-2 hover:bg-gray-200 rounded-full p-1"
                             title="Remove from team"
                           >
-                            <X className="h-4 w-4" />
+                            <X className="h-4 w-4 text-red-500" />
                           </button>
-                        </Badge>
+                        </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-gray-500 italic">No team members assigned</p>
+                    <div className="text-center py-4">
+                      <p className="text-gray-500 italic">No team members assigned</p>
+                      <p className="text-sm text-orange-600 mt-1">⚠️ Assign team members to take snapshots</p>
+                    </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </div>
 
               {/* Desktop Loader Selector Modal */}
               {showLoaderSelector && (
-                <Card className="border-2 border-blue-200 rounded-xl">
-                  <CardHeader className="pb-4">
+                <div className="border-2 border-blue-200 rounded-xl bg-white">
+                  <div className="p-4 pb-4">
                     <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">Add Team Member</CardTitle>
+                      <h3 className="text-lg font-semibold">Add Team Member</h3>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1340,8 +1485,8 @@ export default function LoadingTimerContent() {
                         <X className="h-5 w-5" />
                       </Button>
                     </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
+                  </div>
+                  <div className="px-4 pb-4">
                     <ScrollArea className="h-60">
                       {loadersLoading ? (
                         <div className="flex items-center justify-center p-8">
@@ -1359,27 +1504,30 @@ export default function LoadingTimerContent() {
                               className="flex items-center gap-3 p-3 hover:bg-gray-50 rounded-lg transition-colors border"
                             >
                               <Avatar className="h-8 w-8">
-                                <AvatarFallback>{getInitials(loader.name)}</AvatarFallback>
+                                <AvatarFallback className="bg-gradient-to-r from-blue-500 to-purple-600 text-white">
+                                  {getInitials(loader.name)}
+                                </AvatarFallback>
                               </Avatar>
                               <div className="flex-1 text-left">
                                 <p className="font-medium">{loader.name}</p>
+                                <div className="text-xs text-green-600">✅ Available</div>
                               </div>
                             </button>
                           ))}
                         </div>
                       )}
                     </ScrollArea>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )}
 
               {/* Desktop Dispatch Details */}
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 <div className="xl:col-span-2">
-                  <Card className="bg-white border-0 shadow-sm rounded-xl">
-                    <CardHeader className="pb-4">
+                  <div className="bg-white border-0 shadow-sm rounded-xl">
+                    <div className="p-4 pb-4">
                       <div className="flex items-center justify-between">
-                        <CardTitle className="text-lg">Dispatch Details</CardTitle>
+                        <h3 className="text-lg font-semibold">Dispatch Details</h3>
                         <Button variant="ghost" size="sm" onClick={() => setShowSnapshots(!showSnapshots)}>
                           <History className="h-4 w-4 mr-2" />
                           History
@@ -1389,9 +1537,14 @@ export default function LoadingTimerContent() {
                         <div>
                           Total Loading: <span className="font-bold text-gray-900">{totalTonnage.toFixed(2)} kg</span>
                         </div>
+                        {assignedLoaders.length > 0 && (
+                          <div className="text-sm text-blue-600">
+                            👥 {assignedLoaders.length} team members contributing equally to each snapshot
+                          </div>
+                        )}
                       </div>
-                    </CardHeader>
-                    <CardContent className="pt-0">
+                    </div>
+                    <div className="px-4 pb-4">
                       {/* Desktop Products Table */}
                       <div className="border rounded-lg overflow-hidden">
                         <div className="overflow-x-auto">
@@ -1422,6 +1575,12 @@ export default function LoadingTimerContent() {
                                           }}
                                         ></div>
                                       </div>
+                                      {assignedLoaders.length > 0 && product.currentInput > 0 && (
+                                        <div className="text-xs text-blue-600 mt-1">
+                                          Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)}{" "}
+                                          units
+                                        </div>
+                                      )}
                                     </td>
                                     <td className="px-3 py-3">
                                       <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
@@ -1531,7 +1690,20 @@ export default function LoadingTimerContent() {
                                                 Shift:{" "}
                                                 {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
                                               </div>
-                                              <div className="text-sm text-gray-600">Date: {product.selectedDate}</div>
+                                              <div className="text-sm text-gray-600 mb-2">
+                                                Date: {product.selectedDate}
+                                              </div>
+                                              <div className="text-sm text-blue-600 font-medium">
+                                                👥 {assignedLoaders.length} team members will get equal contribution
+                                              </div>
+                                              {assignedLoaders.length > 0 && (
+                                                <div className="text-xs text-blue-500 mt-1">
+                                                  Each member: ~
+                                                  {Math.floor(product.currentInput / assignedLoaders.length)} units
+                                                  {product.currentInput % assignedLoaders.length > 0 &&
+                                                    ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
+                                                </div>
+                                              )}
                                             </div>
                                             <div className="flex gap-2">
                                               <Button
@@ -1586,22 +1758,22 @@ export default function LoadingTimerContent() {
                           </div>
                         </div>
                       </div>
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Desktop Sidebar */}
                 <div className="space-y-6">
                   {/* Desktop Snapshots History */}
                   {showSnapshots && snapshots.length > 0 && (
-                    <Card className="bg-white border-0 shadow-sm rounded-xl">
-                      <CardHeader className="pb-4">
-                        <CardTitle className="text-lg flex items-center gap-2">
+                    <div className="bg-white border-0 shadow-sm rounded-xl">
+                      <div className="p-4 pb-4">
+                        <h3 className="text-lg flex items-center gap-2 font-semibold">
                           <History className="h-5 w-5" />
                           Snapshot History
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="pt-0">
+                        </h3>
+                      </div>
+                      <div className="px-4 pb-4">
                         <ScrollArea className="h-80">
                           <div className="space-y-4">
                             {snapshots.map((snapshot, idx) => (
@@ -1642,16 +1814,16 @@ export default function LoadingTimerContent() {
                             ))}
                           </div>
                         </ScrollArea>
-                      </CardContent>
-                    </Card>
+                      </div>
+                    </div>
                   )}
 
                   {/* Desktop Remark */}
-                  <Card className="bg-white border-0 shadow-sm rounded-xl">
-                    <CardHeader className="pb-4">
-                      <CardTitle className="text-lg">Remarks</CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-0">
+                  <div className="bg-white border-0 shadow-sm rounded-xl">
+                    <div className="p-4 pb-4">
+                      <h3 className="text-lg font-semibold">Remarks</h3>
+                    </div>
+                    <div className="px-4 pb-4">
                       <Textarea
                         id="remark"
                         value={remark}
@@ -1659,8 +1831,8 @@ export default function LoadingTimerContent() {
                         placeholder="Add any remarks here..."
                         className="min-h-[100px]"
                       />
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </div>
 
                   {/* Desktop Action Buttons */}
                   <div className="space-y-3">

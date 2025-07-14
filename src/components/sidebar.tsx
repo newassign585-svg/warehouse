@@ -13,6 +13,7 @@ export default function Sidebar() {
 
   const getActiveItem = () => {
     if (pathname === "/dashboard" || pathname.startsWith("/dashboard")) return "dashboard"
+    if (pathname.includes("/loader-performance-page")) return "loader-performance-page"
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile")) return "profile"
     if (pathname.includes("/do-management")) return "do-management"
@@ -62,6 +63,13 @@ export default function Sidebar() {
       label: "Loading Dashboard",
       icon: LayoutDashboard,
       href: `/dashboard?date=${getTodayDateParam()}`,
+      isLink: true,
+    },
+    {
+      id: "loader-performance-page",
+      label: "Loader Performance",
+      icon: TrendingUp, 
+      href: `/loader-performance-page`,
       isLink: true,
     },
     {
@@ -193,7 +201,7 @@ export default function Sidebar() {
                       }}
                     >
                       <span className="flex-none">{index + 1}.</span>
-                        <item.icon className="h-4 w-4" />
+                      <item.icon className="h-4 w-4" />
                       <span>{item.label}</span>
                     </Link>
                   ) : (
@@ -211,7 +219,7 @@ export default function Sidebar() {
                       }}
                     >
                       <span className="flex-none">{index + 1}.</span>
-                        <item.icon className="h-4 w-4" />
+                      <item.icon className="h-4 w-4" />
                       <span>{item.label}</span>
                     </button>
                   )}
