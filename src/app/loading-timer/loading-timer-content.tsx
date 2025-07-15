@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabaseClient"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import Sidebar from "@/components/sidebar"
+import SubmissionReportModal from "@/components/submission-report-modal" // Import the new modal
 
 // Database interfaces
 interface LoadingSnapshot {
@@ -112,6 +113,7 @@ export default function LoadingTimerContent() {
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [showSubmissionModal, setShowSubmissionModal] = useState(false) // New state for modal
 
   // Individual product snapshot states
   const [productSnapshotStates, setProductSnapshotStates] = useState<{
@@ -177,7 +179,6 @@ export default function LoadingTimerContent() {
       `)
       .eq("loading_task_id", taskId)
       .order("snapshot_time", { ascending: false })
-
     if (error) {
       console.error("Error fetching snapshots:", error)
     } else {
@@ -642,8 +643,13 @@ export default function LoadingTimerContent() {
     }
   }
 
-  // Handle submission
-  const handleSubmit = async () => {
+  // Handle submission (now opens modal)
+  const handleOpenSubmissionModal = () => {
+    setShowSubmissionModal(true)
+  }
+
+  // Confirm submission (actual database operations)
+  const handleConfirmSubmission = async () => {
     if (!taskData?.id) {
       toast.error("No task data available")
       return
@@ -761,6 +767,7 @@ export default function LoadingTimerContent() {
       })
     } finally {
       setIsSubmitting(false)
+      setShowSubmissionModal(false) // Close modal after submission
     }
   }
 
@@ -1010,7 +1017,10 @@ export default function LoadingTimerContent() {
                             <div
                               className="bg-gradient-to-r from-blue-500 to-purple-600 h-2 rounded-full transition-all duration-300"
                               style={{
-                                width: `${Math.min(100, ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100)}%`,
+                                width: `${Math.min(
+                                  100,
+                                  ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100,
+                                )}%`,
                               }}
                             ></div>
                           </div>
@@ -1045,21 +1055,16 @@ export default function LoadingTimerContent() {
                       <div>
                         <Label className="text-xs text-gray-600 font-medium mb-2 block">Current Loading Quantity</Label>
                         <div className="relative">
-                        <Input
-                          type="number"
-                          inputMode="numeric"
-                          value={product.currentInput === 0 ? '' : product.currentInput}
-                          onChange={(e) =>
-                            handleCurrentInputChange(
-                              product.id,
-                              Number.parseInt(e.target.value) || 0
-                            )
-                          }
-                          className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
-                          min="0"
-                          step="1"
-                          placeholder="Enter amount to load"
-                        />
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            value={product.currentInput === 0 ? "" : product.currentInput}
+                            onChange={(e) => handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)}
+                            className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
+                            min="0"
+                            step="1"
+                            placeholder="Enter amount to load"
+                          />
                           <div className="absolute -bottom-6 left-0 right-0 text-center">
                             <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
                               Unit Weight: {product.product.unit_weight} kg each
@@ -1307,17 +1312,17 @@ export default function LoadingTimerContent() {
             <div className="flex gap-3">
               <Button
                 variant="outline"
-                onClick={handleSubmit}
+                onClick={handleOpenSubmissionModal} // Changed to open modal
                 disabled={isSubmitting}
                 className="flex-1 h-12 bg-white/80 backdrop-blur-sm border-2 border-gray-300 rounded-xl font-bold hover:bg-white hover:border-gray-400 transition-all duration-200"
               >
                 {isSubmitting ? "Submitting..." : "📤 Submit Task"}
               </Button>
-              <Link href="/dashboard" className="flex-1">
+              {/* <Link href="/dashboard" className="flex-1">
                 <Button className="w-full h-12 bg-gradient-to-r from-green-500 via-emerald-600 to-teal-600 hover:from-green-600 hover:via-emerald-700 hover:to-teal-700 rounded-xl font-bold text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-200">
                   ✅ Complete
                 </Button>
-              </Link>
+              </Link> */}
             </div>
           </div>
 
@@ -1554,7 +1559,7 @@ export default function LoadingTimerContent() {
                       {/* Desktop Products Table */}
                       <div className="border rounded-lg overflow-hidden">
                         <div className="overflow-x-auto">
-                          <table className="w-full min-w-[900px]">
+                          <table className="w-full">
                             <thead>
                               <tr className="bg-gradient-to-r from-gray-50 to-blue-50 border-b">
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Product</th>
@@ -1577,7 +1582,12 @@ export default function LoadingTimerContent() {
                                         <div
                                           className="bg-gradient-to-r from-blue-500 to-purple-600 h-1.5 rounded-full transition-all duration-300"
                                           style={{
-                                            width: `${Math.min(100, ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100)}%`,
+                                            width: `${Math.min(
+                                              100,
+                                              ((product.cumulativeLoaded + product.currentInput) /
+                                                product.originalQuantity) *
+                                                100,
+                                            )}%`,
                                           }}
                                         ></div>
                                       </div>
@@ -1601,7 +1611,7 @@ export default function LoadingTimerContent() {
                                     <td className="px-3 py-3">
                                       <Input
                                         type="number"
-                                        value={product.currentInput}
+                                        value={product.currentInput === 0 ? "" : product.currentInput}
                                         onChange={(e) =>
                                           handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)
                                         }
@@ -1633,6 +1643,7 @@ export default function LoadingTimerContent() {
                                         value={product.selectedDate || ""}
                                         onChange={(e) => handleProductDateChange(product.id, e.target.value)}
                                         className="w-full max-w-[140px] text-sm"
+                                        max={new Date().toISOString().split("T")[0]}
                                       />
                                     </td>
                                     <td className="px-3 py-3">
@@ -1800,7 +1811,8 @@ export default function LoadingTimerContent() {
                                       <div className="text-right">
                                         <span className="font-medium">
                                           {product.quantity} (
-                                          {(product.quantity * product.product.unit_weight).toFixed(1)}kg)
+                                          {(product.quantity * product.product.unit_weight).toFixed(1)}
+                                          kg)
                                         </span>
                                         <div className="text-xs text-gray-500">
                                           {new Date(product.snapshot_date).toLocaleDateString()}
@@ -1845,16 +1857,11 @@ export default function LoadingTimerContent() {
                     <Button
                       variant="outline"
                       className="w-full bg-transparent"
-                      onClick={handleSubmit}
+                      onClick={handleOpenSubmissionModal} // Changed to open modal
                       disabled={isSubmitting}
                     >
                       {isSubmitting ? "Submitting..." : "Submit Task"}
                     </Button>
-                    <Link href="/dashboard" className="w-full block">
-                      <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
-                        Complete & Return
-                      </Button>
-                    </Link>
                   </div>
                 </div>
               </div>
@@ -1862,6 +1869,20 @@ export default function LoadingTimerContent() {
           </div>
         </div>
       </div>
+
+      {/* Submission Report Modal */}
+      <SubmissionReportModal
+        isOpen={showSubmissionModal}
+        onClose={() => setShowSubmissionModal(false)}
+        onConfirm={handleConfirmSubmission}
+        taskData={taskData}
+        products={products}
+        assignedLoaders={assignedLoaders}
+        totalTonnage={totalTonnage}
+        remark={remark}
+        snapshots={snapshots}
+        isSubmitting={isSubmitting}
+      />
     </div>
   )
 }
