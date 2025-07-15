@@ -1043,18 +1043,23 @@ export default function LoadingTimerContent() {
                     <div className="px-4 pb-4 space-y-4 border-t border-gray-200/50 bg-white/30">
                       {/* Enhanced Current Input */}
                       <div>
-                        <Label className="text-xs text-gray-600 font-medium mb-2 block">Current Loading Amount</Label>
+                        <Label className="text-xs text-gray-600 font-medium mb-2 block">Current Loading Quantity</Label>
                         <div className="relative">
-                          <Input
-                            type="number"
-                            inputMode="numeric"
-                            value={product.currentInput}
-                            onChange={(e) => handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)}
-                            className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
-                            min="0"
-                            step="1"
-                            placeholder="Enter amount to load"
-                          />
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          value={product.currentInput === 0 ? '' : product.currentInput}
+                          onChange={(e) =>
+                            handleCurrentInputChange(
+                              product.id,
+                              Number.parseInt(e.target.value) || 0
+                            )
+                          }
+                          className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
+                          min="0"
+                          step="1"
+                          placeholder="Enter amount to load"
+                        />
                           <div className="absolute -bottom-6 left-0 right-0 text-center">
                             <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
                               Unit Weight: {product.product.unit_weight} kg each
@@ -1090,6 +1095,7 @@ export default function LoadingTimerContent() {
                             value={product.selectedDate || ""}
                             onChange={(e) => handleProductDateChange(product.id, e.target.value)}
                             className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
+                            max={new Date().toISOString().split("T")[0]}
                           />
                         </div>
                       </div>
