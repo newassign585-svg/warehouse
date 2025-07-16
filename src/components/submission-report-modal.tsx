@@ -102,7 +102,6 @@ export default function SubmissionReportModal({
   onConfirm,
   taskData,
   products,
-  snapshots, // Destructure snapshots here
   isSubmitting,
 }: SubmissionReportModalProps) {
   const [finalProductSummary, setFinalProductSummary] = React.useState<FinalProductSummary[]>([])
