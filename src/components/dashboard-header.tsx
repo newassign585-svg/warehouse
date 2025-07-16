@@ -24,7 +24,10 @@ type Notification = {
     id: number
     do_number: string
     vehicle_no: string
-    client_name: string
+    // Corrected: client is now an object with a name property
+    client: {
+      name: string
+    } | null // Allow client to be null
     do_date: string
     is_assigned: boolean
   }
@@ -58,10 +61,12 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
       // Step 2: Get notifications for that user
       const { data: notifications, error: notifError } = await supabase
         .from("notifications")
-        .select(`
+        .select(
+          `
           *,
-          do_master (*)
-        `)
+          do_master (id, do_number, vehicle_no, do_date, is_assigned, client (name)) // Corrected select for client name
+        `,
+        )
         .eq("user_id", publicUserId)
         .eq("is_read", false)
         .order("created_at", { ascending: false })
@@ -72,7 +77,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
         setNotifications(notifications || [])
       }
     }
-
     fetchNotifications()
   }, [user?.id, supabase])
 
@@ -81,7 +85,12 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
   }
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
+    // Ensure dateString is valid before creating a Date object
+    if (!dateString) return "N/A"
+    const date = new Date(dateString)
+    if (isNaN(date.getTime())) return "Invalid Date" // Check for invalid date
+
+    return date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -90,11 +99,11 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     })
   }
 
-  const handleStartLoading = async (notificationId: number) => {
-    console.log("the notificationId is", notificationId)
+  const handleStartLoading = async (doMasterId: number) => {
+    console.log("the doMasterId is", doMasterId)
     try {
-      // const { error } = await supabase.from("notifications").update({ is_read: false }).eq("do_id", notificationId)
-
+      // Uncomment and use this if you want to mark as read on start loading
+      // const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", doMasterId)
       // if (error) {
       //   console.error("Failed to mark notification as read:", error.message)
       // }
@@ -109,7 +118,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     <div className="flex items-center justify-between px-4 py-4 sm:px-6 sm:py-5 bg-white border-b border-gray-200">
       {/* Left spacer to balance the right-aligned buttons for centering the title */}
       <div className="w-20 sm:w-24 flex-shrink-0"></div>
-
       {/* Centered Title and Subtitle */}
       <div className="flex-1 text-center min-w-0 px-2">
         <h1 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent whitespace-nowrap overflow-hidden text-ellipsis">
@@ -119,7 +127,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
           Manage your operations efficiently
         </p>
       </div>
-
       {/* Right-aligned buttons (keep existing content) */}
       <div className="flex items-center gap-3 flex-shrink-0">
         {/* Enhanced Notification Bell with Modal */}
@@ -157,7 +164,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
               </DialogTitle>
               <p className="text-blue-100 text-sm">Review and manage your pending loading tasks</p>
             </DialogHeader>
-
             <ScrollArea className="max-h-[55vh] pr-4">
               {notifications.length === 0 ? (
                 <div className="text-center py-16">
@@ -191,7 +197,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                             </div>
                           </div>
                         </CardHeader>
-
                         <CardContent className="pt-0 pl-6">
                           {note.do_master && (
                             <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 space-y-4 border border-gray-100">
@@ -199,7 +204,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                 <Truck className="h-4 w-4 text-blue-600" />
                                 <span>Delivery Order Details</span>
                               </div>
-
                               <div className="grid grid-cols-2 gap-4 text-sm">
                                 <div className="space-y-1">
                                   <span className="text-gray-500 text-xs font-medium">DO Number</span>
@@ -211,12 +215,16 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-gray-500 text-xs font-medium">Client Name</span>
-                                  <p className="font-semibold text-gray-900">{note.do_master.client_name}</p>
+                                  {/* Corrected: Access client name from nested object */}
+                                  <p className="font-semibold text-gray-900">{note.do_master.client?.name || "N/A"}</p>
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-gray-500 text-xs font-medium">Date</span>
+                                  {/* Corrected: Use formatDate for do_date */}
                                   <p className="font-semibold text-gray-900">
-                                    {new Date(note.do_master.do_date).toLocaleDateString()}
+                                    {note.do_master.do_date
+                                      ? new Date(note.do_master.do_date).toLocaleDateString()
+                                      : "N/A"}
                                   </p>
                                 </div>
                                 {note.do_master.is_assigned && (
@@ -227,7 +235,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                   </div>
                                 )}
                               </div>
-
                               {/* Enhanced Start Loading Button */}
                               <div className="pt-3 border-t border-gray-200">
                                 <Link
@@ -250,7 +257,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                 </div>
               )}
             </ScrollArea>
-
             <div className="flex justify-between items-center pt-4 border-t border-gray-200">
               <div className="text-sm text-gray-500">
                 {notifications.length > 0 ? `${notifications.length} pending tasks` : "No pending tasks"}
@@ -261,7 +267,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
             </div>
           </DialogContent>
         </Dialog>
-
         {/* Enhanced Account Button */}
         <Link href="/account">
           <Button

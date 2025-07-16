@@ -70,7 +70,6 @@ export default function LoadingFormContent() {
     plannedStartTime: "",
     plannedEndTime: "",
   })
-
   const supabase = createClientComponentClient()
 
   // Get today's date in the format DD-Mon-YYYY
@@ -169,15 +168,7 @@ export default function LoadingFormContent() {
     e.preventDefault()
 
     // Validate required fields
-    if (
-      // !formData.doNumber ||
-      // !formData.invoiceNumber ||
-      // !formData.vehicleNo ||
-      !formData.bayNumber ||
-      !formData.plannedStartTime ||
-      !formData.plannedEndTime ||
-      selectedLoaders.length === 0
-    ) {
+    if (!formData.bayNumber || !formData.plannedStartTime || !formData.plannedEndTime || selectedLoaders.length === 0) {
       toast.error("Validation Error", {
         description:
           selectedLoaders.length === 0
@@ -195,12 +186,11 @@ export default function LoadingFormContent() {
     }
 
     setIsSubmitting(true)
-
+    let loadingTaskId: number | null = null
     try {
       const today = new Date()
       const startTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
       const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000)
-
       const endTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
       const endDateTime = new Date(endTime.getTime() - endTime.getTimezoneOffset() * 60000)
 
@@ -223,37 +213,42 @@ export default function LoadingFormContent() {
         .single()
 
       if (loadingTaskError) {
-        throw new Error(loadingTaskError.message)
+        throw new Error(`Failed to create loading task: ${loadingTaskError.message}`)
       }
+      loadingTaskId = loadingTaskData.id
 
-      const loadingTaskId = loadingTaskData.id
-
-      // Step 2: Insert selected loaders into loading_task_loaders table
+      // Step 2: Insert selected loaders into loading_task_assignments table
+      // IMPORTANT: Changed table from 'loading_task_loaders' to 'loading_task_assignments'
       const loaderAssignments = selectedLoaders.map((loader) => ({
         loading_task_id: loadingTaskId,
         loader_id: loader.id,
+        status: "active", // Added status field for consistency with loading_task_assignments schema
       }))
 
-      const { error: loadersError } = await supabase.from("loading_task_loaders").insert(loaderAssignments)
+      console.log("Attempting to assign loaders:", loaderAssignments) // Debugging log
+
+      const { error: loadersError } = await supabase.from("loading_task_assignments").insert(loaderAssignments)
 
       if (loadersError) {
-        // If loader assignment fails, we should ideally rollback the loading task
-        // For now, we'll just log the error and continue
         console.error("Failed to assign loaders:", loadersError.message)
         toast.error("Warning", {
-          description: "Loading task created but some team members couldn't be assigned.",
+          description: `Loading task created, but team members could not be assigned: ${loadersError.message}. Please check your database RLS policies for 'loading_task_assignments'.`,
+          duration: 8000,
+        })
+      } else {
+        toast.success("Loading task created successfully", {
+          description: `Assigned ${selectedLoaders.length} team member(s). Redirecting to loading timer...`,
         })
       }
 
-      const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", Number(doId))
-
-      if (error) {
-        console.error("Failed to mark notification as read:", error.message)
+      // Step 3: Mark notification as read
+      const { error: notificationReadError } = await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("do_id", Number(doId))
+      if (notificationReadError) {
+        console.error("Failed to mark notification as read:", notificationReadError.message)
       }
-
-      toast.success("Loading task created successfully", {
-        description: `Assigned ${selectedLoaders.length} team member(s). Redirecting to loading timer...`,
-      })
 
       setTimeout(() => {
         router.push(`/loading-timer?id=${loadingTaskId}`)
@@ -276,7 +271,6 @@ export default function LoadingFormContent() {
             <span className="text-xl font-medium text-gray-700">2.1</span>
           </div>
         </div>
-
         <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
           <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
             <div className="flex items-center gap-2">
@@ -297,7 +291,6 @@ export default function LoadingFormContent() {
               </Link>
             </div>
           </div>
-
           <div className="p-6 space-y-6">
             {/* DO Details Card */}
             {doId && doData && (
@@ -331,7 +324,6 @@ export default function LoadingFormContent() {
                 </CardContent>
               </Card>
             )}
-
             {/* Loading state */}
             {loading && (
               <div className="flex items-center justify-center p-4">
@@ -339,57 +331,7 @@ export default function LoadingFormContent() {
                 <span className="ml-2 text-gray-600">Loading DO details...</span>
               </div>
             )}
-
             <div className="space-y-4">
-              {/* <div>
-                <Label htmlFor="date">Date</Label>
-                <Input id="date" value={today} readOnly className="bg-gray-50 cursor-not-allowed" />
-              </div>
-
-              <div>
-                <Label htmlFor="doNumber">DO number</Label>
-                {doData ? (
-                  <Input id="doNumber" value={formData.doNumber} readOnly className="bg-gray-50 cursor-not-allowed" />
-                ) : (
-                  <Select value={formData.doNumber} onValueChange={(value) => handleInputChange("doNumber", value)}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select DO number" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="do-123">DO-123</SelectItem>
-                      <SelectItem value="do-124">DO-124</SelectItem>
-                      <SelectItem value="do-125">DO-125</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
-              </div> */}
-
-              {/* <div>
-                <Label htmlFor="invoiceNumber">Invoice No</Label>
-                <Input
-                  id="invoiceNumber"
-                  value={formData.invoiceNumber}
-                  onChange={(e) => handleInputChange("invoiceNumber", e.target.value)}
-                  placeholder="Enter invoice number"
-                  readOnly={!!doData}
-                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
-                  disabled={isSubmitting}
-                />
-              </div> */}
-{/* 
-              <div>
-                <Label htmlFor="vehicleNo">Vehicle No</Label>
-                <Input
-                  id="vehicleNo"
-                  value={formData.vehicleNo}
-                  onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
-                  placeholder="Enter vehicle number"
-                  readOnly={!!doData}
-                  className={doData ? "bg-gray-50 cursor-not-allowed" : ""}
-                  disabled={isSubmitting}
-                />
-              </div> */}
-
               <div>
                 <Label htmlFor="bayNumber">Select Bay</Label>
                 <Select
@@ -407,7 +349,6 @@ export default function LoadingFormContent() {
                   </SelectContent>
                 </Select>
               </div>
-
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="plannedStartTime">Planned Start Time</Label>
@@ -432,15 +373,12 @@ export default function LoadingFormContent() {
                   />
                 </div>
               </div>
-
               {/* Team Selection */}
               <div>
                 <Label className="flex items-center gap-2">
                   <Users className="h-4 w-4" />
-                  Select Team Members
-                  <span className="text-red-500">*</span>
+                  Select Team Members<span className="text-red-500">*</span>
                 </Label>
-
                 {/* Selected Loaders Display */}
                 <div className="mt-2 space-y-2">
                   {selectedLoaders.length > 0 && (
@@ -462,7 +400,6 @@ export default function LoadingFormContent() {
                       ))}
                     </div>
                   )}
-
                   {/* Add Team Member Button */}
                   <Button
                     type="button"
@@ -474,7 +411,6 @@ export default function LoadingFormContent() {
                     <Plus className="h-4 w-4 mr-2" />
                     {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
                   </Button>
-
                   {/* Loader Selector */}
                   {showLoaderSelector && (
                     <Card className="border-2 border-blue-200">
@@ -515,14 +451,12 @@ export default function LoadingFormContent() {
                       </CardContent>
                     </Card>
                   )}
-
                   {selectedLoaders.length > 0 && (
                     <p className="text-xs text-gray-500">{selectedLoaders.length} team member(s) selected</p>
                   )}
                 </div>
               </div>
             </div>
-
             <div className="flex justify-center pt-4">
               <Button
                 className="w-32 rounded-full"
