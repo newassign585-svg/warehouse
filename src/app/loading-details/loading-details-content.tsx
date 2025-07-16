@@ -1,5 +1,4 @@
 "use client"
-
 import type React from "react"
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
@@ -160,6 +159,7 @@ export default function LoadingDetailsContent() {
   const [productSnapshots, setProductSnapshots] = useState<ProductSnapshotsGroup[]>([]) // Changed from 'snapshots'
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [assignedLoaders, setAssignedLoaders] = useState<AssignedLoader[]>([])
+  const [showSubmissionSummary, setShowSubmissionSummary] = useState(false) // New state for submission summary visibility
 
   const searchParams = useSearchParams()
   const taskId = searchParams.get("id")
@@ -367,6 +367,7 @@ export default function LoadingDetailsContent() {
         timeDifference = `${diffMinutes}m late`
       }
     }
+
     return { status, timeDifference, minutesDifference: diffMinutes }
   }
 
@@ -519,11 +520,20 @@ export default function LoadingDetailsContent() {
     }
   }
 
-  // Helper function to render numerator/denominator with color
+  // Helper function to render numerator/denominator with color and horizontal line
   const renderRatio = (numerator: number | null, denominator: number, unit: string) => {
     if (numerator === null) {
-      return <div className="text-gray-500">Pending</div>
+      return (
+        <div className="flex flex-col items-center text-gray-500">
+          <span>Pending</span>
+          <div className="w-full border-b border-gray-300 my-1" />
+          <span className="text-xs">
+            {denominator} {unit}
+          </span>
+        </div>
+      )
     }
+
     const isMatch = numerator === denominator
     const isExcess = numerator > denominator
     const isShortage = numerator < denominator
@@ -536,8 +546,9 @@ export default function LoadingDetailsContent() {
     return (
       <div className={`flex flex-col items-center ${textColor}`}>
         <span className="font-medium">{numerator}</span>
+        <div className="w-full border-b border-gray-300 my-1" /> {/* Horizontal line */}
         <span className="text-xs text-gray-500">
-          /{denominator} {unit}
+          {denominator} {unit}
         </span>
       </div>
     )
@@ -702,7 +713,7 @@ export default function LoadingDetailsContent() {
                             {new Date(assignment.assigned_at).toLocaleTimeString([], {
                               hour: "2-digit",
                               minute: "2-digit",
-                            })}
+                            })}{" "}
                             {" - "}
                             {assignment.unassigned_at
                               ? new Date(assignment.unassigned_at).toLocaleTimeString([], {
@@ -739,23 +750,22 @@ export default function LoadingDetailsContent() {
                   Product Details
                 </h2>
                 <div className="text-sm text-gray-600">
-                  <div className="flex flex-col items-start sm:items-end">
-                    <div>
-                      DO Total: <span className="font-semibold text-blue-600">{totalDoTonnage.toFixed(2)} kg</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-x-4">
+                    <div className="flex justify-between sm:justify-start sm:gap-2">
+                      <span>DO Total:</span>
+                      <span className="font-semibold text-blue-600">{totalDoTonnage.toFixed(2)} kg</span>
                     </div>
                     {submission && (
-                      <div>
-                        Actual Total:{" "}
+                      <div className="flex justify-between sm:justify-start sm:gap-2">
+                        <span>Actual Total:</span>
                         <span className="font-semibold text-green-600">{totalActualTonnage.toFixed(2)} kg</span>
                       </div>
                     )}
                     {submission && totalDoTonnage !== totalActualTonnage && (
-                      <div className="text-xs">
-                        Difference:{" "}
+                      <div className="flex justify-between sm:justify-start sm:gap-2 sm:col-span-2 text-xs">
+                        <span>Difference:</span>
                         <span
-                          className={`font-semibold ${
-                            totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"
-                          }`}
+                          className={`font-semibold ${totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}`}
                         >
                           {totalActualTonnage > totalDoTonnage ? "+" : ""}
                           {(totalActualTonnage - totalDoTonnage).toFixed(2)} kg
@@ -769,21 +779,21 @@ export default function LoadingDetailsContent() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-gray-50">
-                      <th className="px-4 py-3 text-left font-medium text-gray-500">Product</th>
-                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Product</th>
+                      <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
                         <div className="flex flex-col">
                           <span>Quantity</span>
                           <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
                         </div>
                       </th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500">Unit</th>
-                      <th className="px-4 py-3 text-center font-medium text-gray-500">
+                      {/* <th className="px-4 py-3 text-left font-medium text-gray-500">Unit</th> */}
+                      <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
                         <div className="flex flex-col">
-                          <span>Tonnage (kg)</span>
+                          <span>Tonnage</span>
                           <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
                         </div>
                       </th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500">Status</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -799,7 +809,6 @@ export default function LoadingDetailsContent() {
                           <td className="px-4 py-3 text-center">
                             {renderRatio(product.actual_quantity, product.do_quantity, product.product.unit)}
                           </td>
-                          <td className="px-4 py-3 text-gray-600">{product.product.unit}</td>
                           {/* Tonnage (Loaded/Required) */}
                           <td className="px-4 py-3 text-center">
                             {renderRatio(product.tonnage_actual, product.tonnage_do, "kg")}
@@ -845,7 +854,7 @@ export default function LoadingDetailsContent() {
                     Loading Progress Timeline
                   </h2>
                   <Button
-                    variant="outline"
+                    variant="secondary" // Changed to secondary for better visibility
                     size="sm"
                     onClick={() => setShowSnapshots(!showSnapshots)}
                     className="text-sm"
@@ -868,7 +877,7 @@ export default function LoadingDetailsContent() {
                               <thead className="text-xs text-gray-700 uppercase bg-gray-50">
                                 <tr>
                                   <th scope="col" className="px-4 py-3">
-                                    Snapshot
+                                    No
                                   </th>
                                   <th scope="col" className="px-4 py-3">
                                     Time
@@ -907,127 +916,150 @@ export default function LoadingDetailsContent() {
               </div>
             )}
 
-            {/* Enhanced Submission Details */}
+            {/* Enhanced Submission Details - Now Toggleable */}
             {submission && timingAnalysis && (
-              <Card className="mb-6 sm:mb-8 border-2 border-green-200 shadow-lg">
-                <CardHeader className="bg-gradient-to-r from-green-50 to-blue-50 border-b border-green-200 p-4">
-                  <CardTitle className="flex flex-wrap items-center gap-3 text-green-800">
-                    <div className="bg-green-100 p-2 rounded-full">
-                      <CheckCircle className="h-5 w-5 text-green-600" />
-                    </div>
-                    <span>Task Completion Summary</span>
-                    <div className="mt-2 sm:mt-0">{getTimingBadge(timingAnalysis.status)}</div>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-4 sm:p-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
-                    {/* Timing Analysis */}
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-4 w-4 text-gray-500" />
-                        <span className="text-sm font-medium text-gray-700">Timing Analysis</span>
-                      </div>
-                      <div className="bg-white border border-gray-200 rounded-lg p-4">
-                        <div className="text-center">
-                          <div
-                            className={`text-2xl font-bold mb-1 ${
-                              timingAnalysis.status === "early"
-                                ? "text-blue-600"
-                                : timingAnalysis.status === "on-time"
-                                  ? "text-green-600"
-                                  : "text-red-600"
-                            }`}
-                          >
-                            {timingAnalysis.timeDifference}
+              <div className="mb-6 sm:mb-8">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-medium flex items-center gap-2">
+                    <CheckCircle className="h-5 w-5 text-green-600" />
+                    Task Completion Summary
+                  </h2>
+                  <Button
+                    variant="secondary" // Consistent styling with timeline button
+                    size="sm"
+                    onClick={() => setShowSubmissionSummary(!showSubmissionSummary)}
+                    className="text-sm"
+                  >
+                    {showSubmissionSummary ? "Hide Summary" : "Show Summary"}
+                  </Button>
+                </div>
+                {showSubmissionSummary && (
+                  <Card className="border-2 border-green-200 shadow-lg">
+                    <CardHeader className="bg-gradient-to-r from-green-50 to-blue-50 border-b border-green-200 p-4">
+                      <CardTitle className="flex flex-wrap items-center gap-3 text-green-800">
+                        <div className="bg-green-100 p-2 rounded-full">
+                          <CheckCircle className="h-5 w-5 text-green-600" />
+                        </div>
+                        <span>Submission Overview</span> {/* Changed title for clarity */}
+                        <div className="mt-2 sm:mt-0">{getTimingBadge(timingAnalysis.status)}</div>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="p-4 sm:p-6">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+                        {/* Left Column */}
+                        <div className="space-y-6">
+                          {/* Timing Analysis */}
+                          <div className="space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-4 w-4 text-gray-500" />
+                              <span className="text-sm font-medium text-gray-700">Timing Analysis</span>
+                            </div>
+                            <div className="bg-white border border-gray-200 rounded-lg p-4">
+                              <div className="text-center">
+                                <div
+                                  className={`text-2xl font-bold mb-1 ${
+                                    timingAnalysis.status === "early"
+                                      ? "text-blue-600"
+                                      : timingAnalysis.status === "on-time"
+                                        ? "text-green-600"
+                                        : "text-red-600"
+                                  }`}
+                                >
+                                  {timingAnalysis.timeDifference}
+                                </div>
+                                <div className="text-xs text-gray-500">
+                                  {timingAnalysis.status === "early"
+                                    ? "Ahead of schedule"
+                                    : timingAnalysis.status === "on-time"
+                                      ? "Perfect timing"
+                                      : "Behind schedule"}
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-xs text-gray-500">
-                            {timingAnalysis.status === "early"
-                              ? "Ahead of schedule"
-                              : timingAnalysis.status === "on-time"
-                                ? "Perfect timing"
-                                : "Behind schedule"}
+                          {/* Submission Info */}
+                          <div className="space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Package className="h-4 w-4 text-gray-500" />
+                              <span className="text-sm font-medium text-gray-700">Submission Info</span>
+                            </div>
+                            <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
+                              <div>
+                                <span className="text-gray-600">Submitted At:</span>
+                                <p className="font-medium text-gray-900">
+                                  {new Date(submission.submit_time).toLocaleString("en-US", {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                    hour12: true,
+                                  })}
+                                </p>
+                              </div>
+                              <div>
+                                <span className="text-gray-600">Planned End:</span>
+                                <p className="font-medium text-gray-900">
+                                  {new Date(taskData.planned_end_time).toLocaleString("en-US", {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                    hour12: true,
+                                  })}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right Column: Performance Metrics */}
+                        <div className="space-y-3">
+                          <div className="flex items-center gap-2">
+                            <TrendingUp className="h-4 w-4 text-gray-500" />
+                            <span className="text-sm font-medium text-gray-700">Performance</span>
+                          </div>
+                          <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
+                            <div>
+                              <span className="text-gray-600">Total Products:</span>
+                              <p className="font-medium text-gray-900">{products.length} items</p>
+                            </div>
+                            <div>
+                              <span className="text-gray-600">Tonnage Accuracy:</span>
+                              <p className="font-medium text-gray-900">
+                                {totalDoTonnage === totalActualTonnage ? (
+                                  <span className="text-green-600">100% Match</span>
+                                ) : (
+                                  <span
+                                    className={totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}
+                                  >
+                                    {((totalActualTonnage / totalDoTonnage) * 100).toFixed(1)}%
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-gray-600">Efficiency:</span>
+                              <p className="font-medium text-gray-900">
+                                {timingAnalysis.status === "early" ? (
+                                  <span className="text-blue-600">Excellent</span>
+                                ) : timingAnalysis.status === "on-time" ? (
+                                  <span className="text-green-600">Good</span>
+                                ) : (
+                                  <span className="text-red-600">Needs Improvement</span>
+                                )}
+                              </p>
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                    {/* Submission Details */}
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Package className="h-4 w-4 text-gray-500" />
-                        <span className="text-sm font-medium text-gray-700">Submission Info</span>
-                      </div>
-                      <div className="space-y-2 text-sm">
-                        <div>
-                          <span className="text-gray-600">Submitted At:</span>
-                          <p className="font-medium text-gray-900">
-                            {new Date(submission.submit_time).toLocaleString("en-US", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                              hour: "numeric",
-                              minute: "2-digit",
-                              hour12: true,
-                            })}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Planned End:</span>
-                          <p className="font-medium text-gray-900">
-                            {new Date(taskData.planned_end_time).toLocaleString("en-US", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                              hour: "numeric",
-                              minute: "2-digit",
-                              hour12: true,
-                            })}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    {/* Performance Metrics */}
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <TrendingUp className="h-4 w-4 text-gray-500" />
-                        <span className="text-sm font-medium text-gray-700">Performance</span>
-                      </div>
-                      <div className="space-y-2 text-sm">
-                        <div>
-                          <span className="text-gray-600">Total Products:</span>
-                          <p className="font-medium text-gray-900">{products.length} items</p>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Tonnage Accuracy:</span>
-                          <p className="font-medium text-gray-900">
-                            {totalDoTonnage === totalActualTonnage ? (
-                              <span className="text-green-600">100% Match</span>
-                            ) : (
-                              <span
-                                className={totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}
-                              >
-                                {((totalActualTonnage / totalDoTonnage) * 100).toFixed(1)}%
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Efficiency:</span>
-                          <p className="font-medium text-gray-900">
-                            {timingAnalysis.status === "early" ? (
-                              <span className="text-blue-600">Excellent</span>
-                            ) : timingAnalysis.status === "on-time" ? (
-                              <span className="text-green-600">Good</span>
-                            ) : (
-                              <span className="text-red-600">Needs Improvement</span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
             )}
+
             {/* Remark */}
             <div className="mb-6 sm:mb-8">
               <div className="flex items-center gap-2 mb-2">
@@ -1040,6 +1072,7 @@ export default function LoadingDetailsContent() {
                 className={`min-h-[80px] text-sm ${submission ? "bg-gray-50 cursor-not-allowed" : ""}`}
               />
             </div>
+
             {/* Action Buttons */}
             <div className="flex justify-center gap-4">
               <Link href="/dashboard">
