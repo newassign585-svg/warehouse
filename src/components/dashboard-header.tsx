@@ -1,4 +1,5 @@
 "use client"
+
 import { Bell, Info, Calendar, Package, Truck, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -24,10 +25,7 @@ type Notification = {
     id: number
     do_number: string
     vehicle_no: string
-    // Corrected: client is now an object with a name property
-    client: {
-      name: string
-    } | null // Allow client to be null
+    client: { name: string } | null // Allow client to be null
     do_date: string
     is_assigned: boolean
   }
@@ -52,6 +50,7 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
 
       if (userError) {
         console.error("Error fetching user from public.users:", userError.message)
+        setNotifications([]) // Ensure notifications are cleared on user fetch error
         return
       }
 
@@ -59,22 +58,22 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
       console.log("the public user id is", publicUserId)
 
       // Step 2: Get notifications for that user
-      const { data: notifications, error: notifError } = await supabase
+      const { data: notificationsData, error: notifError } = await supabase
         .from("notifications")
-        .select(
-          `
+        .select(`
           *,
-          do_master (id, do_number, vehicle_no, do_date, is_assigned, client (name)) // Corrected select for client name
-        `,
-        )
+          do_master (id, do_number, vehicle_no, do_date, is_assigned, client (name))
+        `) // Removed the comment from here
         .eq("user_id", publicUserId)
         .eq("is_read", false)
         .order("created_at", { ascending: false })
 
       if (notifError) {
         console.error("Error fetching notifications:", notifError.message)
+        setNotifications([]) // Explicitly set to empty array on error
       } else {
-        setNotifications(notifications || [])
+        // Cast notificationsData to Notification[] to ensure type correctness
+        setNotifications((notificationsData as Notification[]) || [])
       }
     }
     fetchNotifications()
@@ -89,7 +88,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     if (!dateString) return "N/A"
     const date = new Date(dateString)
     if (isNaN(date.getTime())) return "Invalid Date" // Check for invalid date
-
     return date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
@@ -277,7 +275,11 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
             <Info className="h-5 w-5 group-hover:scale-110 transition-transform duration-200" />
           </Button>
         </Link>
-        {/* Premium Badge        <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">          <Sparkles className="h-4 w-4 mr-2" />          <span className="text-xs font-semibold">Pro</span>        </div> */}
+        {/* Premium Badge
+        <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">
+          <Sparkles className="h-4 w-4 mr-2" />
+          <span className="text-xs font-semibold">Pro</span>
+        </div> */}
       </div>
     </div>
   )
