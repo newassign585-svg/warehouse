@@ -125,6 +125,7 @@ export default function LoadingTimerContent() {
 
   // Mobile UI state
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
+
   const router = useRouter()
 
   // Fetch shifts
@@ -167,16 +168,18 @@ export default function LoadingTimerContent() {
     if (!taskId) return
     const { data, error } = await supabase
       .from("loading_snapshots")
-      .select(`
-        id,
-        snapshot_time,
-        shift_id,
-        quantity,
-        product_id,
-        snapshot_date,
-        product (name, unit_weight),
-        shifts (id, name, start_time, end_time)
-      `)
+      .select(
+        `
+      id,
+      snapshot_time,
+      shift_id,
+      quantity,
+      product_id,
+      snapshot_date,
+      product (name, unit_weight),
+      shifts (id, name, start_time, end_time)
+    `,
+      )
       .eq("loading_task_id", taskId)
       .order("snapshot_time", { ascending: false })
     if (error) {
@@ -202,7 +205,6 @@ export default function LoadingTimerContent() {
           product: Array.isArray(item.product) ? item.product[0] : item.product,
         })
       })
-
       setSnapshots(Object.values(groupedSnapshots))
 
       // Fetch and update cumulative loaded amounts
@@ -224,13 +226,15 @@ export default function LoadingTimerContent() {
     setLoading(true)
     const { data: task, error } = await supabase
       .from("loading_tasks")
-      .select(`
-        id,
-        loading_date,
-        planned_start_time,
-        planned_end_time,
-        do_master:do_id (id, do_number, vehicle_no)
-      `)
+      .select(
+        `
+      id,
+      loading_date,
+      planned_start_time,
+      planned_end_time,
+      do_master:do_id (id, do_number, vehicle_no)
+    `,
+      )
       .eq("id", taskId)
       .single()
 
@@ -248,11 +252,13 @@ export default function LoadingTimerContent() {
 
     const { data: productRows, error: prodError } = await supabase
       .from("do_master_products")
-      .select(`
-        product_id,
-        quantity,
-        product (name, unit_weight)
-      `)
+      .select(
+        `
+      product_id,
+      quantity,
+      product (name, unit_weight)
+    `,
+      )
       .eq("do_master_id", doMaster.id)
 
     if (prodError) {
@@ -270,7 +276,6 @@ export default function LoadingTimerContent() {
         selectedDate: null,
         product: Array.isArray(row.product) ? row.product[0] : row.product,
       }))
-
       setProducts(initialProducts)
     }
     setLoading(false)
@@ -287,16 +292,17 @@ export default function LoadingTimerContent() {
     if (!taskId) return
     const { data, error } = await supabase
       .from("loading_task_assignments")
-      .select(`
-        id,
-        loader_id,
-        assigned_at,
-        status,
-        loader:loaders (id, name, is_active, status)
-      `)
+      .select(
+        `
+      id,
+      loader_id,
+      assigned_at,
+      status,
+      loader:loaders (id, name, is_active, status)
+    `,
+      )
       .eq("loading_task_id", taskId)
       .eq("status", "active")
-
     if (error) {
       console.error("Error fetching assigned loaders:", error)
     } else {
@@ -321,7 +327,6 @@ export default function LoadingTimerContent() {
       .eq("is_active", true)
       .eq("status", "available")
       .order("name")
-
     if (error) {
       console.error("Error fetching loaders:", error)
       toast.error("Failed to load available team members")
@@ -349,7 +354,6 @@ export default function LoadingTimerContent() {
         loader_id: loader.id,
         status: "active",
       })
-
       if (assignmentError) {
         console.error("Error adding loader assignment:", assignmentError)
         toast.error("Failed to add team member")
@@ -364,7 +368,6 @@ export default function LoadingTimerContent() {
           current_task_id: Number(taskId),
         })
         .eq("id", loader.id)
-
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -376,7 +379,6 @@ export default function LoadingTimerContent() {
         activity_type: "assigned",
         notes: `Assigned to loading task ${taskId}`,
       })
-
       if (logError) {
         console.error("Error logging activity:", logError)
       }
@@ -413,7 +415,6 @@ export default function LoadingTimerContent() {
         .eq("loading_task_id", Number(taskId))
         .eq("loader_id", loaderId)
         .eq("status", "active")
-
       if (assignmentError) {
         console.error("Error removing loader assignment:", assignmentError)
         toast.error("Failed to remove team member")
@@ -428,7 +429,6 @@ export default function LoadingTimerContent() {
           current_task_id: null,
         })
         .eq("id", loaderId)
-
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -440,7 +440,6 @@ export default function LoadingTimerContent() {
         activity_type: "unassigned",
         notes: `Removed from loading task ${taskId}`,
       })
-
       if (logError) {
         console.error("Error logging activity:", logError)
       }
@@ -469,14 +468,17 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
+
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
+
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
         const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
+
         setElapsedTime(
           `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds
             .toString()
@@ -486,6 +488,7 @@ export default function LoadingTimerContent() {
         setElapsedTime("00:00:00")
       }
     }, 1000)
+
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
@@ -597,7 +600,6 @@ export default function LoadingTimerContent() {
       }))
 
       const { error: activityError } = await supabase.from("loader_activity_logs").insert(activityLogs)
-
       if (activityError) {
         console.error("Activity log error:", activityError)
       }
@@ -654,7 +656,9 @@ export default function LoadingTimerContent() {
       toast.error("No task data available")
       return
     }
+
     setIsSubmitting(true)
+
     try {
       const { data: submission, error: submissionError } = await supabase
         .from("loading_task_submissions")
@@ -719,7 +723,6 @@ export default function LoadingTimerContent() {
           "id",
           assignedLoaders.map((al) => al.loader_id),
         )
-
       if (releaseError) {
         console.error("Failed to release loaders:", releaseError)
       }
@@ -734,7 +737,6 @@ export default function LoadingTimerContent() {
         })
         .eq("loading_task_id", taskData.id)
         .eq("status", "active")
-
       if (assignmentUpdateError) {
         console.error("Failed to update assignments:", assignmentUpdateError)
       }
@@ -748,7 +750,6 @@ export default function LoadingTimerContent() {
       }))
 
       const { error: completionLogError } = await supabase.from("loader_activity_logs").insert(completionLogs)
-
       if (completionLogError) {
         console.error("Completion log error:", completionLogError)
       }
@@ -972,229 +973,244 @@ export default function LoadingTimerContent() {
                   History
                 </Button>
               </div>
+              {products.map((product) => {
+                const currentTotalQuantity = product.cumulativeLoaded + product.currentInput
+                const quantityDifference = product.originalQuantity - currentTotalQuantity
+                let quantityStatusText = ""
+                let quantityStatusValue = ""
+                let quantityStatusClass = ""
 
-              {products.map((product) => (
-                <div
-                  key={product.id}
-                  className="bg-white/70 backdrop-blur-xl rounded-2xl shadow-xl border border-white/50 overflow-hidden"
-                >
-                  <button
-                    className="w-full p-4 text-left hover:bg-white/50 transition-all duration-200"
-                    onClick={() => setExpandedProduct(expandedProduct === product.id ? null : product.id)}
+                if (quantityDifference > 0) {
+                  quantityStatusText = "Remaining"
+                  quantityStatusValue = `${quantityDifference} units`
+                  quantityStatusClass = "text-orange-700 bg-orange-50 border-orange-100"
+                } else if (quantityDifference < 0) {
+                  quantityStatusText = "Excess"
+                  quantityStatusValue = `${Math.abs(quantityDifference)} units`
+                  quantityStatusClass = "text-red-700 bg-red-50 border-red-100"
+                } else {
+                  quantityStatusText = "On Target"
+                  quantityStatusValue = "0 units"
+                  quantityStatusClass = "text-green-700 bg-green-50 border-green-100"
+                }
+
+                return (
+                  <div
+                    key={product.id}
+                    className="bg-white/70 backdrop-blur-xl rounded-2xl shadow-xl border border-white/50 overflow-hidden"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-sm font-bold text-gray-900 truncate mb-2">{product.product.name}</h4>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-2 border border-blue-100">
-                            <div className="text-xs text-blue-600 font-medium mb-1">📋 Required</div>
-                            <div className="font-bold text-blue-800 text-sm">{product.originalQuantity}</div>
-                            <div className="text-xs text-blue-600">
-                              {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                    <button
+                      className="w-full p-4 text-left hover:bg-white/50 transition-all duration-200"
+                      onClick={() => setExpandedProduct(expandedProduct === product.id ? null : product.id)}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-bold text-gray-900 truncate mb-2">{product.product.name}</h4>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-2 border border-blue-100">
+                              <div className="text-xs text-blue-600 font-medium mb-1">📋 Required</div>
+                              <div className="font-bold text-blue-800 text-sm">{product.originalQuantity}</div>
+                              <div className="text-xs text-blue-600">
+                                {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                              </div>
+                            </div>
+                            <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl p-2 border border-purple-100">
+                              <div className="text-xs text-purple-600 font-medium mb-1">✅ Loaded</div>
+                              <div className="font-bold text-purple-800 text-sm">{product.cumulativeLoaded}</div>
+                              <div className="text-xs text-purple-600">
+                                {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                              </div>
                             </div>
                           </div>
-                          <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl p-2 border border-purple-100">
-                            <div className="text-xs text-purple-600 font-medium mb-1">✅ Loaded</div>
-                            <div className="font-bold text-purple-800 text-sm">{product.cumulativeLoaded}</div>
-                            <div className="text-xs text-purple-600">
-                              {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                          {/* New: Quantity Status */}
+                          <div className={`mt-3 rounded-xl p-2 border ${quantityStatusClass}`}>
+                            <div className="text-xs text-gray-600 font-medium mb-1">Quantity Status</div>
+                            <div className="font-bold text-sm">
+                              {quantityStatusText}: {quantityStatusValue}
                             </div>
                           </div>
                         </div>
-                        {/* Total Progress Bar */}
-                        <div className="mt-3">
-                          <div className="flex justify-between text-xs text-gray-600 mb-1">
-                            <span>Progress</span>
-                            <span>
-                              {(
-                                ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) *
-                                100
-                              ).toFixed(1)}
-                              %
-                            </span>
-                          </div>
-                          <div className="w-full bg-gray-200 rounded-full h-2">
-                            <div
-                              className="bg-gradient-to-r from-blue-500 to-purple-600 h-2 rounded-full transition-all duration-300"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  ((product.cumulativeLoaded + product.currentInput) / product.originalQuantity) * 100,
-                                )}%`,
-                              }}
-                            ></div>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 ml-3">
-                        <div
-                          className={`px-2 py-1 rounded-xl text-xs font-bold shadow-sm ${
-                            product.cumulativeLoaded + product.currentInput === product.originalQuantity
-                              ? "bg-gradient-to-r from-green-400 to-emerald-500 text-white"
-                              : product.cumulativeLoaded + product.currentInput > product.originalQuantity
-                                ? "bg-gradient-to-r from-orange-400 to-amber-500 text-white"
-                                : "bg-gradient-to-r from-blue-400 to-indigo-500 text-white"
-                          }`}
-                        >
-                          {product.cumulativeLoaded + product.currentInput === product.originalQuantity
-                            ? "✓ Complete"
-                            : product.cumulativeLoaded + product.currentInput > product.originalQuantity
-                              ? "↗ Over"
-                              : "⏳ Loading"}
-                        </div>
-                        <ChevronDown
-                          className={`h-5 w-5 text-gray-400 transition-transform duration-200 ${expandedProduct === product.id ? "rotate-180" : ""}`}
-                        />
-                      </div>
-                    </div>
-                  </button>
-
-                  {expandedProduct === product.id && (
-                    <div className="px-4 pb-4 space-y-4 border-t border-gray-200/50 bg-white/30">
-                      {/* Enhanced Current Input */}
-                      <div>
-                        <Label className="text-xs text-gray-600 font-medium mb-2 block">Current Loading Quantity</Label>
-                        <div className="relative">
-                          <Input
-                            type="number"
-                            inputMode="numeric"
-                            value={product.currentInput === 0 ? "" : product.currentInput}
-                            onChange={(e) => handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)}
-                            className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
-                            min="0"
-                            step="1"
-                            placeholder="Enter amount to load"
-                          />
-                          <div className="absolute -bottom-6 left-0 right-0 text-center">
-                            <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
-                              Unit Weight: {product.product.unit_weight} kg each
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Enhanced Shift and Date */}
-                      <div className="grid grid-cols-2 gap-3 mt-8">
-                        <div>
-                          <Label className="text-xs text-gray-600 font-medium mb-2 block">Shift</Label>
-                          <Select
-                            value={product.selectedShift || ""}
-                            onValueChange={(value) => handleProductShiftChange(product.id, value)}
+                        <div className="flex items-center gap-3 ml-3">
+                          <div
+                            className={`px-2 py-1 rounded-xl text-xs font-bold shadow-sm ${
+                              currentTotalQuantity === product.originalQuantity
+                                ? "bg-gradient-to-r from-green-400 to-emerald-500 text-white"
+                                : currentTotalQuantity > product.originalQuantity
+                                  ? "bg-gradient-to-r from-orange-400 to-amber-500 text-white"
+                                  : "bg-gradient-to-r from-blue-400 to-indigo-500 text-white"
+                            }`}
                           >
-                            <SelectTrigger className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80">
-                              <SelectValue placeholder="Select Shift" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {shifts.map((shift) => (
-                                <SelectItem key={shift.id} value={shift.id.toString()}>
-                                  {shift.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div>
-                          <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
-                          <Input
-                            type="date"
-                            value={product.selectedDate || ""}
-                            onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                            className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
-                            max={new Date().toISOString().split("T")[0]}
+                            {currentTotalQuantity === product.originalQuantity
+                              ? "✓ Complete"
+                              : currentTotalQuantity > product.originalQuantity
+                                ? "↗ Over"
+                                : "⏳ Loading"}
+                          </div>
+                          <ChevronDown
+                            className={`h-5 w-5 text-gray-400 transition-transform duration-200 ${expandedProduct === product.id ? "rotate-180" : ""}`}
                           />
                         </div>
                       </div>
-
-                      {/* Team Members Info */}
-                      {assignedLoaders.length > 0 && (
-                        <div className="mt-4 p-3 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
-                          <div className="text-xs text-blue-700 font-medium mb-2">
-                            📊 Contribution will be divided among {assignedLoaders.length} team members:
-                          </div>
-                          <div className="text-xs text-blue-600">
-                            Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)} units
-                            {product.currentInput % assignedLoaders.length > 0 &&
-                              ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
+                    </button>
+                    {expandedProduct === product.id && (
+                      <div className="px-4 pb-4 space-y-4 border-t border-gray-200/50 bg-white/30">
+                        {/* Enhanced Current Input */}
+                        <div>
+                          <Label className="text-xs text-gray-600 font-medium mb-2 block">
+                            Current Loading Quantity
+                          </Label>
+                          <div className="relative">
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              value={product.currentInput === 0 ? "" : product.currentInput}
+                              onChange={(e) =>
+                                handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)
+                              }
+                              className="h-12 text-center font-bold text-lg rounded-xl border-2 border-green-300 bg-gradient-to-r from-green-50 to-emerald-50 text-green-800 transition-all duration-200"
+                              min="0"
+                              step="1"
+                              placeholder="Enter amount to load"
+                            />
+                            <div className="absolute -bottom-6 left-0 right-0 text-center">
+                              <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
+                                Unit Weight: {product.product.unit_weight} kg each
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      )}
 
-                      {/* Individual Product Snapshot Button */}
-                      <div className="mt-4">
-                        <Dialog
-                          open={productSnapshotStates[product.id]?.showConfirm || false}
-                          onOpenChange={(open) =>
-                            setProductSnapshotStates((prev) => ({
-                              ...prev,
-                              [product.id]: { ...prev[product.id], showConfirm: open },
-                            }))
-                          }
-                        >
-                          <DialogTrigger asChild>
-                            <Button
-                              className={`w-full h-10 rounded-xl font-bold text-sm transition-all duration-200 ${
-                                canTakeProductSnapshot(product)
-                                  ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl"
-                                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                              }`}
-                              disabled={!canTakeProductSnapshot(product)}
+                        {/* Enhanced Shift and Date */}
+                        <div className="grid grid-cols-2 gap-3 mt-8">
+                          <div>
+                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Shift</Label>
+                            <Select
+                              value={product.selectedShift || ""}
+                              onValueChange={(value) => handleProductShiftChange(product.id, value)}
                             >
-                              <Camera className="h-4 w-4 mr-2" />📸 Take Snapshot ({product.currentInput} units)
-                            </Button>
-                          </DialogTrigger>
-                          <DialogContent className="w-[90vw] max-w-sm mx-auto rounded-2xl">
-                            <DialogHeader>
-                              <DialogTitle className="flex items-center gap-2">
-                                <Camera className="h-5 w-5 text-amber-600" />
-                                Confirm Snapshot
-                              </DialogTitle>
-                            </DialogHeader>
-                            <div className="space-y-4">
-                              <p className="text-sm text-gray-600">
-                                Taking snapshot for <strong>{product.product.name}</strong>
-                              </p>
-                              <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
-                                <div className="text-sm font-medium mb-2">
-                                  Current: {product.currentInput} units (
-                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
-                                </div>
-                                <div className="text-sm text-gray-600 mb-2">
-                                  Shift: {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
-                                </div>
-                                <div className="text-sm text-gray-600 mb-2">Date: {product.selectedDate}</div>
-                                <div className="text-sm text-blue-600 font-medium">
-                                  👥 {assignedLoaders.length} team members will get equal contribution
-                                </div>
-                              </div>
-                              <div className="flex gap-2">
-                                <Button
-                                  variant="outline"
-                                  onClick={() =>
-                                    setProductSnapshotStates((prev) => ({
-                                      ...prev,
-                                      [product.id]: { ...prev[product.id], showConfirm: false },
-                                    }))
-                                  }
-                                  className="flex-1 rounded-xl"
-                                >
-                                  Cancel
-                                </Button>
-                                <Button
-                                  onClick={() => handleTakeProductSnapshot(product.id)}
-                                  disabled={productSnapshotStates[product.id]?.isTaking || false}
-                                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 rounded-xl"
-                                >
-                                  {productSnapshotStates[product.id]?.isTaking ? "Taking..." : "Confirm"}
-                                </Button>
-                              </div>
+                              <SelectTrigger className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80">
+                                <SelectValue placeholder="Select Shift" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {shifts.map((shift) => (
+                                  <SelectItem key={shift.id} value={shift.id.toString()}>
+                                    {shift.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div>
+                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
+                            <Input
+                              type="date"
+                              value={product.selectedDate || ""}
+                              onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                              className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
+                              max={new Date().toISOString().split("T")[0]}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Team Members Info */}
+                        {assignedLoaders.length > 0 && (
+                          <div className="mt-4 p-3 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
+                            <div className="text-xs text-blue-700 font-medium mb-2">
+                              📊 Contribution will be divided among {assignedLoaders.length} team members:
                             </div>
-                          </DialogContent>
-                        </Dialog>
+                            <div className="text-xs text-blue-600">
+                              Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)} units
+                              {product.currentInput % assignedLoaders.length > 0 &&
+                                ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Individual Product Snapshot Button */}
+                        <div className="mt-4">
+                          <Dialog
+                            open={productSnapshotStates[product.id]?.showConfirm || false}
+                            onOpenChange={(open) =>
+                              setProductSnapshotStates((prev) => ({
+                                ...prev,
+                                [product.id]: { ...prev[product.id], showConfirm: open },
+                              }))
+                            }
+                          >
+                            <DialogTrigger asChild>
+                              <Button
+                                className={`w-full h-10 rounded-xl font-bold text-sm transition-all duration-200 ${
+                                  canTakeProductSnapshot(product)
+                                    ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl"
+                                    : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                                }`}
+                                disabled={!canTakeProductSnapshot(product)}
+                              >
+                                <Camera className="h-4 w-4 mr-2" />📸 Take Snapshot ({product.currentInput} units)
+                              </Button>
+                            </DialogTrigger>
+                            <DialogContent className="w-[90vw] max-w-sm mx-auto rounded-2xl">
+                              <DialogHeader>
+                                <DialogTitle className="flex items-center gap-2">
+                                  <Camera className="h-5 w-5 text-amber-600" />
+                                  Confirm Snapshot
+                                </DialogTitle>
+                              </DialogHeader>
+                              <div className="space-y-4">
+                                <p className="text-sm text-gray-600">
+                                  Taking snapshot for <strong>{product.product.name}</strong>
+                                </p>
+                                <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
+                                  <div className="text-sm font-medium mb-2">
+                                    Current: {product.currentInput} units (
+                                    {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                  </div>
+                                  {/* Add Old Quantity */}
+                                  <div className="text-sm text-gray-600 mb-2">
+                                    Old Quantity: {product.cumulativeLoaded} units
+                                  </div>
+                                  {/* Add Updated Quantity */}
+                                  <div className="text-sm font-medium text-gray-800 mb-2">
+                                    Updated Quantity: {product.cumulativeLoaded + product.currentInput} units
+                                  </div>
+                                  <div className="text-sm text-gray-600 mb-2">
+                                    Shift: {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
+                                  </div>
+                                  <div className="text-sm text-gray-600 mb-2">Date: {product.selectedDate}</div>
+                                  <div className="text-sm text-blue-600 font-medium">
+                                    👥 {assignedLoaders.length} team members will get equal contribution
+                                  </div>
+                                </div>
+                                <div className="flex gap-2">
+                                  <Button
+                                    variant="outline"
+                                    onClick={() =>
+                                      setProductSnapshotStates((prev) => ({
+                                        ...prev,
+                                        [product.id]: { ...prev[product.id], showConfirm: false },
+                                      }))
+                                    }
+                                    className="flex-1 rounded-xl"
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    onClick={() => handleTakeProductSnapshot(product.id)}
+                                    disabled={productSnapshotStates[product.id]?.isTaking || false}
+                                    className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 rounded-xl"
+                                  >
+                                    {productSnapshotStates[product.id]?.isTaking ? "Taking..." : "Confirm"}
+                                  </Button>
+                                </div>
+                              </div>
+                            </DialogContent>
+                          </Dialog>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    )}
+                  </div>
+                )
+              })}
             </div>
 
             {/* Enhanced Snapshots History */}
@@ -1318,11 +1334,7 @@ export default function LoadingTimerContent() {
               >
                 {isSubmitting ? "Submitting..." : "📤 Submit Task"}
               </Button>
-              {/* <Link href="/dashboard" className="flex-1">
-                <Button className="w-full h-12 bg-gradient-to-r from-green-500 via-emerald-600 to-teal-600 hover:from-green-600 hover:via-emerald-700 hover:to-teal-700 rounded-xl font-bold text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-200">
-                  ✅ Complete
-                </Button>
-              </Link> */}
+              {/* <Link href="/dashboard" className="flex-1">                <Button className="w-full h-12 bg-gradient-to-r from-green-500 via-emerald-600 to-teal-600 hover:from-green-600 hover:via-emerald-700 hover:to-teal-700 rounded-xl font-bold text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-200">                  ✅ Complete                </Button>              </Link> */}
             </div>
           </div>
 
@@ -1565,6 +1577,10 @@ export default function LoadingTimerContent() {
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Product</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[8%]">Required</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[8%]">Loaded</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">
+                                  Status/Variance
+                                </th>{" "}
+                                {/* New TH */}
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Current Input</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Date</th>
@@ -1574,181 +1590,209 @@ export default function LoadingTimerContent() {
                             </thead>
                             <tbody>
                               {products.length > 0 ? (
-                                products.map((product, idx) => (
-                                  <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
-                                    <td className="px-3 py-3">
-                                      <div className="font-medium text-gray-900 text-sm">{product.product.name}</div>
-                                      <div className="w-full bg-gray-200 rounded-full h-1.5 mt-1">
-                                        <div
-                                          className="bg-gradient-to-r from-blue-500 to-purple-600 h-1.5 rounded-full transition-all duration-300"
-                                          style={{
-                                            width: `${Math.min(
-                                              100,
-                                              ((product.cumulativeLoaded + product.currentInput) /
-                                                product.originalQuantity) *
-                                                100,
-                                            )}%`,
-                                          }}
-                                        ></div>
-                                      </div>
-                                      {assignedLoaders.length > 0 && product.currentInput > 0 && (
-                                        <div className="text-xs text-blue-600 mt-1">
-                                          Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)}{" "}
-                                          units
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
-                                        {product.originalQuantity}
-                                      </div>
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <div className="text-purple-700 bg-purple-50 px-2 py-2 rounded text-center text-sm font-medium">
-                                        {product.cumulativeLoaded}
-                                      </div>
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <Input
-                                        type="number"
-                                        value={product.currentInput === 0 ? "" : product.currentInput}
-                                        onChange={(e) =>
-                                          handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)
-                                        }
-                                        className="w-full max-w-[100px] text-center text-sm border-2 border-green-300 bg-green-50 text-green-800"
-                                        min="0"
-                                        placeholder="0"
-                                      />
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <Select
-                                        value={product.selectedShift || ""}
-                                        onValueChange={(value) => handleProductShiftChange(product.id, value)}
-                                      >
-                                        <SelectTrigger className="w-full max-w-[120px] text-sm">
-                                          <SelectValue placeholder="Shift" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          {shifts.map((shift) => (
-                                            <SelectItem key={shift.id} value={shift.id.toString()}>
-                                              {shift.name}
-                                            </SelectItem>
-                                          ))}
-                                        </SelectContent>
-                                      </Select>
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <Input
-                                        type="date"
-                                        value={product.selectedDate || ""}
-                                        onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                                        className="w-full max-w-[140px] text-sm"
-                                        max={new Date().toISOString().split("T")[0]}
-                                      />
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <div className="text-sm space-y-1">
-                                        <div className="font-medium text-gray-900">
-                                          {(
-                                            (product.cumulativeLoaded + product.currentInput) *
-                                            product.product.unit_weight
-                                          ).toFixed(1)}{" "}
-                                          kg
-                                        </div>
-                                        <div className="text-xs text-purple-600">
-                                          Loaded: {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)}{" "}
-                                          kg
-                                        </div>
-                                      </div>
-                                    </td>
-                                    <td className="px-3 py-3">
-                                      <Dialog
-                                        open={productSnapshotStates[product.id]?.showConfirm || false}
-                                        onOpenChange={(open) =>
-                                          setProductSnapshotStates((prev) => ({
-                                            ...prev,
-                                            [product.id]: { ...prev[product.id], showConfirm: open },
-                                          }))
-                                        }
-                                      >
-                                        <DialogTrigger asChild>
-                                          <Button
-                                            size="sm"
-                                            className={`text-xs ${
-                                              canTakeProductSnapshot(product)
-                                                ? "bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white"
-                                                : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                                            }`}
-                                            disabled={!canTakeProductSnapshot(product)}
-                                          >
-                                            <Camera className="h-3 w-3 mr-1" />
-                                            Snapshot
-                                          </Button>
-                                        </DialogTrigger>
-                                        <DialogContent className="max-w-md">
-                                          <DialogHeader>
-                                            <DialogTitle className="flex items-center gap-2">
-                                              <Camera className="h-5 w-5 text-amber-600" />
-                                              Confirm Snapshot
-                                            </DialogTitle>
-                                          </DialogHeader>
-                                          <div className="space-y-4">
-                                            <div className="text-sm text-gray-600">
-                                              <p>
-                                                Taking snapshot for <strong>{product.product.name}</strong>
-                                              </p>
-                                            </div>
-                                            <div className="bg-gray-50 rounded-lg p-3">
-                                              <div className="text-sm font-medium mb-2">
-                                                Current: {product.currentInput} units (
-                                                {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
-                                              </div>
-                                              <div className="text-sm text-gray-600 mb-2">
-                                                Shift:{" "}
-                                                {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
-                                              </div>
-                                              <div className="text-sm text-gray-600 mb-2">
-                                                Date: {product.selectedDate}
-                                              </div>
-                                              <div className="text-sm text-blue-600 font-medium">
-                                                👥 {assignedLoaders.length} team members will get equal contribution
-                                              </div>
-                                              {assignedLoaders.length > 0 && (
-                                                <div className="text-xs text-blue-500 mt-1">
-                                                  Each member: ~
-                                                  {Math.floor(product.currentInput / assignedLoaders.length)} units
-                                                  {product.currentInput % assignedLoaders.length > 0 &&
-                                                    ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
-                                                </div>
-                                              )}
-                                            </div>
-                                            <div className="flex gap-2">
-                                              <Button
-                                                variant="outline"
-                                                onClick={() =>
-                                                  setProductSnapshotStates((prev) => ({
-                                                    ...prev,
-                                                    [product.id]: { ...prev[product.id], showConfirm: false },
-                                                  }))
-                                                }
-                                                className="flex-1"
-                                              >
-                                                Cancel
-                                              </Button>
-                                              <Button
-                                                onClick={() => handleTakeProductSnapshot(product.id)}
-                                                disabled={productSnapshotStates[product.id]?.isTaking || false}
-                                                className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700"
-                                              >
-                                                {productSnapshotStates[product.id]?.isTaking ? "Taking..." : "Confirm"}
-                                              </Button>
-                                            </div>
+                                products.map((product, idx) => {
+                                  const currentTotalQuantity = product.cumulativeLoaded + product.currentInput
+                                  const quantityDifference = product.originalQuantity - currentTotalQuantity
+                                  let quantityStatusText = ""
+                                  let quantityStatusValue = ""
+                                  let quantityTextColorClass = ""
+
+                                  if (quantityDifference > 0) {
+                                    quantityStatusText = "Remaining"
+                                    quantityStatusValue = `${quantityDifference} units`
+                                    quantityTextColorClass = "text-orange-700"
+                                  } else if (quantityDifference < 0) {
+                                    quantityStatusText = "Excess"
+                                    quantityStatusValue = `${Math.abs(quantityDifference)} units`
+                                    quantityTextColorClass = "text-red-700"
+                                  } else {
+                                    quantityStatusText = "On Target"
+                                    quantityStatusValue = "0 units"
+                                    quantityTextColorClass = "text-green-700"
+                                  }
+
+                                  return (
+                                    <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
+                                      <td className="px-3 py-3">
+                                        <div className="font-medium text-gray-900 text-sm">{product.product.name}</div>
+                                        {assignedLoaders.length > 0 && product.currentInput > 0 && (
+                                          <div className="text-xs text-blue-600 mt-1">
+                                            Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)}{" "}
+                                            units
                                           </div>
-                                        </DialogContent>
-                                      </Dialog>
-                                    </td>
-                                  </tr>
-                                ))
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
+                                          {product.originalQuantity}
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <div className="text-purple-700 bg-purple-50 px-2 py-2 rounded text-center text-sm font-medium">
+                                          {product.cumulativeLoaded}
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <div className={`text-center text-sm font-medium ${quantityTextColorClass}`}>
+                                          {quantityStatusText}
+                                        </div>
+                                        <div className={`text-center text-xs ${quantityTextColorClass}`}>
+                                          {quantityStatusValue}
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <Input
+                                          type="number"
+                                          value={product.currentInput === 0 ? "" : product.currentInput}
+                                          onChange={(e) =>
+                                            handleCurrentInputChange(product.id, Number.parseInt(e.target.value) || 0)
+                                          }
+                                          className="w-full max-w-[100px] text-center text-sm border-2 border-green-300 bg-green-50 text-green-800"
+                                          min="0"
+                                          placeholder="0"
+                                        />
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <Select
+                                          value={product.selectedShift || ""}
+                                          onValueChange={(value) => handleProductShiftChange(product.id, value)}
+                                        >
+                                          <SelectTrigger className="w-full max-w-[120px] text-sm">
+                                            <SelectValue placeholder="Shift" />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            {shifts.map((shift) => (
+                                              <SelectItem key={shift.id} value={shift.id.toString()}>
+                                                {shift.name}
+                                              </SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <Input
+                                          type="date"
+                                          value={product.selectedDate || ""}
+                                          onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                          className="w-full max-w-[140px] text-sm"
+                                          max={new Date().toISOString().split("T")[0]}
+                                        />
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <div className="text-sm space-y-1">
+                                          <div className="font-medium text-gray-900">
+                                            {(
+                                              (product.cumulativeLoaded + product.currentInput) *
+                                              product.product.unit_weight
+                                            ).toFixed(1)}{" "}
+                                            kg
+                                          </div>
+                                          <div className="text-xs text-purple-600">
+                                            Loaded:{" "}
+                                            {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                          </div>
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-3">
+                                        <Dialog
+                                          open={productSnapshotStates[product.id]?.showConfirm || false}
+                                          onOpenChange={(open) =>
+                                            setProductSnapshotStates((prev) => ({
+                                              ...prev,
+                                              [product.id]: { ...prev[product.id], showConfirm: open },
+                                            }))
+                                          }
+                                        >
+                                          <DialogTrigger asChild>
+                                            <Button
+                                              size="sm"
+                                              className={`text-xs ${
+                                                canTakeProductSnapshot(product)
+                                                  ? "bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white"
+                                                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                                              }`}
+                                              disabled={!canTakeProductSnapshot(product)}
+                                            >
+                                              <Camera className="h-3 w-3 mr-1" />
+                                              Snapshot
+                                            </Button>
+                                          </DialogTrigger>
+                                          <DialogContent className="max-w-md">
+                                            <DialogHeader>
+                                              <DialogTitle className="flex items-center gap-2">
+                                                <Camera className="h-5 w-5 text-amber-600" />
+                                                Confirm Snapshot
+                                              </DialogTitle>
+                                            </DialogHeader>
+                                            <div className="space-y-4">
+                                              <div className="text-sm text-gray-600">
+                                                <p>
+                                                  Taking snapshot for <strong>{product.product.name}</strong>
+                                                </p>
+                                              </div>
+                                              <div className="bg-gray-50 rounded-lg p-3">
+                                                <div className="text-sm font-medium mb-2">
+                                                  Current: {product.currentInput} units (
+                                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                                </div>
+                                                {/* Add Old Quantity */}
+                                                <div className="text-sm text-gray-600 mb-2">
+                                                  Old Quantity: {product.cumulativeLoaded} units
+                                                </div>
+                                                {/* Add Updated Quantity */}
+                                                <div className="text-sm font-medium text-gray-800 mb-2">
+                                                  Updated Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
+                                                  units
+                                                </div>
+                                                <div className="text-sm text-gray-600 mb-2">
+                                                  Shift:{" "}
+                                                  {shifts.find((s) => s.id.toString() === product.selectedShift)?.name}
+                                                </div>
+                                                <div className="text-sm text-gray-600 mb-2">
+                                                  Date: {product.selectedDate}
+                                                </div>
+                                                <div className="text-sm text-blue-600 font-medium">
+                                                  👥 {assignedLoaders.length} team members will get equal contribution
+                                                </div>
+                                                {assignedLoaders.length > 0 && (
+                                                  <div className="text-xs text-blue-500 mt-1">
+                                                    Each member: ~
+                                                    {Math.floor(product.currentInput / assignedLoaders.length)} units
+                                                    {product.currentInput % assignedLoaders.length > 0 &&
+                                                      ` (${product.currentInput % assignedLoaders.length} extra distributed)`}
+                                                  </div>
+                                                )}
+                                              </div>
+                                              <div className="flex gap-2">
+                                                <Button
+                                                  variant="outline"
+                                                  onClick={() =>
+                                                    setProductSnapshotStates((prev) => ({
+                                                      ...prev,
+                                                      [product.id]: { ...prev[product.id], showConfirm: false },
+                                                    }))
+                                                  }
+                                                  className="flex-1"
+                                                >
+                                                  Cancel
+                                                </Button>
+                                                <Button
+                                                  onClick={() => handleTakeProductSnapshot(product.id)}
+                                                  disabled={productSnapshotStates[product.id]?.isTaking || false}
+                                                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700"
+                                                >
+                                                  {productSnapshotStates[product.id]?.isTaking
+                                                    ? "Taking..."
+                                                    : "Confirm"}
+                                                </Button>
+                                              </div>
+                                            </div>
+                                          </DialogContent>
+                                        </Dialog>
+                                      </td>
+                                    </tr>
+                                  )
+                                })
                               ) : (
                                 <tr>
                                   <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
@@ -1862,6 +1906,11 @@ export default function LoadingTimerContent() {
                     >
                       {isSubmitting ? "Submitting..." : "Submit Task"}
                     </Button>
+                    <Link href="/dashboard" className="w-full block">
+                      <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700">
+                        Complete & Return
+                      </Button>
+                    </Link>
                   </div>
                 </div>
               </div>
