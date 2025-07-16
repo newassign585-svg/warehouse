@@ -3,8 +3,7 @@
 import * as React from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-// Removed ScrollArea import as we're replacing it
-import { Package, CheckCircle, History } from "lucide-react"
+import { Package, CheckCircle } from "lucide-react"
 
 // Re-using interfaces from loading-timer-content.tsx
 interface TaskData {
@@ -30,6 +29,7 @@ interface Product {
   product: {
     name: string
     unit_weight: number
+    unit: string // Ensure this is included
   }
 }
 
@@ -65,6 +65,7 @@ interface Snapshot {
     product: {
       name: string
       unit_weight: number
+      unit: string // Ensure this is included
     }
   }[]
 }
@@ -79,6 +80,7 @@ interface FinalProductSummary {
   varianceQuantity: number
   varianceWeight: string
   status: string
+  unit: string // Add unit to FinalProductSummary
 }
 
 interface SubmissionReportModalProps {
@@ -131,11 +133,53 @@ export default function SubmissionReportModal({
           varianceQuantity: varianceQuantity,
           varianceWeight: varianceWeight.toFixed(2),
           status: status,
+          unit: product.product.unit, // Pass the unit
         }
       })
       setFinalProductSummary(summary)
     }
   }, [products])
+
+  const overallStatus = React.useMemo(() => {
+    if (finalProductSummary.length === 0) return null
+
+    let hasUnder = false
+    let hasOver = false
+    let allComplete = true
+
+    for (const product of finalProductSummary) {
+      if (product.status === "Under") {
+        hasUnder = true
+        allComplete = false
+      } else if (product.status === "Over") {
+        hasOver = true
+        allComplete = false
+      } else if (product.status !== "Complete") {
+        allComplete = false
+      }
+    }
+
+    if (hasUnder && hasOver) return "Mixed Status"
+    if (hasUnder) return "Underloaded"
+    if (hasOver) return "Overloaded"
+    if (allComplete) return "Complete"
+    return null
+  }, [finalProductSummary])
+
+  const statusMessage = React.useMemo(() => {
+    switch (overallStatus) {
+      case "Complete":
+        return { text: "All products loaded successfully!", color: "text-green-400" }
+      case "Underloaded":
+        return { text: "Attention: Some products are underloaded.", color: "text-red-400" }
+      case "Overloaded":
+        return { text: "Attention: Some products are overloaded.", color: "text-orange-400" }
+      case "Mixed Status":
+        return { text: "Attention: Mixed loading status (under/overloaded).", color: "text-yellow-400" }
+      default:
+        return null
+    }
+  }, [overallStatus])
 
   if (!taskData) return null
 
@@ -148,8 +192,8 @@ export default function SubmissionReportModal({
             Confirm Task Submission
           </DialogTitle>
           <p className="text-blue-100 text-sm">Review the loading task details before final submission.</p>
+          {statusMessage && <p className={`text-sm font-semibold mt-2 ${statusMessage.color}`}>{statusMessage.text}</p>}
         </DialogHeader>
-        {/* Replaced ScrollArea with a custom div for scrolling */}
         <div className="flex-1 p-6 overflow-y-auto">
           <div className="space-y-6">
             {/* Final Loaded Products Table (kept as requested) */}
@@ -164,16 +208,20 @@ export default function SubmissionReportModal({
                     <thead className="text-xs text-gray-700 uppercase bg-gray-50">
                       <tr>
                         <th scope="col" className="px-4 py-3">
-                          S.No.
+                          No
                         </th>
                         <th scope="col" className="px-4 py-3">
                           Product
                         </th>
                         <th scope="col" className="px-4 py-3 text-center">
-                          Required
-                        </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Loaded
+                          <div className="flex flex-col items-center">
+                            <span>Loaded</span>
+                            <div className="w-full border-b border-gray-300 my-1" />
+                            <span>Required</span>
+                            <span className="text-[0.65rem] text-gray-400 mt-1">
+                              ({finalProductSummary[0]?.unit || "units"})
+                            </span>
+                          </div>
                         </th>
                         <th scope="col" className="px-4 py-3 text-center">
                           Variance
@@ -189,12 +237,21 @@ export default function SubmissionReportModal({
                           <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{product.sno}</td>
                           <td className="px-4 py-3">{product.productName}</td>
                           <td className="px-4 py-3 text-center">
-                            {product.originalQuantity} units
-                            <br />({product.originalWeight} kg)
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            {product.totalQuantityLoaded} units
-                            <br />({product.totalWeightLoaded} kg)
+                            <div className="flex flex-col items-center">
+                              <span
+                                className={
+                                  product.totalQuantityLoaded === product.originalQuantity
+                                    ? "text-green-700 font-bold"
+                                    : product.totalQuantityLoaded < product.originalQuantity
+                                      ? "text-red-700 font-bold"
+                                      : "text-gray-700 font-bold"
+                                }
+                              >
+                                {product.totalQuantityLoaded}
+                              </span>
+                              <div className="w-full border-b border-gray-200 my-1" />
+                              <span>{product.originalQuantity}</span>
+                            </div>
                           </td>
                           <td
                             className={`px-4 py-3 text-center font-medium ${
@@ -205,8 +262,7 @@ export default function SubmissionReportModal({
                                   : "text-red-700"
                             }`}
                           >
-                            {product.varianceQuantity} units
-                            <br />({product.varianceWeight} kg)
+                            {product.varianceQuantity} {product.unit}
                           </td>
                           <td className="px-4 py-3 text-center">
                             <span
@@ -230,9 +286,8 @@ export default function SubmissionReportModal({
                 <p className="text-sm text-gray-500 italic">No products loaded yet.</p>
               )}
             </div>
-
-            {/* Snapshot History Table */}
-            <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-200">
+            {/* Snapshot History Table - Uncomment if needed */}
+            {/* <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-200">
               <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2">
                 <History className="h-5 w-5 text-indigo-600" />
                 Product Snapshot History
@@ -288,7 +343,7 @@ export default function SubmissionReportModal({
               ) : (
                 <p className="text-sm text-gray-500 italic">No snapshots recorded yet.</p>
               )}
-            </div>
+            </div> */}
           </div>
         </div>
         <DialogFooter className="bg-gray-50 p-4 flex flex-col sm:flex-row sm:justify-end gap-3 border-t border-gray-200">
