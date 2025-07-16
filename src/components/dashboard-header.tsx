@@ -106,18 +106,22 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
   }
 
   return (
-    <div className="flex items-center justify-between px-6 py-5 bg-white border-b border-gray-200">
-      <div className="flex items-center space-x-4">
-        <div className="md:hidden w-12" /> {/* Spacer for mobile hamburger */}
-        <div>
-          <h1 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-            {title}
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">Manage your operations efficiently</p>
-        </div>
+    <div className="flex items-center justify-between px-4 py-4 sm:px-6 sm:py-5 bg-white border-b border-gray-200">
+      {/* Left spacer to balance the right-aligned buttons for centering the title */}
+      <div className="w-20 sm:w-24 flex-shrink-0"></div>
+
+      {/* Centered Title and Subtitle */}
+      <div className="flex-1 text-center min-w-0 px-2">
+        <h1 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent whitespace-nowrap overflow-hidden text-ellipsis">
+          {title}
+        </h1>
+        <p className="text-sm text-gray-500 mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
+          Manage your operations efficiently
+        </p>
       </div>
 
-      <div className="flex items-center gap-3">
+      {/* Right-aligned buttons (keep existing content) */}
+      <div className="flex items-center gap-3 flex-shrink-0">
         {/* Enhanced Notification Bell with Modal */}
         <Dialog open={showModal} onOpenChange={setShowModal}>
           <DialogTrigger asChild>
@@ -162,7 +166,7 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                   </div>
                   <h3 className="text-lg font-semibold text-gray-800 mb-2">All Caught Up!</h3>
                   <p className="text-gray-500 text-sm">No pending notifications at the moment</p>
-                   <p className="text-gray-400 text-xs mt-1">You&apos;re doing great!</p>
+                  <p className="text-gray-400 text-xs mt-1">You&apos;re doing great!</p>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -239,8 +243,8 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                             </div>
                           )}
                         </CardContent>
-                        {index < notifications.length - 1 && <Separator className="mt-4 mx-6" />}
                       </div>
+                      {index < notifications.length - 1 && <Separator className="mt-4 mx-6" />}
                     </Card>
                   ))}
                 </div>
@@ -268,12 +272,7 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
             <Info className="h-5 w-5 group-hover:scale-110 transition-transform duration-200" />
           </Button>
         </Link>
-
-        {/* Premium Badge
-        <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">
-          <Sparkles className="h-4 w-4 mr-2" />
-          <span className="text-xs font-semibold">Pro</span>
-        </div> */}
+        {/* Premium Badge        <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">          <Sparkles className="h-4 w-4 mr-2" />          <span className="text-xs font-semibold">Pro</span>        </div> */}
       </div>
     </div>
   )

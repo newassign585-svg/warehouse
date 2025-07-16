@@ -284,8 +284,8 @@ export default function DODetailsPage() {
         <div className="print:hidden bg-white border-b border-gray-200 px-6 py-4 flex-shrink-0">
           <div className="flex items-center justify-between">
             <Button onClick={() => router.back()} variant="outline" size="sm" className="flex items-center gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Dashboard
+              {/* <ArrowLeft className="h-4 w-4" />
+              Back to Dashboard */}
             </Button>
             <div className="flex items-center gap-3">
               <Button onClick={handlePrint} className="flex items-center gap-2">
