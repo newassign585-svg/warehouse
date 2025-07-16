@@ -717,7 +717,7 @@ export default function LoadingDetailsContent() {
                                   : "bg-gray-100 text-gray-600"
                               }`}
                             >
-                              {assignment.status.charAt(0).toUpperCase() + assignment.status.slice(1)}
+                              {/* {assignment.status.charAt(0).toUpperCase() + assignment.status.slice(1)} */}
                             </span>
                           </div>
                         </div>
