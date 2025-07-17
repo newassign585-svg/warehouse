@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Card, CardContent } from "@/components/ui/card"
-import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp } from "lucide-react"
+import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2 } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { supabase } from "@/lib/supabaseClient"
 import dayjs from "dayjs"
 
-// Type definitions (keeping the same as before)
+// Type definitions
 interface DOEntry {
   id: number
   do_number: string
@@ -28,38 +28,10 @@ interface DOEntry {
 interface LoadingTaskEntry {
   id: number
   vehicleNo: string
-  // invoiceNo: string
   duration: string
   tonage: number
   status: "in-progress" | "completed"
-}
-
-// ... (keeping all the existing interfaces and fetchLoadingData function the same)
-
-interface SupabaseProduct {
-  unit_weight: number
-}
-
-interface SupabaseDoMasterProduct {
-  quantity: number
-  product: SupabaseProduct | SupabaseProduct[]
-}
-
-interface SupabaseDoMaster {
-  id: number
-  vehicle_no: string
-  do_master_products: SupabaseDoMasterProduct[]
-}
-
-interface SupabaseLoadingForm {
-  id: number
-  supervisor_id: number
-  do_id: number
-  // invoice_number: string
-  planned_start_time: string
-  planned_end_time: string
-  is_active: boolean
-  do_master: SupabaseDoMaster | SupabaseDoMaster[]
+  clientName: string
 }
 
 interface Product {
@@ -75,17 +47,18 @@ interface DoMaster {
   id: number
   vehicle_no: string
   do_master_products: DoMasterProduct[]
+  client_name: string
 }
 
 interface LoadingForm {
   id: number
   supervisor_id: number
   do_id: number
-  // invoice_number: string
   planned_start_time: string
   planned_end_time: string
   is_active: boolean
   do_master: DoMaster
+  submit_time: string | null
 }
 
 interface Supervisor {
@@ -99,10 +72,59 @@ interface LoadingTableProps {
   filterStatus?: "in-progress" | "completed" | "all"
 }
 
+interface DoMasterFetchResult {
+  id: number
+  do_number: string
+  do_date: string
+  vehicle_no: string
+  is_assigned: boolean
+  client: { name: string }[] | null
+}
+
+interface SupabaseProduct {
+  unit_weight: number
+}
+
+interface SupabaseDoMasterProduct {
+  quantity: number
+  product: SupabaseProduct | SupabaseProduct[]
+}
+
+interface SupabaseDoMaster {
+  id: number
+  vehicle_no: string
+  do_master_products: SupabaseDoMasterProduct[]
+  client: { name: string }[] | null
+}
+
+interface SupabaseLoadingForm {
+  id: number
+  supervisor_id: number
+  do_id: number
+  planned_start_time: string
+  planned_end_time: string
+  is_active: boolean
+  do_master: SupabaseDoMaster | SupabaseDoMaster[]
+  loading_task_submissions: { submit_time: string }[]
+}
+
+// Helper function to format duration
+const formatDuration = (minutes: number): string => {
+  if (minutes < 0) return "N/A"
+  if (minutes < 60) {
+    return `${minutes}m`
+  } else {
+    const hours = Math.floor(minutes / 60)
+    const remainingMinutes = minutes % 60
+    return `${hours}h ${remainingMinutes}m`
+  }
+}
+
 export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTaskEntry[]> => {
   const { data: loadingForms, error: loadingError } = await supabase
     .from("loading_tasks")
-    .select(`
+    .select(
+      `
       id,
       supervisor_id,
       do_id,
@@ -117,9 +139,12 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
           product (
             unit_weight
           )
-        )
-      )
-    `)
+        ),
+        client (name)
+      ),
+      loading_task_submissions (submit_time)
+    `
+    )
     .eq("supervisor_id", supervisorId)
 
   if (loadingError) {
@@ -147,7 +172,6 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     })
     .map((form) => {
       const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
-
       const transformedProducts: DoMasterProduct[] = (doMaster.do_master_products || [])
         .filter((product) => {
           const productData = Array.isArray(product.product) ? product.product[0] : product.product
@@ -158,11 +182,19 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
           product: Array.isArray(product.product) ? product.product[0] : product.product,
         }))
 
+      const clientName = doMaster.client && doMaster.client.length > 0 
+        ? doMaster.client[0].name 
+        : "N/A"
+
+      const submitTime =
+        form.loading_task_submissions && form.loading_task_submissions.length > 0
+          ? form.loading_task_submissions[0].submit_time
+          : null
+
       return {
         id: form.id,
         supervisor_id: form.supervisor_id,
         do_id: form.do_id,
-        // invoice_number: form.invoice_number || "",
         planned_start_time: form.planned_start_time,
         planned_end_time: form.planned_end_time,
         is_active: form.is_active,
@@ -170,13 +202,14 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
           id: doMaster.id,
           vehicle_no: doMaster.vehicle_no || "N/A",
           do_master_products: transformedProducts,
+          client_name: clientName,
         },
+        submit_time: submitTime,
       }
     })
 
   const loadingData = transformedForms.map((form) => {
-    const { do_master: doMaster, planned_start_time, planned_end_time, is_active } = form
-
+    const { do_master: doMaster, planned_start_time, planned_end_time, is_active, submit_time } = form
     let tonage = 0
     if (doMaster?.do_master_products) {
       doMaster.do_master_products.forEach((productEntry) => {
@@ -186,17 +219,24 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       })
     }
 
-    const start = dayjs(planned_start_time)
-    const end = dayjs(planned_end_time)
-    const durationMinutes = end.diff(start, "minute")
+    let durationMinutes: number
+    if (!is_active && submit_time) {
+      const start = dayjs(planned_start_time)
+      const end = dayjs(submit_time)
+      durationMinutes = end.diff(start, "minute")
+    } else {
+      const start = dayjs(planned_start_time)
+      const end = dayjs(planned_end_time)
+      durationMinutes = end.diff(start, "minute")
+    }
 
     return {
       id: form.id,
       vehicleNo: doMaster?.vehicle_no ?? "N/A",
-      // invoiceNo: invoice_number,
-      duration: `${durationMinutes}m`,
+      duration: formatDuration(durationMinutes),
       tonage: Math.round(tonage),
-      status: is_active ? ("in-progress" as const) : ("completed" as const),
+      status: (is_active ? "in-progress" : "completed") as "in-progress" | "completed",
+      clientName: doMaster?.client_name ?? "N/A",
     }
   })
 
@@ -243,11 +283,28 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
     const fetchDOs = async () => {
       if (!isWareHouseIncharge) return
       setLoading(true)
-      const { data, error } = await supabase.from("do_master").select("*")
+      const { data, error } = await supabase.from("do_master").select(
+        `
+        id,
+        do_number,
+        do_date,
+        vehicle_no,
+        is_assigned,
+        client (name)
+      `
+      )
       if (error) {
         console.error("Error fetching DOs:", error.message)
       } else {
-        setWarehouseDOData(data as DOEntry[])
+        const transformedData: DOEntry[] = (data as DoMasterFetchResult[]).map((item) => ({
+          id: item.id,
+          do_number: item.do_number,
+          do_date: item.do_date,
+          vehicle_no: item.vehicle_no,
+          is_assigned: item.is_assigned,
+          client_name: item.client?.[0]?.name || "N/A",
+        }))
+        setWarehouseDOData(transformedData)
       }
       setLoading(false)
     }
@@ -257,7 +314,11 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
   const handleAssignClick = async (doEntry: DOEntry) => {
     setSelectedDO(doEntry)
     setAssignModalOpen(true)
-    const { data, error } = await supabase.from("users").select("*").eq("role", "Loading SV").eq("is_active", true)
+    const { data, error } = await supabase
+      .from("users")
+      .select("*")
+      .eq("role", "Loading SV")
+      .eq("is_active", true)
     if (error) {
       console.error("Error fetching supervisors:", error.message)
     } else {
@@ -268,11 +329,12 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
   const assignToSupervisor = async (supervisor: Supervisor) => {
     if (!selectedDO) return
     setAssigning(true)
+    
     const { error: updateError } = await supabase
       .from("do_master")
       .update({ is_assigned: true })
       .eq("id", selectedDO.id)
-
+      
     if (updateError) {
       console.error("Assignment failed:", updateError.message)
       setAssigning(false)
@@ -286,15 +348,35 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
         is_read: false,
       },
     ])
-
+    
     if (notifError) {
       console.error("Notification creation failed:", notifError.message)
     }
 
     setAssignModalOpen(false)
     setSelectedDO(null)
-    const { data } = await supabase.from("do_master").select("*")
-    setWarehouseDOData(data as DOEntry[])
+    
+    const { data } = await supabase.from("do_master").select(
+      `
+      id,
+      do_number,
+      do_date,
+      vehicle_no,
+      is_assigned,
+      client (name)
+    `
+    )
+    
+    const transformedData: DOEntry[] = (data as DoMasterFetchResult[]).map((item) => ({
+      id: item.id,
+      do_number: item.do_number,
+      do_date: item.do_date,
+      vehicle_no: item.vehicle_no,
+      is_assigned: item.is_assigned,
+      client_name: item.client?.[0]?.name || "N/A",
+    }))
+    
+    setWarehouseDOData(transformedData)
     setAssigning(false)
   }
 
@@ -350,13 +432,21 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                         <CardContent className="p-0">
                           <div className="relative">
                             <div
-                              className={`absolute top-0 left-0 w-1 h-full ${row.is_assigned ? "bg-gradient-to-b from-green-400 to-emerald-500" : "bg-gradient-to-b from-amber-400 to-yellow-500"}`}
+                              className={`absolute top-0 left-0 w-1 h-full ${
+                                row.is_assigned
+                                  ? "bg-gradient-to-b from-green-400 to-emerald-500"
+                                  : "bg-gradient-to-b from-amber-400 to-yellow-500"
+                              }`}
                             ></div>
                             <div className="p-5 pl-6">
                               <div className="flex items-start justify-between mb-4">
                                 <div className="flex items-center space-x-4">
                                   <div
-                                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${row.is_assigned ? "bg-gradient-to-br from-green-400 to-emerald-500" : "bg-gradient-to-br from-blue-500 to-indigo-600"}`}
+                                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${
+                                      row.is_assigned
+                                        ? "bg-gradient-to-br from-green-400 to-emerald-500"
+                                        : "bg-gradient-to-br from-blue-500 to-indigo-600"
+                                    }`}
                                   >
                                     <Package className="h-7 w-7 text-white" />
                                   </div>
@@ -391,7 +481,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </Button>
                                 )}
                               </div>
-
                               <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                                 <div className="grid grid-cols-2 gap-3 text-sm">
                                   <div className="space-y-1">
@@ -404,7 +493,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </div>
                                 </div>
                               </div>
-
                               <Link
                                 href={row.is_assigned ? `/loading-timer?id=${row.id}` : `/loading-details?id=${row.id}`}
                                 className="block"
@@ -467,10 +555,10 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </div>
                                   <div>
                                     <h3 className="font-bold text-gray-900 text-base">{row.vehicleNo}</h3>
-                                    {/* <p className="text-xs text-gray-500 flex items-center mt-1">
-                                      <Package className="h-3 w-3 mr-1" />
-                                      Invoice: {row.invoiceNo}
-                                    </p> */}
+                                    <p className="text-xs text-gray-500 flex items-center mt-1">
+                                      <Building2 className="h-3 w-3 mr-1" />
+                                      Client: {row.clientName}
+                                    </p>
                                   </div>
                                 </div>
                                 <Badge
@@ -492,7 +580,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </div>
                                 </Badge>
                               </div>
-
                               <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                                 <div className="grid grid-cols-2 gap-3 text-sm">
                                   <div className="space-y-1">
@@ -511,7 +598,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </div>
                                 </div>
                               </div>
-
                               <Link
                                 href={
                                   row.status === "in-progress"
@@ -541,8 +627,7 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
               </div>
             )}
           </div>
-
-          {/* Desktop Layout - Enhanced */}
+          {/* Desktop Layout */}
           <div className="hidden md:block overflow-hidden rounded-2xl border border-gray-200 shadow-lg">
             <div className="overflow-x-auto">
               <Table>
@@ -584,12 +669,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                             <span>Vehicle No</span>
                           </div>
                         </TableHead>
-                        {/* <TableHead className="font-bold text-white whitespace-nowrap">
-                          <div className="flex items-center space-x-2">
-                            <Package className="h-4 w-4" />
-                            <span>Invoice No</span>
-                          </div>
-                        </TableHead> */}
                         <TableHead className="font-bold text-white whitespace-nowrap">
                           <div className="flex items-center space-x-2">
                             <Clock className="h-4 w-4" />
@@ -675,9 +754,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                               {row.vehicleNo}
                             </Link>
                           </TableCell>
-                          {/* <TableCell className="font-semibold whitespace-nowrap text-gray-900">
-                            {row.invoiceNo}
-                          </TableCell> */}
                           <TableCell className="text-gray-600 whitespace-nowrap font-medium">{row.duration}</TableCell>
                           <TableCell className="font-semibold whitespace-nowrap text-gray-900">{row.tonage}</TableCell>
                           <TableCell className="whitespace-nowrap">
@@ -708,7 +784,6 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
           </div>
         </CardContent>
       </Card>
-
       {/* Enhanced Modal */}
       <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
         <DialogContent className="w-[95vw] max-w-md mx-auto p-0 gap-0 max-h-[90vh] flex flex-col rounded-2xl overflow-hidden">

@@ -16,7 +16,7 @@ import { supabase } from "@/lib/supabaseClient"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import Sidebar from "@/components/sidebar"
-import SubmissionReportModal from "@/components/submission-report-modal" // Import the new modal
+import SubmissionReportModal from "@/components/submission-report-modal"
 
 // Database interfaces
 interface LoadingSnapshot {
@@ -41,7 +41,14 @@ interface TaskData {
   }
 }
 
-interface Product {
+interface ProductDetail {
+  id: number
+  name: string
+  unit_weight: number
+  unit: string
+}
+
+interface ProductState {
   id: string
   product_id: number
   originalQuantity: number
@@ -49,28 +56,25 @@ interface Product {
   cumulativeLoaded: number
   selectedShift: string | null
   selectedDate: string | null
-  product: {
-    name: string
-    unit_weight: number
-    unit: string // Ensure this is included
-  }
+  product: ProductDetail
 }
 
 interface Loader {
   id: number
   name: string
   is_active: boolean
-  status?: string
+  status: "available" | "busy" | "on_break" | "offline"
+  current_task_id: number | null
 }
 
 interface AssignedLoader {
   id: number
   loader_id: number
   assigned_at: string
-  unassigned_at: string | null // Added for removed loaders
-  status: string // 'active', 'removed', 'completed', etc.
+  unassigned_at: string | null
+  status: "active" | "paused" | "completed" | "removed"
   loader: Loader
-  totalTonnageLoaded?: number // Added for calculated tonnage
+  totalTonnageLoaded?: number
 }
 
 interface Shift {
@@ -80,26 +84,30 @@ interface Shift {
   end_time: string
 }
 
+interface SnapshotProduct {
+  product_id: number
+  quantity: number
+  snapshot_date: string
+  product: ProductDetail
+}
+
 interface Snapshot {
   id: number
   snapshot_time: string
   shift_id: number
   shift?: Shift
-  products: {
-    product_id: number
-    quantity: number
-    snapshot_date: string
-    product: {
-      name: string
-      unit_weight: number
-      unit: string // Ensure this is included
-    }
-  }[]
+  products: SnapshotProduct[]
 }
+
+// interface LoaderContribution {
+//   loader_id: number
+//   quantity_loaded: number
+//   product: ProductDetail | null
+// }
 
 export default function LoadingTimerContent() {
   const [taskData, setTaskData] = useState<TaskData | null>(null)
-  const [products, setProducts] = useState<Product[]>([])
+  const [products, setProducts] = useState<ProductState[]>([])
   const [elapsedTime, setElapsedTime] = useState("00:00:00")
   const [loading, setLoading] = useState(true)
   const params = useSearchParams()
@@ -117,19 +125,25 @@ export default function LoadingTimerContent() {
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [showSubmissionModal, setShowSubmissionModal] = useState(false) // New state for modal
+  const [showSubmissionModal, setShowSubmissionModal] = useState(false)
 
   // Individual product snapshot states
-  const [productSnapshotStates, setProductSnapshotStates] = useState<{
-    [key: string]: {
-      showConfirm: boolean
-      isTaking: boolean
-    }
-  }>({})
+  const [productSnapshotStates, setProductSnapshotStates] = useState<Record<string, {
+    showConfirm: boolean
+    isTaking: boolean
+  }>>({})
 
   // Mobile UI state
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
   const router = useRouter()
+
+  // Helper function to normalize Supabase relations
+  const normalizeRelation = <T,>(data: T | T[] | null): T | null => {
+    if (Array.isArray(data)) {
+      return data.length > 0 ? data[0] : null
+    }
+    return data
+  }
 
   // Fetch shifts
   const fetchShifts = useCallback(async () => {
@@ -144,22 +158,21 @@ export default function LoadingTimerContent() {
   // Fetch cumulative loaded amounts from database
   const fetchCumulativeLoaded = useCallback(async () => {
     if (!taskId) return {}
+    
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select("product_id, quantity")
       .eq("loading_task_id", taskId)
+      
     if (error) {
       console.error("Error fetching cumulative loaded:", error)
       return {}
     }
 
-    // Calculate cumulative loaded for each product
-    const productCumulatives: { [key: number]: number } = {}
+    const productCumulatives: Record<number, number> = {}
     data?.forEach((snapshot) => {
-      if (!productCumulatives[snapshot.product_id]) {
-        productCumulatives[snapshot.product_id] = 0
-      }
-      productCumulatives[snapshot.product_id] += snapshot.quantity
+      const current = productCumulatives[snapshot.product_id] || 0
+      productCumulatives[snapshot.product_id] = current + snapshot.quantity
     })
     return productCumulatives
   }, [taskId])
@@ -167,135 +180,155 @@ export default function LoadingTimerContent() {
   // Fetch snapshots and calculate cumulative loaded amounts
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
+    
     const { data, error } = await supabase
       .from("loading_snapshots")
-      .select(
-        `
-      id,
-      snapshot_time,
-      shift_id,
-      quantity,
-      product_id,
-      snapshot_date,
-      product (name, unit_weight, unit),
-      shifts (id, name, start_time, end_time)
-    `,
-      )
+      .select(`
+        id,
+        snapshot_time,
+        shift_id,
+        quantity,
+        product_id,
+        snapshot_date,
+        product:product_id (id, name, unit_weight, unit),
+        shifts (id, name, start_time, end_time)
+      `)
       .eq("loading_task_id", taskId)
       .order("snapshot_time", { ascending: false })
+      
     if (error) {
       console.error("Error fetching snapshots:", error)
-    } else {
-      // Group snapshots by snapshot_time and shift_id for display
-      const groupedSnapshots: { [key: string]: Snapshot } = {}
-      data?.forEach((item) => {
-        const key = `${item.snapshot_time}_${item.shift_id}`
-        if (!groupedSnapshots[key]) {
-          groupedSnapshots[key] = {
-            id: item.id,
-            snapshot_time: item.snapshot_time,
-            shift_id: item.shift_id,
-            shift: Array.isArray(item.shifts) ? item.shifts[0] : item.shifts,
-            products: [],
-          }
-        }
-        groupedSnapshots[key].products.push({
-          product_id: item.product_id,
-          quantity: item.quantity,
-          snapshot_date: item.snapshot_date,
-          product: Array.isArray(item.product) ? item.product[0] : item.product,
-        })
-      })
-      setSnapshots(Object.values(groupedSnapshots))
-
-      // Fetch and update cumulative loaded amounts
-      const productCumulatives = await fetchCumulativeLoaded()
-
-      // Update products with cumulative loaded amounts from database
-      setProducts((prevProducts) =>
-        prevProducts.map((product) => ({
-          ...product,
-          cumulativeLoaded: productCumulatives[product.product_id] || 0,
-        })),
-      )
+      return
     }
+
+    // Group snapshots by snapshot_time and shift_id
+    const groupedSnapshots: Record<string, Snapshot> = {}
+    
+    data?.forEach((item) => {
+      const key = `${item.snapshot_time}_${item.shift_id}`
+      const normalizedProduct = normalizeRelation(item.product)
+      const normalizedShift = normalizeRelation(item.shifts)
+      
+      if (!normalizedProduct) return
+      
+      if (!groupedSnapshots[key]) {
+        groupedSnapshots[key] = {
+          id: item.id,
+          snapshot_time: item.snapshot_time,
+          shift_id: item.shift_id,
+          shift: normalizedShift || undefined,
+          products: []
+        }
+      }
+      
+      groupedSnapshots[key].products.push({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        snapshot_date: item.snapshot_date,
+        product: normalizedProduct
+      })
+    })
+    
+    setSnapshots(Object.values(groupedSnapshots))
+    const productCumulatives = await fetchCumulativeLoaded()
+
+    setProducts(prevProducts => 
+      prevProducts.map(product => ({
+        ...product,
+        cumulativeLoaded: productCumulatives[product.product_id] || 0
+      }))
+    )
   }, [taskId, fetchCumulativeLoaded])
 
-  // Define fetchLoadingDetails as a useCallback to avoid dependency issues
+  // Fetch loading details
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
+    
     const { data: task, error } = await supabase
       .from("loading_tasks")
-      .select(
-        `
-      id,
-      loading_date,
-      planned_start_time,
-      planned_end_time,
-      do_master:do_id (id, do_number, vehicle_no)
-    `,
-      )
+      .select(`
+        id,
+        loading_date,
+        planned_start_time,
+        planned_end_time,
+        do_master:do_id (id, do_number, vehicle_no)
+      `)
       .eq("id", taskId)
       .single()
+      
     if (error) {
       console.error("Task fetch error", error)
       setLoading(false)
       return
     }
 
-    const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
+    const doMaster = normalizeRelation(task.do_master)
+    if (!doMaster) {
+      console.error("DO Master not found")
+      setLoading(false)
+      return
+    }
+
     setTaskData({
       ...task,
-      do_master: doMaster,
-    })
+      do_master: doMaster
+    } as TaskData)
 
     const { data: productRows, error: prodError } = await supabase
       .from("do_master_products")
-      .select(
-        `
-      product_id,
-      quantity,
-      product (name, unit_weight, unit)
-    `,
-      )
+      .select(`
+        product_id,
+        quantity,
+        product:product_id (id, name, unit_weight, unit)
+      `)
       .eq("do_master_id", doMaster.id)
+      
     if (prodError) {
       console.error("Products fetch error", prodError)
-    } else {
-      // Get cumulative loaded amounts from database
-      const productCumulatives = await fetchCumulativeLoaded()
-      const initialProducts = (productRows || []).map((row, index) => ({
-        id: String(row.product_id) || `product-${index}`,
+      setLoading(false)
+      return
+    }
+
+    const productCumulatives = await fetchCumulativeLoaded()
+    const initialProducts: ProductState[] = []
+    
+    productRows?.forEach((row) => {
+      const normalizedProduct = normalizeRelation(row.product)
+      if (!normalizedProduct) return
+      
+      initialProducts.push({
+        id: String(row.product_id),
         product_id: row.product_id,
         originalQuantity: row.quantity,
         currentInput: 0,
         cumulativeLoaded: productCumulatives[row.product_id] || 0,
         selectedShift: null,
         selectedDate: null,
-        product: Array.isArray(row.product) ? row.product[0] : row.product,
-      }))
-      setProducts(initialProducts)
-    }
+        product: normalizedProduct
+      })
+    })
+    
+    setProducts(initialProducts)
     setLoading(false)
   }, [taskId, fetchCumulativeLoaded])
 
   // Fetch assigned loaders and their contributions
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
+    
     const { data: assignmentsData, error: assignmentsError } = await supabase
       .from("loading_task_assignments")
-      .select(
-        `
-      id,
-      loader_id,
-      assigned_at,
-      unassigned_at,
-      status,
-      loader:loaders (id, name, is_active, status)
-    `,
-      )
-      .eq("loading_task_id", taskId) // Fetch all assignments for the task
+      .select(`
+        id,
+        loader_id,
+        assigned_at,
+        unassigned_at,
+        status,
+        loader:loaders (id, name, is_active, status, current_task_id)
+      `)
+      .eq("loading_task_id", taskId)
+      
     if (assignmentsError) {
       console.error("Error fetching assigned loaders:", assignmentsError)
       return
@@ -303,36 +336,37 @@ export default function LoadingTimerContent() {
 
     const { data: contributionsData, error: contributionsError } = await supabase
       .from("loader_contributions")
-      .select(
-        `
-      loader_id,
-      quantity_loaded,
-      product:product_id (unit_weight)
-    `,
-      )
+      .select(`
+        loader_id,
+        quantity_loaded,
+        product:product_id (unit_weight)
+      `)
       .eq("loading_task_id", taskId)
+      
     if (contributionsError) {
       console.error("Error fetching loader contributions:", contributionsError)
       return
     }
 
-    const loaderTonnageMap: { [loaderId: number]: number } = {}
+    const loaderTonnageMap: Record<number, number> = {}
+    
     contributionsData?.forEach((contribution) => {
-      const productUnitWeight = Array.isArray(contribution.product)
-        ? contribution.product[0]?.unit_weight
-        : contribution.product?.unit_weight
-
-      if (productUnitWeight !== undefined && productUnitWeight !== null) {
-        loaderTonnageMap[contribution.loader_id] =
-          (loaderTonnageMap[contribution.loader_id] || 0) + contribution.quantity_loaded * productUnitWeight
-      }
+      const normalizedProduct = normalizeRelation(contribution.product)
+      if (!normalizedProduct || !normalizedProduct.unit_weight) return
+      
+      const current = loaderTonnageMap[contribution.loader_id] || 0
+      loaderTonnageMap[contribution.loader_id] = 
+        current + contribution.quantity_loaded * normalizedProduct.unit_weight
     })
 
-    const loaders = (assignmentsData || []).map((row) => ({
-      ...row,
-      loader: Array.isArray(row.loader) ? row.loader[0] : row.loader,
-      totalTonnageLoaded: loaderTonnageMap[row.loader_id] || 0,
-    }))
+    const loaders = assignmentsData.map(row => {
+      const normalizedLoader = normalizeRelation(row.loader)
+      return {
+        ...row,
+        loader: normalizedLoader as Loader,
+        totalTonnageLoaded: loaderTonnageMap[row.loader_id] || 0
+      }
+    })
 
     // Sort loaders: active first, then by assigned_at
     loaders.sort((a, b) => {
@@ -341,14 +375,14 @@ export default function LoadingTimerContent() {
       return new Date(a.assigned_at).getTime() - new Date(b.assigned_at).getTime()
     })
 
-    setAssignedLoaders(loaders)
+    setAssignedLoaders(loaders as AssignedLoader[])
   }, [taskId])
 
   useEffect(() => {
     fetchLoadingDetails()
     fetchShifts()
     fetchSnapshots()
-    fetchAssignedLoaders() // Fetch assigned loaders on initial load
+    fetchAssignedLoaders()
   }, [fetchLoadingDetails, fetchShifts, fetchSnapshots, fetchAssignedLoaders])
 
   // Fetch available loaders when selector is opened
@@ -360,15 +394,23 @@ export default function LoadingTimerContent() {
       .eq("is_active", true)
       .eq("status", "available")
       .order("name")
+      
     if (error) {
       console.error("Error fetching loaders:", error)
       toast.error("Failed to load available team members")
-    } else {
-      // Filter out already assigned (active) loaders
-      const assignedActiveLoaderIds = assignedLoaders.filter((al) => al.status === "active").map((al) => al.loader_id)
-      const available = (allLoaders || []).filter((loader) => !assignedActiveLoaderIds.includes(loader.id))
-      setAvailableLoaders(available)
+      setLoadersLoading(false)
+      return
     }
+
+    const assignedActiveLoaderIds = assignedLoaders
+      .filter(al => al.status === "active")
+      .map(al => al.loader_id)
+      
+    const available = (allLoaders || []).filter(
+      loader => !assignedActiveLoaderIds.includes(loader.id)
+    )
+    
+    setAvailableLoaders(available)
     setLoadersLoading(false)
   }
 
@@ -378,15 +420,18 @@ export default function LoadingTimerContent() {
     fetchAvailableLoaders()
   }
 
-  // Add loader to task using new schema
+  // Add loader to task
   const addLoaderToTask = async (loader: Loader) => {
     try {
       // Start transaction-like operations
-      const { error: assignmentError } = await supabase.from("loading_task_assignments").insert({
-        loading_task_id: Number(taskId),
-        loader_id: loader.id,
-        status: "active",
-      })
+      const { error: assignmentError } = await supabase
+        .from("loading_task_assignments")
+        .insert({
+          loading_task_id: Number(taskId),
+          loader_id: loader.id,
+          status: "active",
+        })
+        
       if (assignmentError) {
         console.error("Error adding loader assignment:", assignmentError)
         toast.error("Failed to add team member")
@@ -401,31 +446,35 @@ export default function LoadingTimerContent() {
           current_task_id: Number(taskId),
         })
         .eq("id", loader.id)
+        
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
 
       // Log the activity
-      const { error: logError } = await supabase.from("loader_activity_logs").insert({
-        loader_id: loader.id,
-        loading_task_id: Number(taskId),
-        activity_type: "assigned",
-        notes: `Assigned to loading task ${taskId}`,
-      })
+      const { error: logError } = await supabase
+        .from("loader_activity_logs")
+        .insert({
+          loader_id: loader.id,
+          loading_task_id: Number(taskId),
+          activity_type: "assigned",
+          notes: `Assigned to loading task ${taskId}`,
+        })
+        
       if (logError) {
         console.error("Error logging activity:", logError)
       }
 
       toast.success(`${loader.name} added to the team`)
       setShowLoaderSelector(false)
-      fetchAssignedLoaders() // Re-fetch all assignments to update UI
+      fetchAssignedLoaders()
     } catch (error) {
       console.error("Unexpected error adding loader:", error)
       toast.error("Failed to add team member")
     }
   }
 
-  // Remove loader from task using new schema
+  // Remove loader from task
   const removeLoaderFromTask = async (loaderId: number) => {
     try {
       // Update assignment status to removed
@@ -439,6 +488,7 @@ export default function LoadingTimerContent() {
         .eq("loading_task_id", Number(taskId))
         .eq("loader_id", loaderId)
         .eq("status", "active")
+        
       if (assignmentError) {
         console.error("Error removing loader assignment:", assignmentError)
         toast.error("Failed to remove team member")
@@ -453,26 +503,30 @@ export default function LoadingTimerContent() {
           current_task_id: null,
         })
         .eq("id", loaderId)
+        
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
 
       // Log the activity
-      const { error: logError } = await supabase.from("loader_activity_logs").insert({
-        loader_id: loaderId,
-        loading_task_id: Number(taskId),
-        activity_type: "unassigned",
-        notes: `Removed from loading task ${taskId}`,
-      })
+      const { error: logError } = await supabase
+        .from("loader_activity_logs")
+        .insert({
+          loader_id: loaderId,
+          loading_task_id: Number(taskId),
+          activity_type: "unassigned",
+          notes: `Removed from loading task ${taskId}`,
+        })
+        
       if (logError) {
         console.error("Error logging activity:", logError)
       }
 
-      const removedLoader = assignedLoaders.find((al) => al.loader_id === loaderId)
+      const removedLoader = assignedLoaders.find(al => al.loader_id === loaderId)
       if (removedLoader) {
         toast.success(`${removedLoader.loader.name} removed from the team`)
       }
-      fetchAssignedLoaders() // Re-fetch all assignments to update UI
+      fetchAssignedLoaders()
     } catch (error) {
       console.error("Unexpected error removing loader:", error)
       toast.error("Failed to remove team member")
@@ -482,7 +536,7 @@ export default function LoadingTimerContent() {
   const getInitials = (name: string) => {
     return name
       .split(" ")
-      .map((n) => n[0])
+      .map(n => n[0])
       .join("")
       .toUpperCase()
       .slice(0, 2)
@@ -491,46 +545,54 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
+    
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
+      
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
         const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
+        
         setElapsedTime(
           `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds
             .toString()
-            .padStart(2, "0")}`,
+            .padStart(2, "0")}`
         )
       } else {
         setElapsedTime("00:00:00")
       }
     }, 1000)
+    
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
   // Handle current input change
   const handleCurrentInputChange = (productId: string, newInput: number) => {
-    setProducts((prevProducts) =>
-      prevProducts.map((product) =>
-        product.id === productId ? { ...product, currentInput: Math.max(0, newInput) } : product,
-      ),
+    setProducts(prevProducts =>
+      prevProducts.map(product =>
+        product.id === productId ? { ...product, currentInput: Math.max(0, newInput) } : product
+      )
     )
   }
 
   // Handle shift change for individual product
   const handleProductShiftChange = (productId: string, shiftId: string) => {
-    setProducts((prevProducts) =>
-      prevProducts.map((product) => (product.id === productId ? { ...product, selectedShift: shiftId } : product)),
+    setProducts(prevProducts =>
+      prevProducts.map(product => 
+        product.id === productId ? { ...product, selectedShift: shiftId } : product
+      )
     )
   }
 
   // Handle date change for individual product
   const handleProductDateChange = (productId: string, date: string) => {
-    setProducts((prevProducts) =>
-      prevProducts.map((product) => (product.id === productId ? { ...product, selectedDate: date } : product)),
+    setProducts(prevProducts =>
+      prevProducts.map(product => 
+        product.id === productId ? { ...product, selectedDate: date } : product
+      )
     )
   }
 
@@ -540,29 +602,33 @@ export default function LoadingTimerContent() {
   }, 0)
 
   // Check if individual product can take snapshot
-  const canTakeProductSnapshot = (product: Product) => {
-    return product.currentInput > 0 && product.selectedShift && product.selectedDate && assignedLoaders.length > 0
+  const canTakeProductSnapshot = (product: ProductState) => {
+    return product.currentInput > 0 && 
+           !!product.selectedShift && 
+           !!product.selectedDate && 
+           assignedLoaders.length > 0
   }
 
-  // Handle taking snapshot for individual product with loader contribution tracking
+  // Handle taking snapshot for individual product
   const handleTakeProductSnapshot = async (productId: string) => {
-    const product = products.find((p) => p.id === productId)
+    const product = products.find(p => p.id === productId)
     if (!product || !taskData?.id) {
       toast.error("Product or task data not available")
       return
     }
+    
     if (!canTakeProductSnapshot(product)) {
       toast.error("Please enter quantity, select shift and date, and ensure team members are assigned")
       return
     }
-    // Filter for active loaders only for contributions
-    const activeLoaders = assignedLoaders.filter((al) => al.status === "active")
+    
+    const activeLoaders = assignedLoaders.filter(al => al.status === "active")
     if (activeLoaders.length === 0) {
       toast.error("No active team members assigned to this task")
       return
     }
 
-    setProductSnapshotStates((prev) => ({
+    setProductSnapshotStates(prev => ({
       ...prev,
       [productId]: { ...prev[productId], isTaking: true },
     }))
@@ -571,13 +637,17 @@ export default function LoadingTimerContent() {
       // Create snapshot record
       const snapshotData: Omit<LoadingSnapshot, "id"> = {
         loading_task_id: taskData.id,
-        product_id: Number(productId),
+        product_id: product.product_id,
         quantity: product.currentInput,
         snapshot_time: new Date().toISOString(),
         shift_id: Number(product.selectedShift),
         snapshot_date: product.selectedDate,
       }
-      const { error: snapshotError } = await supabase.from("loading_snapshots").insert([snapshotData])
+      
+      const { error: snapshotError } = await supabase
+        .from("loading_snapshots")
+        .insert([snapshotData])
+        
       if (snapshotError) {
         console.error("Snapshot error:", snapshotError)
         toast.error("Snapshot Failed", {
@@ -586,7 +656,7 @@ export default function LoadingTimerContent() {
         return
       }
 
-      // Calculate individual loader contributions (divide equally among active assigned loaders)
+      // Calculate individual loader contributions
       const contributionPerLoader = Math.floor(product.currentInput / activeLoaders.length)
       const remainder = product.currentInput % activeLoaders.length
 
@@ -594,12 +664,16 @@ export default function LoadingTimerContent() {
       const loaderContributions = activeLoaders.map((assignment, index) => ({
         loading_task_id: taskData.id,
         loader_id: assignment.loader_id,
-        product_id: Number(productId),
-        quantity_loaded: contributionPerLoader + (index < remainder ? 1 : 0), // Distribute remainder
+        product_id: product.product_id,
+        quantity_loaded: contributionPerLoader + (index < remainder ? 1 : 0),
         shift_id: Number(product.selectedShift),
         notes: `Snapshot contribution - equally divided among ${activeLoaders.length} active loaders`,
       }))
-      const { error: contributionsError } = await supabase.from("loader_contributions").insert(loaderContributions)
+      
+      const { error: contributionsError } = await supabase
+        .from("loader_contributions")
+        .insert(loaderContributions)
+        
       if (contributionsError) {
         console.error("Contributions error:", contributionsError)
         toast.error("Failed to record loader contributions")
@@ -607,13 +681,17 @@ export default function LoadingTimerContent() {
       }
 
       // Log screenshot activity for all active assigned loaders
-      const activityLogs = activeLoaders.map((assignment) => ({
+      const activityLogs = activeLoaders.map(assignment => ({
         loader_id: assignment.loader_id,
         loading_task_id: taskData.id,
-        activity_type: "screenshot_taken" as const,
+        activity_type: "screenshot_taken",
         notes: `Snapshot taken for ${product.product.name} - ${contributionPerLoader + (activeLoaders.indexOf(assignment) < remainder ? 1 : 0)} ${product.product.unit} contributed`,
       }))
-      const { error: activityError } = await supabase.from("loader_activity_logs").insert(activityLogs)
+      
+      const { error: activityError } = await supabase
+        .from("loader_activity_logs")
+        .insert(activityLogs)
+        
       if (activityError) {
         console.error("Activity log error:", activityError)
       }
@@ -622,10 +700,10 @@ export default function LoadingTimerContent() {
         description: `Captured ${product.currentInput} ${product.product.unit} of ${product.product.name}. Contributions recorded for ${activeLoaders.length} team members.`,
       })
 
-      // Update product: add current input to cumulative, reset current input and selections
+      // Update product state
       const newCumulativeLoaded = product.cumulativeLoaded + product.currentInput
-      setProducts((prevProducts) =>
-        prevProducts.map((p) =>
+      setProducts(prevProducts =>
+        prevProducts.map(p =>
           p.id === productId
             ? {
                 ...p,
@@ -634,15 +712,16 @@ export default function LoadingTimerContent() {
                 selectedShift: null,
                 selectedDate: null,
               }
-            : p,
-        ),
+            : p
+        )
       )
-      // Refresh snapshots and assigned loaders to get updated data from database
+      
+      // Refresh data
       fetchSnapshots()
-      fetchAssignedLoaders() // Re-fetch to update tonnage display
+      fetchAssignedLoaders()
 
       // Close confirmation dialog
-      setProductSnapshotStates((prev) => ({
+      setProductSnapshotStates(prev => ({
         ...prev,
         [productId]: { showConfirm: false, isTaking: false },
       }))
@@ -652,37 +731,39 @@ export default function LoadingTimerContent() {
         description: "An unexpected error occurred while taking snapshot",
       })
     } finally {
-      setProductSnapshotStates((prev) => ({
+      setProductSnapshotStates(prev => ({
         ...prev,
         [productId]: { ...prev[productId], isTaking: false },
       }))
     }
   }
 
-  // Handle submission (now opens modal)
+  // Handle submission
   const handleOpenSubmissionModal = () => {
     setShowSubmissionModal(true)
   }
 
-  // Confirm submission (actual database operations)
+  // Confirm submission
   const handleConfirmSubmission = async () => {
     if (!taskData?.id) {
       toast.error("No task data available")
       return
     }
+    
     setIsSubmitting(true)
+    
     try {
+      // Create submission record
       const { data: submission, error: submissionError } = await supabase
         .from("loading_task_submissions")
-        .insert([
-          {
-            loading_task_id: taskData.id,
-            submit_time: new Date().toISOString(),
-            remark: remark || null,
-          },
-        ])
+        .insert([{
+          loading_task_id: taskData.id,
+          submit_time: new Date().toISOString(),
+          remark: remark || null,
+        }])
         .select()
         .single()
+        
       if (submissionError) {
         console.error("Submission error:", submissionError)
         toast.error("Submission Failed", {
@@ -692,14 +773,17 @@ export default function LoadingTimerContent() {
         return
       }
 
-      const productSubmissions = products.map((product) => ({
+      // Create product submissions
+      const productSubmissions = products.map(product => ({
         loading_task_submission_id: submission.id,
-        product_id: Number(product.id),
+        product_id: product.product_id,
         quantity: product.cumulativeLoaded + product.currentInput,
       }))
+      
       const { error: productsError } = await supabase
         .from("loading_task_submission_products")
         .insert(productSubmissions)
+        
       if (productsError) {
         console.error("Products submission error:", productsError)
         toast.error("Products Submission Failed", {
@@ -709,11 +793,12 @@ export default function LoadingTimerContent() {
         return
       }
 
-      // Update task status and release all assigned loaders
+      // Update task status
       const { error: updateError } = await supabase
         .from("loading_tasks")
         .update({ is_active: false })
         .eq("id", taskData.id)
+        
       if (updateError) {
         console.error("Failed to update task status:", updateError)
         toast.error("Task Status Update Failed", {
@@ -723,18 +808,25 @@ export default function LoadingTimerContent() {
         return
       }
 
-      // Release all currently active assigned loaders
-      const activeLoaderIds = assignedLoaders.filter((al) => al.status === "active").map((al) => al.loader_id)
+      // Release all active assigned loaders
+      const activeLoaderIds = assignedLoaders
+        .filter(al => al.status === "active")
+        .map(al => al.loader_id)
+        
       if (activeLoaderIds.length > 0) {
         const { error: releaseError } = await supabase
           .from("loaders")
-          .update({ status: "available", current_task_id: null })
+          .update({ 
+            status: "available", 
+            current_task_id: null 
+          })
           .in("id", activeLoaderIds)
+          
         if (releaseError) {
           console.error("Failed to release loaders:", releaseError)
         }
 
-        // Update all active assignments to completed
+        // Update assignments to completed
         const { error: assignmentUpdateError } = await supabase
           .from("loading_task_assignments")
           .update({
@@ -744,18 +836,23 @@ export default function LoadingTimerContent() {
           })
           .eq("loading_task_id", taskData.id)
           .eq("status", "active")
+          
         if (assignmentUpdateError) {
           console.error("Failed to update assignments:", assignmentUpdateError)
         }
 
-        // Log completion activity for all loaders
-        const completionLogs = activeLoaderIds.map((loaderId) => ({
+        // Log completion activity
+        const completionLogs = activeLoaderIds.map(loaderId => ({
           loader_id: loaderId,
           loading_task_id: taskData.id,
-          activity_type: "task_completed" as const,
+          activity_type: "task_completed",
           notes: `Loading task ${taskData.id} completed and submitted`,
         }))
-        const { error: completionLogError } = await supabase.from("loader_activity_logs").insert(completionLogs)
+        
+        const { error: completionLogError } = await supabase
+          .from("loader_activity_logs")
+          .insert(completionLogs)
+          
         if (completionLogError) {
           console.error("Completion log error:", completionLogError)
         }
@@ -775,7 +872,7 @@ export default function LoadingTimerContent() {
       })
     } finally {
       setIsSubmitting(false)
-      setShowSubmissionModal(false) // Close modal after submission
+      setShowSubmissionModal(false)
     }
   }
 
@@ -1334,7 +1431,7 @@ export default function LoadingTimerContent() {
             <div className="flex gap-3">
               <Button
                 variant="outline"
-                onClick={handleOpenSubmissionModal} // Changed to open modal
+                onClick={handleOpenSubmissionModal}
                 disabled={isSubmitting}
                 className="flex-1 h-12 bg-white/80 backdrop-blur-sm border-2 border-gray-300 rounded-xl font-bold hover:bg-white hover:border-gray-400 transition-all duration-200"
               >
@@ -1401,7 +1498,7 @@ export default function LoadingTimerContent() {
             </div>
           )}
         </div>
-        {/* DESKTOP LAYOUT - Similar updates would be applied here */}
+        {/* DESKTOP LAYOUT */}
         <div className="hidden md:block p-4 lg:p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
@@ -1494,7 +1591,6 @@ export default function LoadingTimerContent() {
                                 </span>
                               </>
                             ) : (
-                              // Removed the original assigned_at time here as per request
                               <span className="text-xs text-gray-500">
                                 {new Date(assignment.assigned_at).toLocaleTimeString([], {
                                   hour: "2-digit",
@@ -1600,12 +1696,11 @@ export default function LoadingTimerContent() {
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[8%]">Loaded</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">
                                   Status/Variance
-                                </th>{" "}
-                                {/* New TH */}
+                                </th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Current Input</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Date</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[10%]">Weight</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w=[10%]">Weight</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Action</th>
                               </tr>
                             </thead>
@@ -1766,11 +1861,9 @@ export default function LoadingTimerContent() {
                                                 <div className="text-sm text-gray-600 mb-2">
                                                   Date: {product.selectedDate}
                                                 </div>
-                                                {/* Add Old Quantity */}
                                                 <div className="text-sm text-gray-600 mb-2">
                                                   Old Quantity: {product.cumulativeLoaded} {product.product.unit}
                                                 </div>
-                                                {/* Add Updated Quantity */}
                                                 <div className="text-sm font-medium text-gray-800 mb-2">
                                                   Total Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
                                                   {product.product.unit}
@@ -1911,7 +2004,7 @@ export default function LoadingTimerContent() {
                     <Button
                       variant="outline"
                       className="w-full bg-transparent"
-                      onClick={handleOpenSubmissionModal} // Changed to open modal
+                      onClick={handleOpenSubmissionModal}
                       disabled={isSubmitting}
                     >
                       {isSubmitting ? "Submitting..." : "Submit Task"}
