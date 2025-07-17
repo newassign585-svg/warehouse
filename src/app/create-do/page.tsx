@@ -32,7 +32,7 @@ interface FormData {
   doTime: string
   vehicleNo: string
   clientId: string
-  invoiceNumber: string
+  // invoiceNumber: string
   transporterId: string
 }
 
@@ -73,7 +73,7 @@ export default function CreateDO() {
     doTime: currentTime,
     vehicleNo: "",
     clientId: "",
-    invoiceNumber: "",
+    // invoiceNumber: "",
     transporterId: "",
   })
 
@@ -364,7 +364,7 @@ const handleInputChange = (field: keyof FormData, value: string) => {
             do_date: combinedDateTime, // Store combined date and time
             vehicle_no: formData.vehicleNo,
             client_id: Number.parseInt(formData.clientId),
-            invoice_number: formData.invoiceNumber,
+            // invoice_number: formData.invoiceNumber,
             transporter_id: Number.parseInt(formData.transporterId),
           },
         ])
@@ -410,7 +410,7 @@ const handleInputChange = (field: keyof FormData, value: string) => {
         doTime: currentTime,
         vehicleNo: "",
         clientId: "",
-        invoiceNumber: "",
+        // invoiceNumber: "",
         transporterId: "",
       })
       setProducts([

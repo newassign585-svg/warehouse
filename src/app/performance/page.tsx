@@ -79,9 +79,9 @@ export default function PerformancePage() {
                             In time: <span className="font-medium">10:03AM</span>
                           </p>
                         </div>
-                        <p className="text-sm text-gray-700 mt-2">
+                        {/* <p className="text-sm text-gray-700 mt-2">
                           Invoice Count: <span className="font-medium">5</span>
-                        </p>
+                        </p> */}
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="flex items-center gap-1">

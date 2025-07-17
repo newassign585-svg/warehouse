@@ -29,7 +29,7 @@ interface Loader {
 interface DoData {
   id: number
   do_number: string
-  invoice_number?: string
+  // invoice_number?: string
   vehicle_no?: string
   client_name?: string
   do_date: string
@@ -38,7 +38,7 @@ interface DoData {
 
 interface FormData {
   doNumber: string
-  invoiceNumber: string
+  // invoiceNumber: string
   vehicleNo: string
   bayNumber: string
   plannedStartTime: string
@@ -64,7 +64,7 @@ export default function LoadingFormContent() {
   // Form data state
   const [formData, setFormData] = useState<FormData>({
     doNumber: "",
-    invoiceNumber: "",
+    // invoiceNumber: "",
     vehicleNo: "",
     bayNumber: "",
     plannedStartTime: "",
@@ -95,7 +95,7 @@ export default function LoadingFormContent() {
         ...prev,
         doNumber: data.do_number || "",
         vehicleNo: data.vehicle_no || "",
-        invoiceNumber: data.invoice_number || "",
+        // invoiceNumber: data.invoice_number || "",
       }))
     }
     setLoading(false)
@@ -201,7 +201,7 @@ export default function LoadingFormContent() {
           {
             do_id: Number(doId),
             loading_date: new Date(),
-            invoice_number: formData.invoiceNumber,
+            // invoice_number: formData.invoiceNumber,
             bay_number: formData.bayNumber,
             planned_start_time: startDateTime.toISOString(),
             planned_end_time: endDateTime.toISOString(),

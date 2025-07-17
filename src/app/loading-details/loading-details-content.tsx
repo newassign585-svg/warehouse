@@ -167,25 +167,26 @@ export default function LoadingDetailsContent() {
   const fetchLoadingDetails = useCallback(async () => {
     try {
       setLoading(true)
+
       // Fetch loading task with DO master data
       const { data: task, error: taskError } = await supabase
         .from("loading_tasks")
         .select(
           `
+      id,
+      loading_date,
+      planned_start_time,
+      planned_end_time,
+      bay_number,
+      invoice_number,
+      is_active,
+      do_master:do_id (
         id,
-        loading_date,
-        planned_start_time,
-        planned_end_time,
-        bay_number,
-        invoice_number,
-        is_active,
-        do_master:do_id (
-          id,
-          do_number,
-          vehicle_no,
-          do_date
-        )
-      `,
+        do_number,
+        vehicle_no,
+        do_date
+      )
+    `,
         )
         .eq("id", taskId)
         .single()
@@ -228,15 +229,15 @@ export default function LoadingDetailsContent() {
         .from("do_master_products")
         .select(
           `
+      id,
+      quantity,
+      product (
         id,
-        quantity,
-        product (
-          id,
-          name,
-          unit_weight,
-          unit
-        )
-      `,
+        name,
+        unit_weight,
+        unit
+      )
+    `,
         )
         .eq("do_master_id", doMaster.id)
 
@@ -270,10 +271,10 @@ export default function LoadingDetailsContent() {
         .from("loading_task_submissions")
         .select(
           `
-        id,
-        submit_time,
-        remark
-      `,
+      id,
+      submit_time,
+      remark
+    `,
         )
         .eq("loading_task_id", taskId)
         .single()
@@ -281,6 +282,7 @@ export default function LoadingDetailsContent() {
       // Don't throw error if no submission found
       if (!submissionError && submissionData) {
         setSubmission(submissionData)
+
         // Analyze timing
         const timing = analyzeSubmissionTiming(submissionData.submit_time, validatedTask.planned_end_time)
         setTimingAnalysis(timing)
@@ -290,9 +292,9 @@ export default function LoadingDetailsContent() {
           .from("loading_task_submission_products")
           .select(
             `
-          product_id,
-          quantity
-        `,
+        product_id,
+        quantity
+      `,
           )
           .eq("loading_task_submission_id", submissionData.id)
 
@@ -338,6 +340,7 @@ export default function LoadingDetailsContent() {
   const analyzeSubmissionTiming = (submissionTime: string, plannedEndTime: string): TimingAnalysis => {
     const submissionDate = new Date(submissionTime)
     const plannedEndDate = new Date(plannedEndTime)
+
     const diffMs = submissionDate.getTime() - plannedEndDate.getTime()
     const diffMinutes = Math.round(diffMs / (1000 * 60))
 
@@ -377,14 +380,14 @@ export default function LoadingDetailsContent() {
       .from("loading_snapshots")
       .select(
         `
-      id,
-      snapshot_time,
-      product_id,
-      quantity,
-      snapshot_date,
-      product (name, unit_weight, unit),
-      shifts (name)
-    `,
+    id,
+    snapshot_time,
+    product_id,
+    quantity,
+    snapshot_date,
+    product (name, unit_weight, unit),
+    shifts (name)
+  `,
       )
       .eq("loading_task_id", taskId)
       .order("snapshot_time", { ascending: true })
@@ -425,16 +428,16 @@ export default function LoadingDetailsContent() {
       .from("loading_task_assignments")
       .select(
         `
-      loader_id,
-      assigned_at,
-      unassigned_at,
-      status,
-      loader:loaders (
-        id,
-        name,
-        is_active
-      )
-    `,
+    loader_id,
+    assigned_at,
+    unassigned_at,
+    status,
+    loader:loaders (
+      id,
+      name,
+      is_active
+    )
+  `,
       )
       .eq("loading_task_id", taskId)
       .order("assigned_at", { ascending: true })
@@ -526,7 +529,7 @@ export default function LoadingDetailsContent() {
       return (
         <div className="flex flex-col items-center text-gray-500">
           <span>Pending</span>
-          <div className="w-full border-b border-gray-300 my-1" />
+          <div className="w-full border-b border-gray-300 my-1" /> {/* Horizontal line */}
           <span className="text-xs">
             {denominator} {unit}
           </span>
@@ -592,20 +595,20 @@ export default function LoadingDetailsContent() {
                 <ArrowLeft className="h-5 w-5" />
               </Link>
               <h1 className="text-xl font-semibold text-gray-900 whitespace-nowrap">Loading Details</h1>
-              {submission && (
-                <Badge className="bg-green-100 text-green-800 hover:bg-green-100 ml-2">
-                  <CheckCircle className="h-3 w-3 mr-1" />
-                  Submitted
-                </Badge>
-              )}
+              {/* {submission && (
+              <Badge className="bg-green-100 text-green-800 hover:bg-green-100 ml-2">
+                <CheckCircle className="h-3 w-3 mr-1" />
+                Submitted
+              </Badge>
+            )} */}
             </div>
             <div className="flex items-center gap-4">
               {/* <button className="relative text-gray-500 hover:text-gray-700">
-                <BellIcon className="h-5 w-5" />
-                <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-red-500 flex items-center justify-center text-[10px] text-white">
-                  1
-                </span>
-              </button> */}
+              <BellIcon className="h-5 w-5" />
+              <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-red-500 flex items-center justify-center text-[10px] text-white">
+                1
+              </span>
+            </button> */}
               <Link href="/account" className="text-blue-500 hover:text-blue-700">
                 <UserIcon className="h-5 w-5" />
               </Link>
@@ -749,23 +752,24 @@ export default function LoadingDetailsContent() {
                   <Package className="h-5 w-5" />
                   Product Details
                 </h2>
-                <div className="text-sm text-gray-600">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-x-4">
-                    <div className="flex justify-between sm:justify-start sm:gap-2">
-                      <span>DO Total:</span>
-                      <span className="font-semibold text-blue-600">{totalDoTonnage.toFixed(2)} kg</span>
+                <div className="bg-white/70 backdrop-blur-xl rounded-2xl p-4 shadow-xl border border-white/50">
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center text-sm">
+                      <span className="text-gray-600">Loaded / Required:</span>
+                      <span className="font-bold text-gray-900">
+                        {submission && <span className="text-green-700">{totalActualTonnage.toFixed(2)} kg</span>}
+                        {!submission && <span className="text-gray-500">Pending</span>}
+                        {" / "}
+                        <span className="text-blue-700">{totalDoTonnage.toFixed(2)} kg</span>
+                      </span>
                     </div>
-                    {submission && (
-                      <div className="flex justify-between sm:justify-start sm:gap-2">
-                        <span>Actual Total:</span>
-                        <span className="font-semibold text-green-600">{totalActualTonnage.toFixed(2)} kg</span>
-                      </div>
-                    )}
-                    {submission && totalDoTonnage !== totalActualTonnage && (
-                      <div className="flex justify-between sm:justify-start sm:gap-2 sm:col-span-2 text-xs">
-                        <span>Difference:</span>
+                    {submission && Math.abs(totalActualTonnage - totalDoTonnage) > 0.01 && (
+                      <div className="flex justify-between items-center text-sm">
+                        <span className="text-gray-600">Variance:</span>
                         <span
-                          className={`font-semibold ${totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}`}
+                          className={`font-bold ${
+                            totalActualTonnage > totalDoTonnage ? "text-orange-700" : "text-red-700"
+                          }`}
                         >
                           {totalActualTonnage > totalDoTonnage ? "+" : ""}
                           {(totalActualTonnage - totalDoTonnage).toFixed(2)} kg
@@ -977,6 +981,7 @@ export default function LoadingDetailsContent() {
                               </div>
                             </div>
                           </div>
+
                           {/* Submission Info */}
                           <div className="space-y-3">
                             <div className="flex items-center gap-2">
@@ -1092,26 +1097,6 @@ export default function LoadingDetailsContent() {
     </div>
   )
 }
-
-// function BellIcon(props: React.SVGProps<SVGSVGElement>) {
-//   return (
-//     <svg
-//       {...props}
-//       xmlns="http://www.w3.org/2000/svg"
-//       width="24"
-//       height="24"
-//       viewBox="0 0 24 24"
-//       fill="none"
-//       stroke="currentColor"
-//       strokeWidth="2"
-//       strokeLinecap="round"
-//       strokeLinejoin="round"
-//     >
-//       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-//       <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-//     </svg>
-//   )
-// }
 
 function UserIcon(props: React.SVGProps<SVGSVGElement>) {
   return (

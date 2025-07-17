@@ -1,4 +1,5 @@
 "use client"
+
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
 import { Plus, Users, X, Camera, History, ChevronDown } from "lucide-react"
@@ -66,8 +67,10 @@ interface AssignedLoader {
   id: number
   loader_id: number
   assigned_at: string
-  status: string
+  unassigned_at: string | null // Added for removed loaders
+  status: string // 'active', 'removed', 'completed', etc.
   loader: Loader
+  totalTonnageLoaded?: number // Added for calculated tonnage
 }
 
 interface Shift {
@@ -112,7 +115,6 @@ export default function LoadingTimerContent() {
   const [shifts, setShifts] = useState<Shift[]>([])
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
-
   const [remark, setRemark] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showSubmissionModal, setShowSubmissionModal] = useState(false) // New state for modal
@@ -127,7 +129,6 @@ export default function LoadingTimerContent() {
 
   // Mobile UI state
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
-
   const router = useRouter()
 
   // Fetch shifts
@@ -237,7 +238,6 @@ export default function LoadingTimerContent() {
       )
       .eq("id", taskId)
       .single()
-
     if (error) {
       console.error("Task fetch error", error)
       setLoading(false)
@@ -260,13 +260,11 @@ export default function LoadingTimerContent() {
     `,
       )
       .eq("do_master_id", doMaster.id)
-
     if (prodError) {
       console.error("Products fetch error", prodError)
     } else {
       // Get cumulative loaded amounts from database
       const productCumulatives = await fetchCumulativeLoaded()
-
       const initialProducts = (productRows || []).map((row, index) => ({
         id: String(row.product_id) || `product-${index}`,
         product_id: row.product_id,
@@ -282,43 +280,76 @@ export default function LoadingTimerContent() {
     setLoading(false)
   }, [taskId, fetchCumulativeLoaded])
 
-  useEffect(() => {
-    fetchLoadingDetails()
-    fetchShifts()
-    fetchSnapshots()
-  }, [fetchLoadingDetails, fetchShifts, fetchSnapshots])
-
-  // Fetch assigned loaders using new schema
+  // Fetch assigned loaders and their contributions
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
-    const { data, error } = await supabase
+    const { data: assignmentsData, error: assignmentsError } = await supabase
       .from("loading_task_assignments")
       .select(
         `
       id,
       loader_id,
       assigned_at,
+      unassigned_at,
       status,
       loader:loaders (id, name, is_active, status)
     `,
       )
-      .eq("loading_task_id", taskId)
-      .eq("status", "active")
-
-    if (error) {
-      console.error("Error fetching assigned loaders:", error)
-    } else {
-      const loaders = (data || []).map((row) => ({
-        ...row,
-        loader: Array.isArray(row.loader) ? row.loader[0] : row.loader,
-      }))
-      setAssignedLoaders(loaders)
+      .eq("loading_task_id", taskId) // Fetch all assignments for the task
+    if (assignmentsError) {
+      console.error("Error fetching assigned loaders:", assignmentsError)
+      return
     }
+
+    const { data: contributionsData, error: contributionsError } = await supabase
+      .from("loader_contributions")
+      .select(
+        `
+      loader_id,
+      quantity_loaded,
+      product:product_id (unit_weight)
+    `,
+      )
+      .eq("loading_task_id", taskId)
+    if (contributionsError) {
+      console.error("Error fetching loader contributions:", contributionsError)
+      return
+    }
+
+    const loaderTonnageMap: { [loaderId: number]: number } = {}
+    contributionsData?.forEach((contribution) => {
+      const productUnitWeight = Array.isArray(contribution.product)
+        ? contribution.product[0]?.unit_weight
+        : contribution.product?.unit_weight
+
+      if (productUnitWeight !== undefined && productUnitWeight !== null) {
+        loaderTonnageMap[contribution.loader_id] =
+          (loaderTonnageMap[contribution.loader_id] || 0) + contribution.quantity_loaded * productUnitWeight
+      }
+    })
+
+    const loaders = (assignmentsData || []).map((row) => ({
+      ...row,
+      loader: Array.isArray(row.loader) ? row.loader[0] : row.loader,
+      totalTonnageLoaded: loaderTonnageMap[row.loader_id] || 0,
+    }))
+
+    // Sort loaders: active first, then by assigned_at
+    loaders.sort((a, b) => {
+      if (a.status === "active" && b.status !== "active") return -1
+      if (a.status !== "active" && b.status === "active") return 1
+      return new Date(a.assigned_at).getTime() - new Date(b.assigned_at).getTime()
+    })
+
+    setAssignedLoaders(loaders)
   }, [taskId])
 
   useEffect(() => {
-    fetchAssignedLoaders()
-  }, [fetchAssignedLoaders])
+    fetchLoadingDetails()
+    fetchShifts()
+    fetchSnapshots()
+    fetchAssignedLoaders() // Fetch assigned loaders on initial load
+  }, [fetchLoadingDetails, fetchShifts, fetchSnapshots, fetchAssignedLoaders])
 
   // Fetch available loaders when selector is opened
   const fetchAvailableLoaders = async () => {
@@ -329,14 +360,13 @@ export default function LoadingTimerContent() {
       .eq("is_active", true)
       .eq("status", "available")
       .order("name")
-
     if (error) {
       console.error("Error fetching loaders:", error)
       toast.error("Failed to load available team members")
     } else {
-      // Filter out already assigned loaders
-      const assignedLoaderIds = assignedLoaders.map((al) => al.loader_id)
-      const available = (allLoaders || []).filter((loader) => !assignedLoaderIds.includes(loader.id))
+      // Filter out already assigned (active) loaders
+      const assignedActiveLoaderIds = assignedLoaders.filter((al) => al.status === "active").map((al) => al.loader_id)
+      const available = (allLoaders || []).filter((loader) => !assignedActiveLoaderIds.includes(loader.id))
       setAvailableLoaders(available)
     }
     setLoadersLoading(false)
@@ -357,7 +387,6 @@ export default function LoadingTimerContent() {
         loader_id: loader.id,
         status: "active",
       })
-
       if (assignmentError) {
         console.error("Error adding loader assignment:", assignmentError)
         toast.error("Failed to add team member")
@@ -372,7 +401,6 @@ export default function LoadingTimerContent() {
           current_task_id: Number(taskId),
         })
         .eq("id", loader.id)
-
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -384,23 +412,13 @@ export default function LoadingTimerContent() {
         activity_type: "assigned",
         notes: `Assigned to loading task ${taskId}`,
       })
-
       if (logError) {
         console.error("Error logging activity:", logError)
       }
 
-      // Update local state
-      const newAssignment: AssignedLoader = {
-        id: Date.now(), // temporary ID
-        loader_id: loader.id,
-        assigned_at: new Date().toISOString(),
-        status: "active",
-        loader: { ...loader, status: "busy" },
-      }
-      setAssignedLoaders((prev) => [...prev, newAssignment])
-      setAvailableLoaders((prev) => prev.filter((l) => l.id !== loader.id))
-      setShowLoaderSelector(false)
       toast.success(`${loader.name} added to the team`)
+      setShowLoaderSelector(false)
+      fetchAssignedLoaders() // Re-fetch all assignments to update UI
     } catch (error) {
       console.error("Unexpected error adding loader:", error)
       toast.error("Failed to add team member")
@@ -421,7 +439,6 @@ export default function LoadingTimerContent() {
         .eq("loading_task_id", Number(taskId))
         .eq("loader_id", loaderId)
         .eq("status", "active")
-
       if (assignmentError) {
         console.error("Error removing loader assignment:", assignmentError)
         toast.error("Failed to remove team member")
@@ -436,7 +453,6 @@ export default function LoadingTimerContent() {
           current_task_id: null,
         })
         .eq("id", loaderId)
-
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -448,17 +464,15 @@ export default function LoadingTimerContent() {
         activity_type: "unassigned",
         notes: `Removed from loading task ${taskId}`,
       })
-
       if (logError) {
         console.error("Error logging activity:", logError)
       }
 
-      // Update local state
       const removedLoader = assignedLoaders.find((al) => al.loader_id === loaderId)
-      setAssignedLoaders((prev) => prev.filter((al) => al.loader_id !== loaderId))
       if (removedLoader) {
         toast.success(`${removedLoader.loader.name} removed from the team`)
       }
+      fetchAssignedLoaders() // Re-fetch all assignments to update UI
     } catch (error) {
       console.error("Unexpected error removing loader:", error)
       toast.error("Failed to remove team member")
@@ -477,17 +491,14 @@ export default function LoadingTimerContent() {
   // Timer effect
   useEffect(() => {
     if (!taskData?.planned_start_time) return
-
     const timer = setInterval(() => {
       const startTime = new Date(taskData.planned_start_time)
       const currentTime = new Date()
       const diffMs = currentTime.getTime() - startTime.getTime()
-
       if (diffMs > 0) {
         const hours = Math.floor(diffMs / (1000 * 60 * 60))
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
         const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
-
         setElapsedTime(
           `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds
             .toString()
@@ -497,7 +508,6 @@ export default function LoadingTimerContent() {
         setElapsedTime("00:00:00")
       }
     }, 1000)
-
     return () => clearInterval(timer)
   }, [taskData?.planned_start_time])
 
@@ -541,14 +551,14 @@ export default function LoadingTimerContent() {
       toast.error("Product or task data not available")
       return
     }
-
     if (!canTakeProductSnapshot(product)) {
       toast.error("Please enter quantity, select shift and date, and ensure team members are assigned")
       return
     }
-
-    if (assignedLoaders.length === 0) {
-      toast.error("No team members assigned to this task")
+    // Filter for active loaders only for contributions
+    const activeLoaders = assignedLoaders.filter((al) => al.status === "active")
+    if (activeLoaders.length === 0) {
+      toast.error("No active team members assigned to this task")
       return
     }
 
@@ -567,9 +577,7 @@ export default function LoadingTimerContent() {
         shift_id: Number(product.selectedShift),
         snapshot_date: product.selectedDate,
       }
-
       const { error: snapshotError } = await supabase.from("loading_snapshots").insert([snapshotData])
-
       if (snapshotError) {
         console.error("Snapshot error:", snapshotError)
         toast.error("Snapshot Failed", {
@@ -578,44 +586,40 @@ export default function LoadingTimerContent() {
         return
       }
 
-      // Calculate individual loader contributions (divide equally among assigned loaders)
-      const contributionPerLoader = Math.floor(product.currentInput / assignedLoaders.length)
-      const remainder = product.currentInput % assignedLoaders.length
+      // Calculate individual loader contributions (divide equally among active assigned loaders)
+      const contributionPerLoader = Math.floor(product.currentInput / activeLoaders.length)
+      const remainder = product.currentInput % activeLoaders.length
 
       // Create loader contributions
-      const loaderContributions = assignedLoaders.map((assignment, index) => ({
+      const loaderContributions = activeLoaders.map((assignment, index) => ({
         loading_task_id: taskData.id,
         loader_id: assignment.loader_id,
         product_id: Number(productId),
         quantity_loaded: contributionPerLoader + (index < remainder ? 1 : 0), // Distribute remainder
         shift_id: Number(product.selectedShift),
-        notes: `Snapshot contribution - equally divided among ${assignedLoaders.length} loaders`,
+        notes: `Snapshot contribution - equally divided among ${activeLoaders.length} active loaders`,
       }))
-
       const { error: contributionsError } = await supabase.from("loader_contributions").insert(loaderContributions)
-
       if (contributionsError) {
         console.error("Contributions error:", contributionsError)
         toast.error("Failed to record loader contributions")
         return
       }
 
-      // Log screenshot activity for all assigned loaders
-      const activityLogs = assignedLoaders.map((assignment) => ({
+      // Log screenshot activity for all active assigned loaders
+      const activityLogs = activeLoaders.map((assignment) => ({
         loader_id: assignment.loader_id,
         loading_task_id: taskData.id,
         activity_type: "screenshot_taken" as const,
-        notes: `Snapshot taken for ${product.product.name} - ${contributionPerLoader + (assignedLoaders.indexOf(assignment) < remainder ? 1 : 0)} ${product.product.unit} contributed`,
+        notes: `Snapshot taken for ${product.product.name} - ${contributionPerLoader + (activeLoaders.indexOf(assignment) < remainder ? 1 : 0)} ${product.product.unit} contributed`,
       }))
-
       const { error: activityError } = await supabase.from("loader_activity_logs").insert(activityLogs)
-
       if (activityError) {
         console.error("Activity log error:", activityError)
       }
 
       toast.success("Snapshot Taken Successfully!", {
-        description: `Captured ${product.currentInput} ${product.product.unit} of ${product.product.name}. Contributions recorded for ${assignedLoaders.length} team members.`,
+        description: `Captured ${product.currentInput} ${product.product.unit} of ${product.product.name}. Contributions recorded for ${activeLoaders.length} team members.`,
       })
 
       // Update product: add current input to cumulative, reset current input and selections
@@ -633,9 +637,9 @@ export default function LoadingTimerContent() {
             : p,
         ),
       )
-
-      // Refresh snapshots to get updated data from database
+      // Refresh snapshots and assigned loaders to get updated data from database
       fetchSnapshots()
+      fetchAssignedLoaders() // Re-fetch to update tonnage display
 
       // Close confirmation dialog
       setProductSnapshotStates((prev) => ({
@@ -666,7 +670,6 @@ export default function LoadingTimerContent() {
       toast.error("No task data available")
       return
     }
-
     setIsSubmitting(true)
     try {
       const { data: submission, error: submissionError } = await supabase
@@ -680,7 +683,6 @@ export default function LoadingTimerContent() {
         ])
         .select()
         .single()
-
       if (submissionError) {
         console.error("Submission error:", submissionError)
         toast.error("Submission Failed", {
@@ -695,11 +697,9 @@ export default function LoadingTimerContent() {
         product_id: Number(product.id),
         quantity: product.cumulativeLoaded + product.currentInput,
       }))
-
       const { error: productsError } = await supabase
         .from("loading_task_submission_products")
         .insert(productSubmissions)
-
       if (productsError) {
         console.error("Products submission error:", productsError)
         toast.error("Products Submission Failed", {
@@ -714,7 +714,6 @@ export default function LoadingTimerContent() {
         .from("loading_tasks")
         .update({ is_active: false })
         .eq("id", taskData.id)
-
       if (updateError) {
         console.error("Failed to update task status:", updateError)
         toast.error("Task Status Update Failed", {
@@ -724,50 +723,46 @@ export default function LoadingTimerContent() {
         return
       }
 
-      // Release all assigned loaders
-      const { error: releaseError } = await supabase
-        .from("loaders")
-        .update({ status: "available", current_task_id: null })
-        .in(
-          "id",
-          assignedLoaders.map((al) => al.loader_id),
-        )
+      // Release all currently active assigned loaders
+      const activeLoaderIds = assignedLoaders.filter((al) => al.status === "active").map((al) => al.loader_id)
+      if (activeLoaderIds.length > 0) {
+        const { error: releaseError } = await supabase
+          .from("loaders")
+          .update({ status: "available", current_task_id: null })
+          .in("id", activeLoaderIds)
+        if (releaseError) {
+          console.error("Failed to release loaders:", releaseError)
+        }
 
-      if (releaseError) {
-        console.error("Failed to release loaders:", releaseError)
-      }
+        // Update all active assignments to completed
+        const { error: assignmentUpdateError } = await supabase
+          .from("loading_task_assignments")
+          .update({
+            status: "completed",
+            unassigned_at: new Date().toISOString(),
+            notes: "Task completed and submitted",
+          })
+          .eq("loading_task_id", taskData.id)
+          .eq("status", "active")
+        if (assignmentUpdateError) {
+          console.error("Failed to update assignments:", assignmentUpdateError)
+        }
 
-      // Update all assignments to completed
-      const { error: assignmentUpdateError } = await supabase
-        .from("loading_task_assignments")
-        .update({
-          status: "completed",
-          unassigned_at: new Date().toISOString(),
-          notes: "Task completed and submitted",
-        })
-        .eq("loading_task_id", taskData.id)
-        .eq("status", "active")
-
-      if (assignmentUpdateError) {
-        console.error("Failed to update assignments:", assignmentUpdateError)
-      }
-
-      // Log completion activity for all loaders
-      const completionLogs = assignedLoaders.map((assignment) => ({
-        loader_id: assignment.loader_id,
-        loading_task_id: taskData.id,
-        activity_type: "task_completed" as const,
-        notes: `Loading task ${taskData.id} completed and submitted`,
-      }))
-
-      const { error: completionLogError } = await supabase.from("loader_activity_logs").insert(completionLogs)
-
-      if (completionLogError) {
-        console.error("Completion log error:", completionLogError)
+        // Log completion activity for all loaders
+        const completionLogs = activeLoaderIds.map((loaderId) => ({
+          loader_id: loaderId,
+          loading_task_id: taskData.id,
+          activity_type: "task_completed" as const,
+          notes: `Loading task ${taskData.id} completed and submitted`,
+        }))
+        const { error: completionLogError } = await supabase.from("loader_activity_logs").insert(completionLogs)
+        if (completionLogError) {
+          console.error("Completion log error:", completionLogError)
+        }
       }
 
       toast.success("Loading Task Submitted Successfully!", {
-        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} kg. All team members released.`,
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} kg. All active team members released.`,
       })
 
       setTimeout(() => {
@@ -836,7 +831,6 @@ export default function LoadingTimerContent() {
               </div>
             </div>
           </div>
-
           {/* Enhanced Sub-header with Glass Effect */}
           <div className="bg-white/80 backdrop-blur-md border-b border-gray-200/50 px-3 py-3">
             <div className="flex items-center justify-between text-xs">
@@ -856,7 +850,6 @@ export default function LoadingTimerContent() {
               </div>
             </div>
           </div>
-
           {/* Team Members - Always Visible at Top */}
           <div className="bg-white/70 backdrop-blur-xl border-b border-gray-200/50 px-3 py-3">
             <div className="flex items-center justify-between mb-3">
@@ -864,7 +857,9 @@ export default function LoadingTimerContent() {
                 <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-pink-600 rounded-xl flex items-center justify-center">
                   <Users className="h-4 w-4 text-white" />
                 </div>
-                <span className="font-bold text-gray-800">Team ({assignedLoaders.length})</span>
+                <span className="font-bold text-gray-800">
+                  Team ({assignedLoaders.filter((al) => al.status === "active").length})
+                </span>
               </div>
               <Button
                 variant="ghost"
@@ -881,25 +876,53 @@ export default function LoadingTimerContent() {
                 {assignedLoaders.map((assignment) => (
                   <div
                     key={assignment.loader_id}
-                    className="flex items-center gap-2 bg-gradient-to-r from-gray-100 to-gray-50 rounded-full px-3 py-2 border border-gray-200 shadow-sm"
+                    className={`flex items-center gap-2 rounded-xl px-3 py-2 border shadow-sm ${
+                      assignment.status === "removed"
+                        ? "bg-gray-50 border-gray-200 opacity-70"
+                        : "bg-gradient-to-r from-gray-100 to-gray-50 border-gray-200"
+                    }`}
                   >
-                    <Avatar className="h-6 w-6 ring-2 ring-white">
+                    <Avatar className="h-8 w-8 ring-2 ring-white">
                       <AvatarFallback className="text-xs bg-gradient-to-r from-blue-500 to-purple-600 text-white">
                         {getInitials(assignment.loader.name)}
                       </AvatarFallback>
                     </Avatar>
                     <div className="flex flex-col">
                       <span className="text-sm font-medium text-gray-700">{assignment.loader.name}</span>
-                      <span className="text-xs text-gray-500">
-                        Assigned: {new Date(assignment.assigned_at).toLocaleTimeString()}
-                      </span>
+                      {assignment.status === "removed" ? (
+                        <>
+                          <span className="text-xs text-gray-500">
+                            {new Date(assignment.assigned_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          <span className="text-xs text-gray-500">
+                            {new Date(assignment.unassigned_at || "").toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-gray-500">
+                          {new Date(assignment.assigned_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      )}
                     </div>
-                    <button
-                      onClick={() => removeLoaderFromTask(assignment.loader_id)}
-                      className="hover:bg-red-100 rounded-full p-1 transition-colors duration-200"
-                    >
-                      <X className="h-3 w-3 text-red-500" />
-                    </button>
+                    {assignment.status === "removed" ? (
+                      <span className="text-xs text-red-600 bg-red-100 px-2 py-1 rounded-full">Inactive</span>
+                    ) : (
+                      <button
+                        onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                        className="hover:bg-red-100 rounded-full p-1 transition-colors duration-200"
+                      >
+                        <X className="h-3 w-3 text-red-500" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -910,7 +933,6 @@ export default function LoadingTimerContent() {
               </div>
             )}
           </div>
-
           {/* Main Content with Enhanced Styling */}
           <div className="p-4 space-y-4 pb-24 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
             {/* Optimized Quick Stats for Mobile */}
@@ -949,7 +971,6 @@ export default function LoadingTimerContent() {
                 )}
               </div>
             </div>
-
             {/* Enhanced Products List */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -975,7 +996,6 @@ export default function LoadingTimerContent() {
                 let quantityStatusText = ""
                 let quantityStatusValue = ""
                 let quantityStatusClass = ""
-
                 if (quantityDifference > 0) {
                   quantityStatusText = "Remaining"
                   quantityStatusValue = `${quantityDifference} ${product.product.unit}`
@@ -989,7 +1009,6 @@ export default function LoadingTimerContent() {
                   quantityStatusValue = `0 ${product.product.unit}`
                   quantityStatusClass = "text-green-700 bg-green-50 border-green-100"
                 }
-
                 return (
                   <div
                     key={product.id}
@@ -1056,9 +1075,7 @@ export default function LoadingTimerContent() {
                       <div className="px-4 pb-4 space-y-4 border-t border-gray-200/50 bg-white/30">
                         {/* Enhanced Current Input */}
                         <div>
-                          <Label className="text-xs text-gray-600 font-medium mb-2 block">
-                            New Loading Quantity
-                          </Label>
+                          <Label className="text-xs text-gray-600 font-medium mb-2 block">New Loading Quantity</Label>
                           <div className="relative">
                             <Input
                               type="number"
@@ -1079,7 +1096,6 @@ export default function LoadingTimerContent() {
                             </div>
                           </div>
                         </div>
-
                         {/* Enhanced Shift and Date */}
                         <div className="grid grid-cols-2 gap-3 mt-8">
                           <div>
@@ -1111,7 +1127,6 @@ export default function LoadingTimerContent() {
                             />
                           </div>
                         </div>
-
                         {/* Individual Product Snapshot Button */}
                         <div className="mt-4">
                           <Dialog
@@ -1166,7 +1181,8 @@ export default function LoadingTimerContent() {
                                   </div>
                                   <div className="text-sm text-gray-600 mb-2">Date: {product.selectedDate}</div>
                                   <div className="text-sm text-blue-600 font-medium">
-                                    👥 {assignedLoaders.length} team members will get equal contribution
+                                    👥 {assignedLoaders.filter((al) => al.status === "active").length} team members will
+                                    get equal contribution
                                   </div>
                                 </div>
                                 <div className="flex gap-2">
@@ -1200,7 +1216,6 @@ export default function LoadingTimerContent() {
                 )
               })}
             </div>
-
             {/* Enhanced Snapshots History */}
             {showSnapshots && snapshots.length > 0 && (
               <div className="bg-white/70 backdrop-blur-xl rounded-2xl shadow-xl border border-white/50">
@@ -1298,7 +1313,6 @@ export default function LoadingTimerContent() {
                 </div>
               </div>
             )}
-
             {/* Enhanced Remarks */}
             <div className="bg-white/70 backdrop-blur-xl rounded-2xl shadow-xl border border-white/50 p-4">
               <div className="flex items-center gap-2 mb-3">
@@ -1315,7 +1329,6 @@ export default function LoadingTimerContent() {
               />
             </div>
           </div>
-
           {/* Enhanced Fixed Bottom Actions */}
           <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-gray-200/50 p-4 space-y-3">
             <div className="flex gap-3">
@@ -1329,7 +1342,6 @@ export default function LoadingTimerContent() {
               </Button>
             </div>
           </div>
-
           {/* Enhanced Loader Selector Modal */}
           {showLoaderSelector && (
             <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-end">
@@ -1389,7 +1401,6 @@ export default function LoadingTimerContent() {
             </div>
           )}
         </div>
-
         {/* DESKTOP LAYOUT - Similar updates would be applied here */}
         <div className="hidden md:block p-4 lg:p-6">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
@@ -1407,7 +1418,6 @@ export default function LoadingTimerContent() {
                 </div>
               </div>
             </div>
-
             <div className="p-6 space-y-6">
               {/* Desktop Info Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1436,14 +1446,13 @@ export default function LoadingTimerContent() {
                   </div>
                 </div>
               </div>
-
               {/* Desktop Team Section - Always Visible */}
               <div className="bg-white border-0 shadow-sm rounded-xl">
                 <div className="p-4 pb-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-lg flex items-center gap-2 font-semibold">
                       <Users className="h-5 w-5 text-gray-600" />
-                      Team Members ({assignedLoaders.length})
+                      Team Members ({assignedLoaders.filter((al) => al.status === "active").length})
                     </h3>
                     <Button variant="outline" size="sm" className="bg-transparent" onClick={handleOpenLoaderSelector}>
                       <Plus className="h-4 w-4 mr-2" /> Add Member
@@ -1456,29 +1465,55 @@ export default function LoadingTimerContent() {
                       {assignedLoaders.map((assignment) => (
                         <div
                           key={assignment.loader_id}
-                          className="flex items-center gap-3 px-3 py-2 text-sm bg-gray-100 rounded-lg border"
+                          className={`flex items-center gap-3 px-3 py-2 text-sm rounded-lg border ${
+                            assignment.status === "removed"
+                              ? "bg-gray-50 border-gray-200 opacity-70"
+                              : "bg-gray-100 border"
+                          }`}
                         >
-                          <Avatar className="h-6 w-6">
+                          <Avatar className="h-8 w-8">
                             <AvatarFallback className="text-sm bg-gradient-to-r from-blue-500 to-purple-600 text-white">
                               {getInitials(assignment.loader.name)}
                             </AvatarFallback>
                           </Avatar>
                           <div className="flex flex-col">
                             <span className="font-medium">{assignment.loader.name}</span>
-                            <span className="text-xs text-gray-500">
-                              Assigned: {new Date(assignment.assigned_at).toLocaleTimeString()}
-                            </span>
+                            {assignment.status === "removed" ? (
+                              <>
+                                <span className="text-xs text-gray-500">
+                                  {new Date(assignment.assigned_at).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
+                                <span className="text-xs text-gray-500">
+                                  {new Date(assignment.unassigned_at || "").toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
+                              </>
+                            ) : (
+                              // Removed the original assigned_at time here as per request
+                              <span className="text-xs text-gray-500">
+                                {new Date(assignment.assigned_at).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            )}
                           </div>
-                          <div className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded-full">
-                            {assignment.loader.status || "busy"}
-                          </div>
-                          <button
-                            onClick={() => removeLoaderFromTask(assignment.loader_id)}
-                            className="ml-2 hover:bg-gray-200 rounded-full p-1"
-                            title="Remove from team"
-                          >
-                            <X className="h-4 w-4 text-red-500" />
-                          </button>
+                          {assignment.status === "removed" ? (
+                            <div className="text-xs text-red-600 bg-red-100 px-2 py-1 rounded-full">Inactive</div>
+                          ) : (
+                            <button
+                              onClick={() => removeLoaderFromTask(assignment.loader_id)}
+                              className="ml-2 hover:bg-gray-200 rounded-full p-1"
+                              title="Remove from team"
+                            >
+                              <X className="h-4 w-4 text-red-500" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1490,7 +1525,6 @@ export default function LoadingTimerContent() {
                   )}
                 </div>
               </div>
-
               {/* Desktop Loader Selector Modal */}
               {showLoaderSelector && (
                 <div className="border-2 border-blue-200 rounded-xl bg-white">
@@ -1541,7 +1575,6 @@ export default function LoadingTimerContent() {
                   </div>
                 </div>
               )}
-
               {/* Desktop Dispatch Details */}
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 <div className="xl:col-span-2">
@@ -1601,12 +1634,17 @@ export default function LoadingTimerContent() {
                                     <tr key={product.id} className={idx < products.length - 1 ? "border-b" : ""}>
                                       <td className="px-3 py-3">
                                         <div className="font-medium text-gray-900 text-sm">{product.product.name}</div>
-                                        {assignedLoaders.length > 0 && product.currentInput > 0 && (
-                                          <div className="text-xs text-blue-600 mt-1">
-                                            Each member: ~{Math.floor(product.currentInput / assignedLoaders.length)}{" "}
-                                            {product.product.unit}
-                                          </div>
-                                        )}
+                                        {assignedLoaders.filter((al) => al.status === "active").length > 0 &&
+                                          product.currentInput > 0 && (
+                                            <div className="text-xs text-blue-600 mt-1">
+                                              Each member: ~
+                                              {Math.floor(
+                                                product.currentInput /
+                                                  assignedLoaders.filter((al) => al.status === "active").length,
+                                              )}{" "}
+                                              {product.product.unit}
+                                            </div>
+                                          )}
                                       </td>
                                       <td className="px-3 py-3">
                                         <div className="text-gray-600 bg-gray-50 px-2 py-2 rounded text-center text-sm">
@@ -1797,7 +1835,6 @@ export default function LoadingTimerContent() {
                     </div>
                   </div>
                 </div>
-
                 {/* Desktop Sidebar */}
                 <div className="space-y-6">
                   {/* Desktop Snapshots History */}
@@ -1854,7 +1891,6 @@ export default function LoadingTimerContent() {
                       </div>
                     </div>
                   )}
-
                   {/* Desktop Remark */}
                   <div className="bg-white border-0 shadow-sm rounded-xl">
                     <div className="p-4 pb-4">
@@ -1870,7 +1906,6 @@ export default function LoadingTimerContent() {
                       />
                     </div>
                   </div>
-
                   {/* Desktop Action Buttons */}
                   <div className="space-y-3">
                     <Button
@@ -1892,7 +1927,6 @@ export default function LoadingTimerContent() {
             </div>
           </div>
         </div>
-
         {/* Submission Report Modal */}
         <SubmissionReportModal
           isOpen={showSubmissionModal}

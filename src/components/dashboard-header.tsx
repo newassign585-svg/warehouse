@@ -114,14 +114,15 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
 
   return (
     <div className="flex items-center justify-between px-4 py-4 sm:px-6 sm:py-5 bg-white border-b border-gray-200">
-      {/* Left spacer to balance the right-aligned buttons for centering the title */}
-      <div className="w-20 sm:w-24 flex-shrink-0"></div>
-      {/* Centered Title and Subtitle */}
+      {/* Left spacer or potential logo area */}
+      <div className="w-8 sm:w-12 flex-shrink-0"></div>
+
+      {/* Centered Title and Subtitle - Adjusted for better responsiveness and readability */}
       <div className="flex-1 text-center min-w-0 px-2">
-        <h1 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent whitespace-nowrap overflow-hidden text-ellipsis">
+        <h1 className="text-lg sm:text-xl font-semibold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent whitespace-normal break-words">
           {title}
         </h1>
-        <p className="text-sm text-gray-500 mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
+        <p className="text-xs sm:text-sm text-gray-500 mt-1 whitespace-normal break-words">
           Manage your operations efficiently
         </p>
       </div>
@@ -275,11 +276,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
             <Info className="h-5 w-5 group-hover:scale-110 transition-transform duration-200" />
           </Button>
         </Link>
-        {/* Premium Badge
-        <div className="hidden sm:flex items-center bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-700 px-3 py-2 rounded-2xl border border-amber-200">
-          <Sparkles className="h-4 w-4 mr-2" />
-          <span className="text-xs font-semibold">Pro</span>
-        </div> */}
       </div>
     </div>
   )

@@ -28,7 +28,7 @@ interface DOEntry {
 interface LoadingTaskEntry {
   id: number
   vehicleNo: string
-  invoiceNo: string
+  // invoiceNo: string
   duration: string
   tonage: number
   status: "in-progress" | "completed"
@@ -55,7 +55,7 @@ interface SupabaseLoadingForm {
   id: number
   supervisor_id: number
   do_id: number
-  invoice_number: string
+  // invoice_number: string
   planned_start_time: string
   planned_end_time: string
   is_active: boolean
@@ -81,7 +81,7 @@ interface LoadingForm {
   id: number
   supervisor_id: number
   do_id: number
-  invoice_number: string
+  // invoice_number: string
   planned_start_time: string
   planned_end_time: string
   is_active: boolean
@@ -106,7 +106,6 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       id,
       supervisor_id,
       do_id,
-      invoice_number,
       planned_start_time,
       planned_end_time,
       is_active,
@@ -163,7 +162,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
         id: form.id,
         supervisor_id: form.supervisor_id,
         do_id: form.do_id,
-        invoice_number: form.invoice_number || "",
+        // invoice_number: form.invoice_number || "",
         planned_start_time: form.planned_start_time,
         planned_end_time: form.planned_end_time,
         is_active: form.is_active,
@@ -176,7 +175,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     })
 
   const loadingData = transformedForms.map((form) => {
-    const { do_master: doMaster, invoice_number, planned_start_time, planned_end_time, is_active } = form
+    const { do_master: doMaster, planned_start_time, planned_end_time, is_active } = form
 
     let tonage = 0
     if (doMaster?.do_master_products) {
@@ -194,7 +193,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     return {
       id: form.id,
       vehicleNo: doMaster?.vehicle_no ?? "N/A",
-      invoiceNo: invoice_number,
+      // invoiceNo: invoice_number,
       duration: `${durationMinutes}m`,
       tonage: Math.round(tonage),
       status: is_active ? ("in-progress" as const) : ("completed" as const),
@@ -468,10 +467,10 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                                   </div>
                                   <div>
                                     <h3 className="font-bold text-gray-900 text-base">{row.vehicleNo}</h3>
-                                    <p className="text-xs text-gray-500 flex items-center mt-1">
+                                    {/* <p className="text-xs text-gray-500 flex items-center mt-1">
                                       <Package className="h-3 w-3 mr-1" />
                                       Invoice: {row.invoiceNo}
-                                    </p>
+                                    </p> */}
                                   </div>
                                 </div>
                                 <Badge
@@ -585,12 +584,12 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                             <span>Vehicle No</span>
                           </div>
                         </TableHead>
-                        <TableHead className="font-bold text-white whitespace-nowrap">
+                        {/* <TableHead className="font-bold text-white whitespace-nowrap">
                           <div className="flex items-center space-x-2">
                             <Package className="h-4 w-4" />
                             <span>Invoice No</span>
                           </div>
-                        </TableHead>
+                        </TableHead> */}
                         <TableHead className="font-bold text-white whitespace-nowrap">
                           <div className="flex items-center space-x-2">
                             <Clock className="h-4 w-4" />
@@ -676,9 +675,9 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
                               {row.vehicleNo}
                             </Link>
                           </TableCell>
-                          <TableCell className="font-semibold whitespace-nowrap text-gray-900">
+                          {/* <TableCell className="font-semibold whitespace-nowrap text-gray-900">
                             {row.invoiceNo}
-                          </TableCell>
+                          </TableCell> */}
                           <TableCell className="text-gray-600 whitespace-nowrap font-medium">{row.duration}</TableCell>
                           <TableCell className="font-semibold whitespace-nowrap text-gray-900">{row.tonage}</TableCell>
                           <TableCell className="whitespace-nowrap">

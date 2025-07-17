@@ -99,7 +99,7 @@ interface DoMaster {
   bay_no: string | null
   is_assigned: boolean | null
   client_id: number | null
-  invoice_number: string | null
+  // invoice_number: string | null
   loading_tasks?: LoadingTask[]
   do_master_products?: DoMasterProduct[]
   transporter_name?: string | null

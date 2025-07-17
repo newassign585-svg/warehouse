@@ -1,5 +1,4 @@
 "use client"
-
 import * as React from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -74,11 +73,11 @@ interface FinalProductSummary {
   sno: number
   productName: string
   originalQuantity: number
-  originalWeight: string
+  originalWeight: number // Changed to number
   totalQuantityLoaded: number
-  totalWeightLoaded: string
+  totalWeightLoaded: number // Changed to number
   varianceQuantity: number
-  varianceWeight: string
+  varianceWeight: number
   status: string
   unit: string // Add unit to FinalProductSummary
 }
@@ -106,6 +105,38 @@ export default function SubmissionReportModal({
 }: SubmissionReportModalProps) {
   const [finalProductSummary, setFinalProductSummary] = React.useState<FinalProductSummary[]>([])
 
+  // Helper function to render numerator/denominator with color and horizontal line
+  const renderRatio = (numerator: number | null, denominator: number, unit: string) => {
+    if (numerator === null) {
+      return (
+        <div className="flex flex-col items-center text-gray-500">
+          <span>Pending</span>
+          <div className="w-full border-b border-gray-300 my-1" />
+          <span className="text-xs">
+            {denominator} {unit}
+          </span>
+        </div>
+      )
+    }
+    const isMatch = numerator === denominator
+    const isExcess = numerator > denominator
+    const isShortage = numerator < denominator
+    let textColor = "text-gray-800"
+    if (isMatch) textColor = "text-green-800"
+    else if (isExcess) textColor = "text-orange-800"
+    else if (isShortage) textColor = "text-red-800"
+
+    return (
+      <div className={`flex flex-col items-center ${textColor}`}>
+        <span className="font-medium">{numerator}</span>
+        <div className="w-full border-b border-gray-300 my-1" /> {/* Horizontal line */}
+        <span className="text-xs text-gray-500">
+          {denominator} {unit}
+        </span>
+      </div>
+    )
+  }
+
   React.useEffect(() => {
     if (products.length > 0) {
       const summary = products.map((product, index) => {
@@ -126,11 +157,11 @@ export default function SubmissionReportModal({
           sno: index + 1,
           productName: product.product.name,
           originalQuantity: product.originalQuantity,
-          originalWeight: originalWeight.toFixed(2),
+          originalWeight: originalWeight,
           totalQuantityLoaded: totalLoaded,
-          totalWeightLoaded: totalWeight.toFixed(2),
+          totalWeightLoaded: totalWeight,
           varianceQuantity: varianceQuantity,
-          varianceWeight: varianceWeight.toFixed(2),
+          varianceWeight: varianceWeight,
           status: status,
           unit: product.product.unit, // Pass the unit
         }
@@ -141,11 +172,9 @@ export default function SubmissionReportModal({
 
   const overallStatus = React.useMemo(() => {
     if (finalProductSummary.length === 0) return null
-
     let hasUnder = false
     let hasOver = false
     let allComplete = true
-
     for (const product of finalProductSummary) {
       if (product.status === "Under") {
         hasUnder = true
@@ -157,7 +186,6 @@ export default function SubmissionReportModal({
         allComplete = false
       }
     }
-
     if (hasUnder && hasOver) return "Mixed Status"
     if (hasUnder) return "Underloaded"
     if (hasOver) return "Overloaded"
@@ -206,25 +234,24 @@ export default function SubmissionReportModal({
                   <table className="w-full text-sm text-left text-gray-500">
                     <thead className="text-xs text-gray-700 uppercase bg-gray-50">
                       <tr>
-                        <th scope="col" className="px-4 py-3">
+                        {/* <th scope="col" className="px-4 py-3">
                           No
-                        </th>
+                        </th> */}
                         <th scope="col" className="px-4 py-3">
                           Product
                         </th>
                         <th scope="col" className="px-4 py-3 text-center">
-                          <div className="flex flex-col items-center">
-                            <span>Loaded</span>
-                            <div className="w-full border-b border-gray-300 my-1" />
-                            <span>Required</span>
-                            <span className="text-[0.65rem] text-gray-400 mt-1">
-                              ({finalProductSummary[0]?.unit || "units"})
-                            </span>
+                          <div className="flex flex-col">
+                            <span>Quantity</span>
+                            <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
                           </div>
                         </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Variance
-                        </th>
+                        {/* <th scope="col" className="px-4 py-3 text-center">
+                          <div className="flex flex-col">
+                            <span>Tonnage</span>
+                            <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
+                          </div>
+                        </th> */}
                         <th scope="col" className="px-4 py-3 text-center">
                           Status
                         </th>
@@ -233,36 +260,14 @@ export default function SubmissionReportModal({
                     <tbody>
                       {finalProductSummary.map((product, index) => (
                         <tr key={index} className="bg-white border-b hover:bg-gray-50">
-                          <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{product.sno}</td>
+                          {/* <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{product.sno}</td> */}
                           <td className="px-4 py-3">{product.productName}</td>
                           <td className="px-4 py-3 text-center">
-                            <div className="flex flex-col items-center">
-                              <span
-                                className={
-                                  product.totalQuantityLoaded === product.originalQuantity
-                                    ? "text-green-700 font-bold"
-                                    : product.totalQuantityLoaded < product.originalQuantity
-                                      ? "text-red-700 font-bold"
-                                      : "text-gray-700 font-bold"
-                                }
-                              >
-                                {product.totalQuantityLoaded}
-                              </span>
-                              <div className="w-full border-b border-gray-200 my-1" />
-                              <span>{product.originalQuantity}</span>
-                            </div>
+                            {renderRatio(product.totalQuantityLoaded, product.originalQuantity, product.unit)}
                           </td>
-                          <td
-                            className={`px-4 py-3 text-center font-medium ${
-                              product.varianceQuantity === 0
-                                ? "text-gray-700"
-                                : product.varianceQuantity > 0
-                                  ? "text-orange-700"
-                                  : "text-red-700"
-                            }`}
-                          >
-                            {product.varianceQuantity} {product.unit}
-                          </td>
+                          {/* <td className="px-4 py-3 text-center">
+                            {renderRatio(product.totalWeightLoaded, product.originalWeight, "kg")}
+                          </td> */}
                           <td className="px-4 py-3 text-center">
                             <span
                               className={`px-2 py-1 rounded-full text-xs font-medium ${
@@ -285,64 +290,6 @@ export default function SubmissionReportModal({
                 <p className="text-sm text-gray-500 italic">No products loaded yet.</p>
               )}
             </div>
-            {/* Snapshot History Table - Uncomment if needed */}
-            {/* <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-200">
-              <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2">
-                <History className="h-5 w-5 text-indigo-600" />
-                Product Snapshot History
-              </h3>
-              {snapshots.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left text-gray-500">
-                    <thead className="text-xs text-gray-700 uppercase bg-gray-50">
-                      <tr>
-                        <th scope="col" className="px-4 py-3">
-                          Product
-                        </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Quantity
-                        </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Weight (kg)
-                        </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Shift
-                        </th>
-                        <th scope="col" className="px-4 py-3 text-center">
-                          Date & Time
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {snapshots.map((snapshot) =>
-                        snapshot.products.map((productSnapshot, productIndex) => (
-                          <tr
-                            key={`${snapshot.id}-${productSnapshot.product_id}-${productIndex}`}
-                            className="bg-white border-b hover:bg-gray-50"
-                          >
-                            <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">
-                              {productSnapshot.product.name}
-                            </td>
-                            <td className="px-4 py-3 text-center">{productSnapshot.quantity} units</td>
-                            <td className="px-4 py-3 text-center">
-                              {(productSnapshot.quantity * productSnapshot.product.unit_weight).toFixed(2)} kg
-                            </td>
-                            <td className="px-4 py-3 text-center">{snapshot.shift?.name || "N/A"}</td>
-                            <td className="px-4 py-3 text-center">
-                              {new Date(snapshot.snapshot_time).toLocaleDateString()}
-                              <br />
-                              {new Date(snapshot.snapshot_time).toLocaleTimeString()}
-                            </td>
-                          </tr>
-                        )),
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-sm text-gray-500 italic">No snapshots recorded yet.</p>
-              )}
-            </div> */}
           </div>
         </div>
         <DialogFooter className="bg-gray-50 p-4 flex flex-col sm:flex-row sm:justify-end gap-3 border-t border-gray-200">

@@ -16,7 +16,7 @@ interface DODetails {
   created_at: string | null
   vehicle_no: string | null
   client_name: string | null
-  invoice_number: string | null
+  // invoice_number: string | null
   is_assigned: boolean
   loading_status: "pending" | "in-progress" | "completed"
   supervisor_name?: string
@@ -203,7 +203,7 @@ export default function DODetailsPage() {
           created_at: doData.created_at,
           vehicle_no: doData.vehicle_no,
           client_name: doData.client?.name || null,
-          invoice_number: doData.invoice_number,
+          // invoice_number: doData.invoice_number,
           is_assigned: doData.is_assigned,
           loading_status,
           supervisor_name,
@@ -360,12 +360,12 @@ export default function DODetailsPage() {
                       <span className="font-medium text-gray-700">Client:</span>
                       <span className="text-gray-900 font-semibold">{doDetails.client_name || "N/A"}</span>
                     </div>
-                    {doDetails.invoice_number && (
+                    {/* {doDetails.invoice_number && (
                       <div className="flex justify-between">
                         <span className="font-medium text-gray-700">Invoice No:</span>
                         <span className="text-gray-900">{doDetails.invoice_number}</span>
                       </div>
-                    )}
+                    )} */}
                   </div>
                 </div>
 
