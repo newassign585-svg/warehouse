@@ -10,6 +10,9 @@ import type {
   Supervisor,
 } from "../types/loading-table-types"
 
+// Define client type for better type safety
+type ClientData = { name: string } | { name: string }[] | null | undefined
+
 // Helper function to format duration
 export const formatDuration = (minutes: number): string => {
   if (minutes < 0) return "N/A"
@@ -23,14 +26,14 @@ export const formatDuration = (minutes: number): string => {
 }
 
 // Helper function to safely extract client name
-const extractClientName = (client: any): string => {
+const extractClientName = (client: ClientData): string => {
   if (!client) return "N/A"
 
   if (Array.isArray(client)) {
     return client.length > 0 && client[0]?.name ? client[0].name : "N/A"
   }
 
-  if (typeof client === "object" && client.name) {
+  if (typeof client === "object" && "name" in client && client.name) {
     return client.name
   }
 
@@ -107,7 +110,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
           ? form.loading_task_submissions[0].submit_time
           : null
 
-      const clientName = extractClientName(doMaster.client)
+      const clientName = extractClientName(doMaster.client as ClientData)
 
       return {
         id: form.id,
@@ -190,7 +193,7 @@ export const fetchDOData = async (): Promise<DOEntry[]> => {
     do_date: item.do_date,
     vehicle_no: item.vehicle_no,
     is_assigned: item.is_assigned,
-    client_name: extractClientName(item.client),
+    client_name: extractClientName(item.client as ClientData),
   }))
 }
 
