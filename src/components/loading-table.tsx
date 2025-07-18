@@ -1,8 +1,8 @@
 "use client"
-import { TableHeader } from "@/components/ui/table"
+
 import { useEffect, useState } from "react"
 import { useUser } from "@/lib/user-context"
-import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableRow, TableHeader } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -10,242 +10,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2 } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { supabase } from "@/lib/supabaseClient"
-import dayjs from "dayjs"
-
-// Type definitions
-interface DOEntry {
-  id: number
-  do_number: string
-  do_date: string
-  vehicle_no: string
-  client_name: string
-  bay_no?: string
-  is_assigned: boolean
-  assigned_to?: string
-}
-
-interface LoadingTaskEntry {
-  id: number
-  vehicleNo: string
-  duration: string
-  tonage: number
-  status: "in-progress" | "completed"
-  clientName: string
-}
-
-interface Product {
-  unit_weight: number
-}
-
-interface DoMasterProduct {
-  quantity: number
-  product: Product
-}
-
-interface DoMaster {
-  id: number
-  vehicle_no: string
-  do_master_products: DoMasterProduct[]
-  client_name: string
-}
-
-interface LoadingForm {
-  id: number
-  supervisor_id: number
-  do_id: number
-  planned_start_time: string
-  planned_end_time: string
-  is_active: boolean
-  do_master: DoMaster
-  submit_time: string | null
-}
-
-interface Supervisor {
-  id: number
-  name?: string
-  email?: string
-  role: string
-}
-
-interface LoadingTableProps {
-  filterStatus?: "in-progress" | "completed" | "all"
-}
-
-interface DoMasterFetchResult {
-  id: number
-  do_number: string
-  do_date: string
-  vehicle_no: string
-  is_assigned: boolean
-  client: { name: string }[] | null
-}
-
-interface SupabaseProduct {
-  unit_weight: number
-}
-
-interface SupabaseDoMasterProduct {
-  quantity: number
-  product: SupabaseProduct | SupabaseProduct[]
-}
-
-interface SupabaseDoMaster {
-  id: number
-  vehicle_no: string
-  do_master_products: SupabaseDoMasterProduct[]
-  client: { name: string }[] | null
-}
-
-interface SupabaseLoadingForm {
-  id: number
-  supervisor_id: number
-  do_id: number
-  planned_start_time: string
-  planned_end_time: string
-  is_active: boolean
-  do_master: SupabaseDoMaster | SupabaseDoMaster[]
-  loading_task_submissions: { submit_time: string }[]
-}
-
-// Helper function to format duration
-const formatDuration = (minutes: number): string => {
-  if (minutes < 0) return "N/A"
-  if (minutes < 60) {
-    return `${minutes}m`
-  } else {
-    const hours = Math.floor(minutes / 60)
-    const remainingMinutes = minutes % 60
-    return `${hours}h ${remainingMinutes}m`
-  }
-}
-
-export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTaskEntry[]> => {
-  const { data: loadingForms, error: loadingError } = await supabase
-    .from("loading_tasks")
-    .select(
-      `
-      id,
-      supervisor_id,
-      do_id,
-      planned_start_time,
-      planned_end_time,
-      is_active,
-      do_master:do_id (
-        id,
-        vehicle_no,
-        do_master_products (
-          quantity,
-          product (
-            unit_weight
-          )
-        ),
-        client (name)
-      ),
-      loading_task_submissions (submit_time)
-    `
-    )
-    .eq("supervisor_id", supervisorId)
-
-  if (loadingError) {
-    console.error("Error fetching loading forms:", loadingError)
-    return []
-  }
-
-  if (!loadingForms || loadingForms.length === 0) {
-    console.log("No loading forms found for supervisor:", supervisorId)
-    return []
-  }
-
-  const transformedForms: LoadingForm[] = (loadingForms as SupabaseLoadingForm[])
-    .filter((form) => {
-      if (!form || !form.do_master) {
-        console.warn("Form missing do_master:", form)
-        return false
-      }
-      const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
-      if (!doMaster) {
-        console.warn("No valid do_master found:", form.do_master)
-        return false
-      }
-      return true
-    })
-    .map((form) => {
-      const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
-      const transformedProducts: DoMasterProduct[] = (doMaster.do_master_products || [])
-        .filter((product) => {
-          const productData = Array.isArray(product.product) ? product.product[0] : product.product
-          return productData && typeof productData.unit_weight === "number"
-        })
-        .map((product) => ({
-          quantity: product.quantity || 0,
-          product: Array.isArray(product.product) ? product.product[0] : product.product,
-        }))
-
-      const clientName = doMaster.client && doMaster.client.length > 0 
-        ? doMaster.client[0].name 
-        : "N/A"
-
-      const submitTime =
-        form.loading_task_submissions && form.loading_task_submissions.length > 0
-          ? form.loading_task_submissions[0].submit_time
-          : null
-
-      return {
-        id: form.id,
-        supervisor_id: form.supervisor_id,
-        do_id: form.do_id,
-        planned_start_time: form.planned_start_time,
-        planned_end_time: form.planned_end_time,
-        is_active: form.is_active,
-        do_master: {
-          id: doMaster.id,
-          vehicle_no: doMaster.vehicle_no || "N/A",
-          do_master_products: transformedProducts,
-          client_name: clientName,
-        },
-        submit_time: submitTime,
-      }
-    })
-
-  const loadingData = transformedForms.map((form) => {
-    const { do_master: doMaster, planned_start_time, planned_end_time, is_active, submit_time } = form
-    let tonage = 0
-    if (doMaster?.do_master_products) {
-      doMaster.do_master_products.forEach((productEntry) => {
-        const weight = productEntry.product?.unit_weight ?? 0
-        const quantity = productEntry.quantity ?? 0
-        tonage += weight * quantity
-      })
-    }
-
-    let durationMinutes: number
-    if (!is_active && submit_time) {
-      const start = dayjs(planned_start_time)
-      const end = dayjs(submit_time)
-      durationMinutes = end.diff(start, "minute")
-    } else {
-      const start = dayjs(planned_start_time)
-      const end = dayjs(planned_end_time)
-      durationMinutes = end.diff(start, "minute")
-    }
-
-    return {
-      id: form.id,
-      vehicleNo: doMaster?.vehicle_no ?? "N/A",
-      duration: formatDuration(durationMinutes),
-      tonage: Math.round(tonage),
-      status: (is_active ? "in-progress" : "completed") as "in-progress" | "completed",
-      clientName: doMaster?.client_name ?? "N/A",
-    }
-  })
-
-  return loadingData
-}
+import type { Database, DOEntry, LoadingTaskEntry, Supervisor, LoadingTableProps } from "../types/loading-table-types"
+import { fetchLoadingData, fetchDOData, fetchSupervisors, assignDOToSupervisor } from "../utils/loading-data-fetcher"
 
 export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps) {
   const { user, isWareHouseIncharge } = useUser()
-  const supabase = createClientComponentClient()
+  const supabase = createClientComponentClient<Database>()
   const [warehouseDOData, setWarehouseDOData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [assignModalOpen, setAssignModalOpen] = useState(false)
@@ -258,7 +28,9 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
   useEffect(() => {
     const fetchDbUser = async () => {
       if (!user) return
+
       const { data, error } = await supabase.from("users").select("*").eq("auth_id", user.id).single()
+
       if (error) {
         console.error("Error fetching DB user:", error)
       } else {
@@ -280,103 +52,37 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
   }, [dbUser])
 
   useEffect(() => {
-    const fetchDOs = async () => {
+    const loadDOs = async () => {
       if (!isWareHouseIncharge) return
       setLoading(true)
-      const { data, error } = await supabase.from("do_master").select(
-        `
-        id,
-        do_number,
-        do_date,
-        vehicle_no,
-        is_assigned,
-        client (name)
-      `
-      )
-      if (error) {
-        console.error("Error fetching DOs:", error.message)
-      } else {
-        const transformedData: DOEntry[] = (data as DoMasterFetchResult[]).map((item) => ({
-          id: item.id,
-          do_number: item.do_number,
-          do_date: item.do_date,
-          vehicle_no: item.vehicle_no,
-          is_assigned: item.is_assigned,
-          client_name: item.client?.[0]?.name || "N/A",
-        }))
-        setWarehouseDOData(transformedData)
-      }
+      const data = await fetchDOData()
+      setWarehouseDOData(data)
       setLoading(false)
     }
-    fetchDOs()
-  }, [isWareHouseIncharge, supabase])
+    loadDOs()
+  }, [isWareHouseIncharge])
 
   const handleAssignClick = async (doEntry: DOEntry) => {
     setSelectedDO(doEntry)
     setAssignModalOpen(true)
-    const { data, error } = await supabase
-      .from("users")
-      .select("*")
-      .eq("role", "Loading SV")
-      .eq("is_active", true)
-    if (error) {
-      console.error("Error fetching supervisors:", error.message)
-    } else {
-      setLoadingSupervisors(data as Supervisor[])
-    }
+    const supervisors = await fetchSupervisors()
+    setLoadingSupervisors(supervisors)
   }
 
   const assignToSupervisor = async (supervisor: Supervisor) => {
     if (!selectedDO) return
     setAssigning(true)
-    
-    const { error: updateError } = await supabase
-      .from("do_master")
-      .update({ is_assigned: true })
-      .eq("id", selectedDO.id)
-      
-    if (updateError) {
-      console.error("Assignment failed:", updateError.message)
-      setAssigning(false)
-      return
+
+    const success = await assignDOToSupervisor(selectedDO.id, supervisor.id)
+
+    if (success) {
+      setAssignModalOpen(false)
+      setSelectedDO(null)
+      // Refresh DO data
+      const data = await fetchDOData()
+      setWarehouseDOData(data)
     }
 
-    const { error: notifError } = await supabase.from("notifications").insert([
-      {
-        user_id: supervisor.id,
-        do_id: selectedDO.id,
-        is_read: false,
-      },
-    ])
-    
-    if (notifError) {
-      console.error("Notification creation failed:", notifError.message)
-    }
-
-    setAssignModalOpen(false)
-    setSelectedDO(null)
-    
-    const { data } = await supabase.from("do_master").select(
-      `
-      id,
-      do_number,
-      do_date,
-      vehicle_no,
-      is_assigned,
-      client (name)
-    `
-    )
-    
-    const transformedData: DOEntry[] = (data as DoMasterFetchResult[]).map((item) => ({
-      id: item.id,
-      do_number: item.do_number,
-      do_date: item.do_date,
-      vehicle_no: item.vehicle_no,
-      is_assigned: item.is_assigned,
-      client_name: item.client?.[0]?.name || "N/A",
-    }))
-    
-    setWarehouseDOData(transformedData)
     setAssigning(false)
   }
 
@@ -627,7 +333,8 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
               </div>
             )}
           </div>
-          {/* Desktop Layout */}
+
+          {/* Desktop Layout - Enhanced */}
           <div className="hidden md:block overflow-hidden rounded-2xl border border-gray-200 shadow-lg">
             <div className="overflow-x-auto">
               <Table>
@@ -784,6 +491,7 @@ export default function LoadingTable({ filterStatus = "all" }: LoadingTableProps
           </div>
         </CardContent>
       </Card>
+
       {/* Enhanced Modal */}
       <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
         <DialogContent className="w-[95vw] max-w-md mx-auto p-0 gap-0 max-h-[90vh] flex flex-col rounded-2xl overflow-hidden">
