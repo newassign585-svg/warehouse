@@ -1261,7 +1261,7 @@ export default function LoadingTimerContent() {
                                 </p>
                                 <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
                                   <div className="text-sm font-medium mb-2">
-                                    New: {product.currentInput} {product.product.unit} (
+                                    Loaded: {product.currentInput} {product.product.unit} (
                                     {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
                                   </div>
                                   {/* Add Old Quantity */}
@@ -1270,7 +1270,7 @@ export default function LoadingTimerContent() {
                                   </div>
                                   {/* Add Updated Quantity */}
                                   <div className="text-sm font-medium text-gray-800 mb-2">
-                                    Total Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
+                                    New Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
                                     {product.product.unit}
                                   </div>
                                   <div className="text-sm text-gray-600 mb-2">
@@ -1851,7 +1851,7 @@ export default function LoadingTimerContent() {
                                               </div>
                                               <div className="bg-gray-50 rounded-lg p-3">
                                                 <div className="text-sm font-medium mb-2">
-                                                  New: {product.currentInput} {product.product.unit} (
+                                                  Loaded: {product.currentInput} {product.product.unit} (
                                                   {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
                                                 </div>
                                                 <div className="text-sm text-gray-600 mb-2">
@@ -1865,7 +1865,7 @@ export default function LoadingTimerContent() {
                                                   Old Quantity: {product.cumulativeLoaded} {product.product.unit}
                                                 </div>
                                                 <div className="text-sm font-medium text-gray-800 mb-2">
-                                                  Total Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
+                                                  New Quantity: {product.cumulativeLoaded + product.currentInput}{" "}
                                                   {product.product.unit}
                                                 </div>
                                               </div>

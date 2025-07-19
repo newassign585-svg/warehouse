@@ -8,7 +8,7 @@ import { Toaster } from "sonner"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Shraddha Enterprise",
+  title: "Shraddha Enterprises",
   description: "Loading Management System",
 }
 

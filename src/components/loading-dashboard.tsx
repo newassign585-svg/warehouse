@@ -73,17 +73,17 @@ export default function LoadingDashboard() {
     fetchNotifications()
   }, [user?.id, supabase])
 
-  const handleStartLoading = async (notificationId: number) => {
-    try {
-      const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", notificationId)
+  // const handleStartLoading = async (notificationId: number) => {
+  //   try {
+  //     // const { error } = await supabase.from("notifications").update({ is_read: false }).eq("do_id", notificationId)
 
-      if (error) {
-        console.error("Failed to mark notification as read:", error.message)
-      }
-    } catch (err) {
-      console.error("Error updating notification:", err)
-    }
-  }
+  //     // if (error) {
+  //     //   console.error("Failed to mark notification as read:", error.message)
+  //     // }
+  //   } catch (err) {
+  //     console.error("Error updating notification:", err)
+  //   }
+  // }
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -165,7 +165,7 @@ export default function LoadingDashboard() {
 
                     <Link
                       href={`/loading-form?do_id=${note.do_master?.id}`}
-                      onClick={() => handleStartLoading(note?.do_master!.id)}
+                      // onClick={() => handleStartLoading(note?.do_master!.id)}
                     >
                       <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-2xl py-3 font-semibold shadow-lg hover:shadow-xl transition-all duration-300">
                         <Plus className="h-5 w-5 mr-2" />
