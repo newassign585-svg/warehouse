@@ -8,6 +8,11 @@ export interface SupabaseDoMasterProduct {
   product: SupabaseProduct[]
 }
 
+export interface SupabaseSubmissionProduct {
+  quantity: number
+  product: SupabaseProduct[] | SupabaseProduct
+}
+
 export interface SupabaseClient {
   name: string
 }
@@ -21,6 +26,13 @@ export interface SupabaseDoMaster {
 
 export interface SupabaseLoadingTaskSubmission {
   submit_time: string
+  loading_task_submission_products: SupabaseSubmissionProduct[]
+}
+
+// Add snapshot interface
+export interface SupabaseLoadingSnapshot {
+  quantity: number
+  product: SupabaseProduct[]
 }
 
 export interface SupabaseLoadingForm {
@@ -32,6 +44,7 @@ export interface SupabaseLoadingForm {
   is_active: boolean
   do_master: SupabaseDoMaster[]
   loading_task_submissions: SupabaseLoadingTaskSubmission[]
+  loading_snapshots: SupabaseLoadingSnapshot[] // Add this
 }
 
 // Clean interfaces for internal use
@@ -60,6 +73,8 @@ export interface LoadingForm {
   is_active: boolean
   do_master: DoMaster
   submit_time: string | null
+  submission_products?: SupabaseSubmissionProduct[]
+  progress_snapshots?: SupabaseLoadingSnapshot[] // Add this
 }
 
 export interface DOEntry {
@@ -78,7 +93,7 @@ export interface LoadingTaskEntry {
   vehicleNo: string
   duration: string
   tonage: number
-  status: "in-progress" | "completed"
+  status: "pending" | "in-progress" | "completed"
   clientName: string
 }
 
@@ -90,7 +105,7 @@ export interface Supervisor {
 }
 
 export interface LoadingTableProps {
-  filterStatus?: "in-progress" | "completed" | "all"
+  filterStatus?: "pending" | "in-progress" | "completed" | "all"
 }
 
 export interface RawDoMasterResponse {

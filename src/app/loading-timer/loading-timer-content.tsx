@@ -1851,7 +1851,7 @@ export default function LoadingTimerContent() {
                                               </div>
                                               <div className="bg-gray-50 rounded-lg p-3">
                                                 <div className="text-sm font-medium mb-2">
-                                                  Loaded: {product.currentInput} {product.product.unit} (
+                                                  Loaded Now: {product.currentInput} {product.product.unit} (
                                                   {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
                                                 </div>
                                                 <div className="text-sm text-gray-600 mb-2">
