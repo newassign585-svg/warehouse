@@ -1,4 +1,5 @@
 "use client"
+
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import Sidebar from "@/components/sidebar"
@@ -23,14 +24,26 @@ type Notification = {
     id: number
     do_number: string
     vehicle_no: string
-    client_name: string
+    client: { name: string } | { name: string }[] | null // Updated to match actual structure
     do_date: string
     is_assigned: boolean
   }
 }
 
+// Helper function to safely extract client name (same as in other components)
+const extractClientName = (client: { name: string } | { name: string }[] | null | undefined): string => {
+  if (!client) return "N/A"
+  if (Array.isArray(client)) {
+    return client.length > 0 && client[0]?.name ? client[0].name : "N/A"
+  }
+  if (typeof client === "object" && "name" in client && client.name) {
+    return client.name
+  }
+  return "N/A"
+}
+
 export default function LoadingDashboard() {
-  const {  user } = useUser()
+  const { user } = useUser()
   const [activeTab, setActiveTab] = useState("all")
   const [notifications, setNotifications] = useState<Notification[]>([])
   const supabase = createClientComponentClient()
@@ -53,11 +66,19 @@ export default function LoadingDashboard() {
 
       const publicUserId = publicUser.id
 
+      // Updated query to properly fetch client relationship
       const { data: notifications, error: notifError } = await supabase
         .from("notifications")
         .select(`
           *,
-          do_master (*)
+          do_master (
+            id,
+            do_number,
+            vehicle_no,
+            do_date,
+            is_assigned,
+            client (name)
+          )
         `)
         .eq("user_id", publicUserId)
         .eq("is_read", false)
@@ -66,6 +87,7 @@ export default function LoadingDashboard() {
       if (notifError) {
         console.error("Error fetching notifications:", notifError.message)
       } else {
+        console.log("Raw notifications data:", notifications) // Debug log
         setNotifications(notifications || [])
       }
     }
@@ -73,20 +95,13 @@ export default function LoadingDashboard() {
     fetchNotifications()
   }, [user?.id, supabase])
 
-  // const handleStartLoading = async (notificationId: number) => {
-  //   try {
-  //     // const { error } = await supabase.from("notifications").update({ is_read: false }).eq("do_id", notificationId)
-
-  //     // if (error) {
-  //     //   console.error("Failed to mark notification as read:", error.message)
-  //     // }
-  //   } catch (err) {
-  //     console.error("Error updating notification:", err)
-  //   }
-  // }
-
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
+    // Add validation for date string
+    if (!dateString) return "N/A"
+    const date = new Date(dateString)
+    if (isNaN(date.getTime())) return "Invalid Date"
+
+    return date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -126,10 +141,6 @@ export default function LoadingDashboard() {
                         </div>
                         <div>
                           <h3 className="font-bold text-gray-900 text-base">{note.title}</h3>
-                          <p className="text-xs text-gray-500 flex items-center mt-1">
-                            <Clock className="h-3 w-3 mr-1" />
-                            {formatDate(note.createdAt)}
-                          </p>
                         </div>
                       </div>
                       <Badge className="bg-gradient-to-r from-red-100 to-pink-100 text-red-700 border-0 shadow-sm">
@@ -137,7 +148,6 @@ export default function LoadingDashboard() {
                         Urgent
                       </Badge>
                     </div>
-
                     {note.do_master && (
                       <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -151,18 +161,26 @@ export default function LoadingDashboard() {
                           </div>
                           <div className="space-y-1">
                             <span className="text-gray-500 text-xs font-medium">Client</span>
-                            <p className="font-semibold text-gray-900 truncate">{note.do_master.client_name}</p>
+                            {/* Fixed: Use extractClientName helper function */}
+                            <p className="font-semibold text-gray-900 truncate">
+                              {extractClientName(note.do_master.client)}
+                            </p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-gray-500 text-xs font-medium">Date</span>
                             <p className="font-semibold text-gray-900">
-                              {new Date(note.do_master.do_date).toLocaleDateString()}
+                              {note.do_master.do_date
+                                ? new Date(note.do_master.do_date).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "N/A"}
                             </p>
                           </div>
                         </div>
                       </div>
                     )}
-
                     <Link
                       href={`/loading-form?do_id=${note.do_master?.id}`}
                       // onClick={() => handleStartLoading(note?.do_master!.id)}
@@ -218,14 +236,6 @@ export default function LoadingDashboard() {
                   <div className="p-6">
                     <div className="space-y-6">
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                        {/* {!isWareHouseIncharge && (
-                          <Link href="/loading-form" className="w-full sm:w-auto">
-                            <Button className="w-full sm:w-auto bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700 text-white px-6 py-3 rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300">
-                              <Plus className="h-5 w-5 mr-2" />
-                              Start New Loading
-                            </Button>
-                          </Link>
-                        )} */}
                         <div className="flex items-center gap-3">
                           <Popover>
                             <PopoverTrigger asChild>
