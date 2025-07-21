@@ -95,19 +95,19 @@ export default function LoadingDashboard() {
     fetchNotifications()
   }, [user?.id, supabase])
 
-  const formatDate = (dateString: string) => {
-    // Add validation for date string
-    if (!dateString) return "N/A"
-    const date = new Date(dateString)
-    if (isNaN(date.getTime())) return "Invalid Date"
+  // const formatDate = (dateString: string) => {
+  //   // Add validation for date string
+  //   if (!dateString) return "N/A"
+  //   const date = new Date(dateString)
+  //   if (isNaN(date.getTime())) return "Invalid Date"
 
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-  }
+  //   return date.toLocaleDateString("en-US", {
+  //     month: "short",
+  //     day: "numeric",
+  //     hour: "2-digit",
+  //     minute: "2-digit",
+  //   })
+  // }
 
   const renderPendingContent = () => (
     <div className="space-y-4 p-4 bg-gradient-to-b from-amber-50/30 to-white min-h-screen">

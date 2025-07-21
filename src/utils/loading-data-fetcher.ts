@@ -8,6 +8,8 @@ import type {
   DOEntry,
   RawDoMasterResponse,
   Supervisor,
+  SupabaseLoadingSnapshot,
+  SupabaseSubmissionProduct
 } from "../types/loading-table-types"
 
 // Define client type for better type safety
@@ -104,7 +106,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
   console.log("Snapshots data:", snapshotsData)
 
   // Group snapshots by loading_task_id
-  const snapshotsByTask: Record<number, any[]> = {}
+  const snapshotsByTask: Record<number, SupabaseLoadingSnapshot[]> = {}
   snapshotsData?.forEach((snapshot) => {
     if (!snapshotsByTask[snapshot.loading_task_id]) {
       snapshotsByTask[snapshot.loading_task_id] = []
@@ -212,8 +214,15 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     // Calculate tonnage based on status
     if (status === "completed" && submission_products && submission_products.length > 0) {
       // For completed tasks, use actual submission products
-      submission_products.forEach((productEntry: any) => {
-        const weight = productEntry.product?.[0]?.unit_weight ?? productEntry.product?.unit_weight ?? 0
+      submission_products.forEach((productEntry: SupabaseSubmissionProduct) => {
+        let weight = 0
+
+        if (Array.isArray(productEntry.product)) {
+          weight = productEntry.product[0]?.unit_weight ?? 0
+        } else {
+          weight = productEntry.product?.unit_weight ?? 0
+        }
+
         const quantity = productEntry.quantity ?? 0
         tonage += weight * quantity
       })
