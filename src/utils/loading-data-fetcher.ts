@@ -9,7 +9,11 @@ import type {
   RawDoMasterResponse,
   Supervisor,
   SupabaseLoadingSnapshot,
-  SupabaseSubmissionProduct
+  SupabaseSubmissionProduct,
+  LoadingTaskWithRelations,
+  LoadingTaskAssignmentData,
+  AllLoadingTasksResponse,
+  ProductEntry,
 } from "../types/loading-table-types"
 
 // Define client type for better type safety
@@ -42,7 +46,7 @@ const extractClientName = (client: ClientData): string => {
 export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTaskEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
-  // First, get the loading tasks
+  // First, get the loading tasks with all related data
   const { data: loadingForms, error: loadingError } = await supabase
     .from("loading_tasks")
     .select(`
@@ -58,19 +62,27 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
         do_master_products (
           quantity,
           product (
+            id,
             unit_weight
           )
         ),
         client (name)
       ),
       loading_task_submissions (
+        id,
         submit_time,
         loading_task_submission_products (
           quantity,
           product (
+            id,
             unit_weight
           )
         )
+      ),
+      loading_task_assignments (
+        status,
+        assigned_at,
+        unassigned_at
       )
     `)
     .eq("supervisor_id", supervisorId)
@@ -85,8 +97,11 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     return []
   }
 
+  // Cast to proper type
+  const typedLoadingForms = loadingForms as LoadingTaskWithRelations[]
+
   // Now fetch snapshots separately for better control
-  const taskIds = loadingForms.map((form) => form.id)
+  const taskIds = typedLoadingForms.map((form) => form.id)
   const { data: snapshotsData, error: snapshotsError } = await supabase
     .from("loading_snapshots")
     .select(`
@@ -117,7 +132,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
   console.log("Snapshots by task:", snapshotsByTask)
 
   // Transform the data
-  const transformedForms: LoadingForm[] = loadingForms
+  const transformedForms: LoadingForm[] = typedLoadingForms
     .filter((form) => {
       if (!form) return false
       if (!form.do_master) return false
@@ -127,19 +142,23 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
     .map((form) => {
       const doMaster = Array.isArray(form.do_master) ? form.do_master[0] : form.do_master
 
-      // Transform products
+      // Transform products with proper ID handling
       const transformedProducts: DoMasterProduct[] = (doMaster.do_master_products || [])
         .filter((productEntry) => {
           return (
             productEntry.product &&
             Array.isArray(productEntry.product) &&
             productEntry.product.length > 0 &&
-            typeof productEntry.product[0].unit_weight === "number"
+            typeof productEntry.product[0].unit_weight === "number" &&
+            typeof productEntry.product[0].id === "number"
           )
         })
         .map((productEntry) => ({
           quantity: productEntry.quantity || 0,
-          product: productEntry.product[0],
+          product: {
+            id: productEntry.product[0].id,
+            unit_weight: productEntry.product[0].unit_weight,
+          },
         }))
 
       const submitTime =
@@ -175,6 +194,7 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
         submit_time: submitTime,
         submission_products: submissionProducts,
         progress_snapshots: progressSnapshots,
+        loading_task_assignments: form.loading_task_assignments || [],
       }
     })
 
@@ -188,24 +208,31 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       submit_time,
       submission_products,
       progress_snapshots,
+      loading_task_assignments,
     } = form
 
     let tonage = 0
 
-    // Determine status first
-    let status: "pending" | "in-progress" | "completed"
+    // Determine status using proper type annotation
+    let status: "pending" | "in-progress" | "completed" | "inactive"
 
-    if (!is_active && submit_time) {
-      // Task is completed
+    // Check if task has submissions (completed)
+    if (submit_time) {
       status = "completed"
-    } else if (is_active && progress_snapshots && progress_snapshots.length > 0) {
-      // Task is active and has progress snapshots - in progress
+    }
+    // Check if task has active assignments (in-progress)
+    else if (
+      loading_task_assignments &&
+      loading_task_assignments.some((assignment: LoadingTaskAssignmentData) => assignment.status === "active")
+    ) {
       status = "in-progress"
-    } else if (is_active) {
-      // Task is active but no progress yet - pending
-      status = "pending"
-    } else {
-      // Fallback
+    }
+    // Check if task is inactive
+    else if (!is_active) {
+      status = "inactive"
+    }
+    // Otherwise it's pending
+    else {
       status = "pending"
     }
 
@@ -216,26 +243,22 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       // For completed tasks, use actual submission products
       submission_products.forEach((productEntry: SupabaseSubmissionProduct) => {
         let weight = 0
-
         if (Array.isArray(productEntry.product)) {
           weight = productEntry.product[0]?.unit_weight ?? 0
         } else {
           weight = productEntry.product?.unit_weight ?? 0
         }
-
         const quantity = productEntry.quantity ?? 0
         tonage += weight * quantity
       })
     } else if (status === "in-progress" && progress_snapshots && progress_snapshots.length > 0) {
       // For in-progress tasks, sum up all snapshot quantities
       console.log(`Processing ${progress_snapshots.length} snapshots for task ${form.id}`)
-
       progress_snapshots.forEach((snapshot) => {
         // Handle both array and single object for product relation
         const product = Array.isArray(snapshot.product) ? snapshot.product[0] : snapshot.product
         const weight = product?.unit_weight ?? 0
         const quantity = snapshot.quantity ?? 0
-
         console.log(`Snapshot: quantity=${quantity}, weight=${weight}, total=${quantity * weight}`)
         tonage += weight * quantity
       })
@@ -281,6 +304,192 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
 
   console.log("Final loading data:", loadingData)
   return loadingData
+}
+
+// New function for warehouse incharge to fetch all loading tasks
+export const fetchAllLoadingTasks = async (): Promise<LoadingTaskEntry[]> => {
+  const supabase = createClientComponentClient<Database>()
+
+  try {
+    const { data, error } = await supabase
+      .from("loading_tasks")
+      .select(`
+        id,
+        supervisor_id,
+        do_id,
+        planned_start_time,
+        planned_end_time,
+        is_active,
+        do_master:do_id (
+          id,
+          do_number,
+          vehicle_no,
+          do_master_products (
+            quantity,
+            product (
+              id,
+              unit_weight
+            )
+          ),
+          client (name)
+        ),
+        loading_task_submissions (
+          id,
+          submit_time,
+          loading_task_submission_products (
+            quantity,
+            product (
+              id,
+              unit_weight
+            )
+          )
+        ),
+        loading_task_assignments (
+          status,
+          assigned_at,
+          unassigned_at
+        )
+      `)
+      .order("created_at", { ascending: false })
+
+    if (error) {
+      console.error("Error fetching all loading tasks:", error)
+      return []
+    }
+
+    // Cast to proper type
+    const typedData = data as AllLoadingTasksResponse[]
+
+    // Now fetch snapshots for all tasks
+    const taskIds = typedData?.map((task) => task.id) || []
+    const { data: snapshotsData, error: snapshotsError } = await supabase
+      .from("loading_snapshots")
+      .select(`
+        loading_task_id,
+        quantity,
+        product:product_id (
+          id,
+          unit_weight
+        )
+      `)
+      .in("loading_task_id", taskIds)
+
+    if (snapshotsError) {
+      console.error("Error fetching snapshots:", snapshotsError)
+    }
+
+    // Group snapshots by loading_task_id
+    const snapshotsByTask: Record<number, SupabaseLoadingSnapshot[]> = {}
+    snapshotsData?.forEach((snapshot) => {
+      if (!snapshotsByTask[snapshot.loading_task_id]) {
+        snapshotsByTask[snapshot.loading_task_id] = []
+      }
+      snapshotsByTask[snapshot.loading_task_id].push(snapshot)
+    })
+
+    // Transform data to match LoadingTaskEntry format and derive status
+    const transformedData: LoadingTaskEntry[] =
+      typedData?.map((task: AllLoadingTasksResponse) => {
+        const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
+        const progressSnapshots = snapshotsByTask[task.id] || []
+
+        // Derive status from related data with proper typing
+        let status: "pending" | "in-progress" | "completed" | "inactive"
+
+        // Check if task has submissions (completed)
+        if (task.loading_task_submissions && task.loading_task_submissions.length > 0) {
+          status = "completed"
+        }
+        // Check if task has active assignments (in-progress)
+        else if (
+          task.loading_task_assignments &&
+          task.loading_task_assignments.some((assignment: LoadingTaskAssignmentData) => assignment.status === "active")
+        ) {
+          status = "in-progress"
+        }
+        // Check if task is inactive
+        else if (!task.is_active) {
+          status = "inactive"
+        }
+        // Otherwise it's pending
+        else {
+          status = "pending"
+        }
+
+        // Calculate tonnage
+        let tonage = 0
+        const submissionProducts = task.loading_task_submissions?.[0]?.loading_task_submission_products || []
+
+        if (status === "completed" && submissionProducts.length > 0) {
+          // For completed tasks, use actual submission products
+          submissionProducts.forEach((productEntry: SupabaseSubmissionProduct) => {
+            let weight = 0
+            if (Array.isArray(productEntry.product)) {
+              weight = productEntry.product[0]?.unit_weight ?? 0
+            } else {
+              weight = productEntry.product?.unit_weight ?? 0
+            }
+            const quantity = productEntry.quantity ?? 0
+            tonage += weight * quantity
+          })
+        } else if (status === "in-progress" && progressSnapshots.length > 0) {
+          // For in-progress tasks, sum up all snapshot quantities
+          progressSnapshots.forEach((snapshot) => {
+            const product = Array.isArray(snapshot.product) ? snapshot.product[0] : snapshot.product
+            const weight = product?.unit_weight ?? 0
+            const quantity = snapshot.quantity ?? 0
+            tonage += weight * quantity
+          })
+        } else {
+          // For pending tasks, use planned products from DO master
+          if (doMaster?.do_master_products) {
+            doMaster.do_master_products.forEach((productEntry: ProductEntry) => {
+              let weight = 0
+              if (Array.isArray(productEntry.product)) {
+                weight = productEntry.product[0]?.unit_weight ?? 0
+              } else {
+                weight = productEntry.product?.unit_weight ?? 0
+              }
+              const quantity = productEntry.quantity ?? 0
+              tonage += weight * quantity
+            })
+          }
+        }
+
+        // Calculate duration
+        let durationMinutes: number
+        const submitTime = task.loading_task_submissions?.[0]?.submit_time
+
+        if (status === "completed" && submitTime) {
+          const start = dayjs(task.planned_start_time)
+          const end = dayjs(submitTime)
+          durationMinutes = end.diff(start, "minute")
+        } else if (status === "in-progress") {
+          const start = dayjs(task.planned_start_time)
+          const now = dayjs()
+          durationMinutes = now.diff(start, "minute")
+        } else {
+          // For pending tasks, show planned duration
+          const start = dayjs(task.planned_start_time)
+          const end = dayjs(task.planned_end_time)
+          durationMinutes = end.diff(start, "minute")
+        }
+
+        return {
+          id: task.id,
+          vehicleNo: doMaster?.vehicle_no || "N/A",
+          clientName: extractClientName(doMaster?.client),
+          duration: formatDuration(durationMinutes),
+          tonage: Math.round(tonage * 100) / 100,
+          status: status,
+        }
+      }) || []
+
+    return transformedData
+  } catch (error) {
+    console.error("Error fetching loading tasks for warehouse:", error)
+    return []
+  }
 }
 
 export const fetchDOData = async (): Promise<DOEntry[]> => {
@@ -341,6 +550,7 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
       user_id: supervisorId,
       do_id: doId,
       is_read: false,
+      title: `New DO assigned: ${doId}`,
     },
   ])
 

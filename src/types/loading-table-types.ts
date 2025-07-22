@@ -1,5 +1,6 @@
 // Raw Supabase response types
 export interface SupabaseProduct {
+  id: number
   unit_weight: number
 }
 
@@ -20,19 +21,29 @@ export interface SupabaseClient {
 export interface SupabaseDoMaster {
   id: number
   vehicle_no: string
+  do_number?: string
   do_master_products: SupabaseDoMasterProduct[]
   client: SupabaseClient[] | SupabaseClient | null
 }
 
 export interface SupabaseLoadingTaskSubmission {
+  id: string
   submit_time: string
   loading_task_submission_products: SupabaseSubmissionProduct[]
 }
 
-// Add snapshot interface
+// Add loading task assignment interface
+export interface SupabaseLoadingTaskAssignment {
+  status: "active" | "inactive"
+  assigned_at: string
+  unassigned_at?: string | null
+}
+
+// Add snapshot interface with loading_task_id
 export interface SupabaseLoadingSnapshot {
+  loading_task_id: number
   quantity: number
-  product: SupabaseProduct[]
+  product: SupabaseProduct[] | SupabaseProduct
 }
 
 export interface SupabaseLoadingForm {
@@ -42,13 +53,14 @@ export interface SupabaseLoadingForm {
   planned_start_time: string
   planned_end_time: string
   is_active: boolean
-  do_master: SupabaseDoMaster[]
+  do_master: SupabaseDoMaster[] | SupabaseDoMaster
   loading_task_submissions: SupabaseLoadingTaskSubmission[]
-  loading_snapshots: SupabaseLoadingSnapshot[] // Add this
+  loading_task_assignments: SupabaseLoadingTaskAssignment[]
 }
 
 // Clean interfaces for internal use
 export interface Product {
+  id: number
   unit_weight: number
 }
 
@@ -74,7 +86,8 @@ export interface LoadingForm {
   do_master: DoMaster
   submit_time: string | null
   submission_products?: SupabaseSubmissionProduct[]
-  progress_snapshots?: SupabaseLoadingSnapshot[] // Add this
+  progress_snapshots?: SupabaseLoadingSnapshot[]
+  loading_task_assignments?: SupabaseLoadingTaskAssignment[]
 }
 
 export interface DOEntry {
@@ -88,12 +101,13 @@ export interface DOEntry {
   assigned_to?: string
 }
 
+// Fixed LoadingTaskEntry with proper status types
 export interface LoadingTaskEntry {
-  id: number
+  id: number | string
   vehicleNo: string
   duration: string
   tonage: number
-  status: "pending" | "in-progress" | "completed"
+  status: "pending" | "in-progress" | "completed" | "inactive"
   clientName: string
 }
 
@@ -102,10 +116,12 @@ export interface Supervisor {
   name?: string
   email?: string
   role: string
+  is_active?: boolean
+  auth_id?: string
 }
 
 export interface LoadingTableProps {
-  filterStatus?: "pending" | "in-progress" | "completed" | "all"
+  filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned"
 }
 
 export interface RawDoMasterResponse {
@@ -114,29 +130,293 @@ export interface RawDoMasterResponse {
   do_date: string
   vehicle_no: string
   is_assigned: boolean
+  bay_no?: string
   client: { name: string } | { name: string }[] | null
 }
 
-export interface Database {
+// Notification interface
+export interface NotificationRow {
+  id: string
+  user_id: number
+  do_id: number
+  is_read: boolean
+  title: string
+  created_at: string
+  do_master?: {
+    id: number
+    do_number: string
+    vehicle_no: string
+    do_date: string
+    is_assigned: boolean
+    client: { name: string } | { name: string }[] | null
+  }
+}
+
+// User interface for database
+export interface UserRow {
+  id: number
+  auth_id: string
+  name?: string
+  email?: string
+  role: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+// Complete Database interface - removed export type conflict
+export interface DatabaseSchema {
   public: {
     Tables: {
       loading_tasks: {
-        Row: SupabaseLoadingForm
+        Row: {
+          id: number
+          supervisor_id: number
+          do_id: number
+          planned_start_time: string
+          planned_end_time: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          supervisor_id: number
+          do_id: number
+          planned_start_time: string
+          planned_end_time: string
+          is_active?: boolean
+        }
+        Update: {
+          supervisor_id?: number
+          do_id?: number
+          planned_start_time?: string
+          planned_end_time?: string
+          is_active?: boolean
+        }
       }
       do_master: {
-        Row: RawDoMasterResponse
+        Row: {
+          id: number
+          do_number: string
+          do_date: string
+          vehicle_no: string
+          is_assigned: boolean
+          bay_no?: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          do_number: string
+          do_date: string
+          vehicle_no: string
+          is_assigned?: boolean
+          bay_no?: string
+        }
+        Update: {
+          do_number?: string
+          do_date?: string
+          vehicle_no?: string
+          is_assigned?: boolean
+          bay_no?: string
+        }
       }
       users: {
-        Row: Supervisor
+        Row: UserRow
+        Insert: {
+          auth_id: string
+          name?: string
+          email?: string
+          role: string
+          is_active?: boolean
+        }
+        Update: {
+          name?: string
+          email?: string
+          role?: string
+          is_active?: boolean
+        }
       }
       notifications: {
         Row: {
-          id: number
+          id: string
           user_id: number
           do_id: number
           is_read: boolean
+          title: string
+          created_at: string
+        }
+        Insert: {
+          user_id: number
+          do_id: number
+          is_read?: boolean
+          title: string
+        }
+        Update: {
+          is_read?: boolean
+          title?: string
+        }
+      }
+      loading_task_submissions: {
+        Row: {
+          id: string
+          loading_task_id: number
+          submit_time: string
+          created_at: string
+        }
+        Insert: {
+          loading_task_id: number
+          submit_time: string
+        }
+        Update: {
+          submit_time?: string
+        }
+      }
+      loading_task_assignments: {
+        Row: {
+          id: number
+          loading_task_id: number
+          status: "active" | "inactive"
+          assigned_at: string
+          unassigned_at?: string | null
+          created_at: string
+        }
+        Insert: {
+          loading_task_id: number
+          status: "active" | "inactive"
+          assigned_at: string
+          unassigned_at?: string | null
+        }
+        Update: {
+          status?: "active" | "inactive"
+          assigned_at?: string
+          unassigned_at?: string | null
+        }
+      }
+      loading_snapshots: {
+        Row: {
+          id: number
+          loading_task_id: number
+          product_id: number
+          quantity: number
+          created_at: string
+        }
+        Insert: {
+          loading_task_id: number
+          product_id: number
+          quantity: number
+        }
+        Update: {
+          quantity?: number
+        }
+      }
+      loading_task_submission_products: {
+        Row: {
+          id: number
+          submission_id: string
+          product_id: number
+          quantity: number
+          created_at: string
+        }
+        Insert: {
+          submission_id: string
+          product_id: number
+          quantity: number
+        }
+        Update: {
+          quantity?: number
+        }
+      }
+      do_master_products: {
+        Row: {
+          id: number
+          do_id: number
+          product_id: number
+          quantity: number
+          created_at: string
+        }
+        Insert: {
+          do_id: number
+          product_id: number
+          quantity: number
+        }
+        Update: {
+          quantity?: number
+        }
+      }
+      products: {
+        Row: {
+          id: number
+          name: string
+          unit_weight: number
+          created_at: string
+        }
+        Insert: {
+          name: string
+          unit_weight: number
+        }
+        Update: {
+          name?: string
+          unit_weight?: number
+        }
+      }
+      client: {
+        Row: {
+          id: number
+          name: string
+          created_at: string
+        }
+        Insert: {
+          name: string
+        }
+        Update: {
+          name?: string
         }
       }
     }
   }
+}
+
+// Use DatabaseSchema as Database type
+export type Database = DatabaseSchema
+
+// Additional interfaces for type safety
+export interface LoadingTaskAssignmentData {
+  status: "active" | "inactive"
+  assigned_at: string
+  unassigned_at?: string | null
+}
+
+export interface LoadingTaskSubmissionData {
+  id: string
+  submit_time: string
+  loading_task_submission_products: SupabaseSubmissionProduct[]
+}
+
+export interface LoadingTaskWithRelations {
+  id: number
+  supervisor_id: number
+  do_id: number
+  planned_start_time: string
+  planned_end_time: string
+  is_active: boolean
+  do_master: SupabaseDoMaster[] | SupabaseDoMaster
+  loading_task_submissions: LoadingTaskSubmissionData[]
+  loading_task_assignments: LoadingTaskAssignmentData[]
+}
+
+export interface AllLoadingTasksResponse {
+  id: number
+  supervisor_id: number
+  do_id: number
+  planned_start_time: string
+  planned_end_time: string
+  is_active: boolean
+  do_master: SupabaseDoMaster[] | SupabaseDoMaster
+  loading_task_submissions: LoadingTaskSubmissionData[]
+  loading_task_assignments: LoadingTaskAssignmentData[]
+}
+
+export interface ProductEntry {
+  quantity: number
+  product: SupabaseProduct[] | SupabaseProduct
 }

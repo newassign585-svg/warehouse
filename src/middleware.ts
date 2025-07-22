@@ -7,8 +7,8 @@ const protectedRoutes: { [key: string]: string[] } = {
   "/create-do": ["do_supervisor", "admin"],
   "/do-management": ["do_supervisor", "admin"],
   "/loading-form": ["loading_supervisor", "admin"],
-  "/loading-timer": ["loading_supervisor", "admin"],
-  "/loading-details": ["loading_supervisor", "admin", "viewer"],
+  "/loading-timer": ["loading_supervisor", "admin","warehouse_incharge"],
+  "/loading-details": ["loading_supervisor","warehouse_incharge", "admin", "viewer"],
   "/account": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
 }
 
