@@ -16,12 +16,14 @@ import {
   Users,
   FileText,
   PlayCircle,
+  Search,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { format } from "date-fns"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -81,6 +83,8 @@ const extractClientName = (client: { name: string } | { name: string }[] | null 
 export default function LoadingDashboard() {
   const { user, isWareHouseIncharge } = useUser()
   const [activeTab, setActiveTab] = useState("all")
+  const [assignedSubFilter, setAssignedSubFilter] = useState<"all" | "not-picked" | "progress" | "completed">("all")
+  const [searchQuery, setSearchQuery] = useState("")
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
     totalDOs: 0,
@@ -90,6 +94,7 @@ export default function LoadingDashboard() {
     completedLoading: 0,
     pendingLoading: 0,
   })
+
   const supabase = createClientComponentClient()
   const [date, setDate] = useState<Date>(new Date())
 
@@ -225,6 +230,7 @@ export default function LoadingDashboard() {
             <h2 className="text-lg font-bold text-gray-800">Pending Tasks</h2>
             <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">{notifications.length} New</Badge>
           </div>
+
           {notifications.map((note: Notification) => (
             <Card
               key={note.id}
@@ -248,6 +254,7 @@ export default function LoadingDashboard() {
                         Urgent
                       </Badge>
                     </div>
+
                     {note.do_master && (
                       <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -280,6 +287,7 @@ export default function LoadingDashboard() {
                         </div>
                       </div>
                     )}
+
                     <Link href={`/loading-form?do_id=${note.do_master?.id}`}>
                       <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-2xl py-3 font-semibold shadow-lg hover:shadow-xl transition-all duration-300">
                         <Plus className="h-5 w-5 mr-2" />
@@ -300,33 +308,129 @@ export default function LoadingDashboard() {
     if (isWareHouseIncharge) {
       switch (activeTab) {
         case "all":
-          return <LoadingTable filterStatus="all" />
-        case "pending":
-          return <LoadingTable filterStatus="unassigned" />
+          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+        case "unassigned":
+          return <LoadingTable filterStatus="unassigned" searchQuery={searchQuery} />
         case "assigned":
-          return <LoadingTable filterStatus="assigned" />
-        case "progress":
-          return <LoadingTable filterStatus="in-progress" />
-        case "completed":
-          return <LoadingTable filterStatus="completed" />
+          return (
+            <LoadingTable filterStatus="assigned" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} />
+          )
+        case "stats":
+          return renderStatsContent()
         default:
-          return <LoadingTable filterStatus="all" />
+          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
       }
     } else {
       switch (activeTab) {
         case "all":
-          return <LoadingTable filterStatus="all" />
+          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
         case "pending":
           return renderPendingContent()
         case "progress":
-          return <LoadingTable filterStatus="in-progress" />
+          return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} />
         case "completed":
-          return <LoadingTable filterStatus="completed" />
+          return <LoadingTable filterStatus="completed" searchQuery={searchQuery} />
         default:
-          return <LoadingTable filterStatus="all" />
+          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
       }
     }
   }
+
+  const renderStatsContent = () => (
+    <div className="p-4 space-y-6 bg-gradient-to-b from-gray-50/30 to-white min-h-screen">
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-lg font-bold text-gray-800">Dashboard Statistics</h2>
+        <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Overview</Badge>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">Total DOs</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.totalDOs}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-slate-500 to-gray-600 rounded-xl flex items-center justify-center shadow-lg">
+                <FileText className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">Assigned DOs</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.assignedDOs}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
+                <Users className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">Unassigned DOs</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.unassignedDOs}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl flex items-center justify-center shadow-lg">
+                <AlertCircle className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">In Progress</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.inProgressLoading}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
+                <PlayCircle className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">Completed</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.completedLoading}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
+                <CheckCircle className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600 mb-1">Pending Loading</p>
+                <p className="text-3xl font-bold text-gray-900">{dashboardStats.pendingLoading}</p>
+              </div>
+              <div className="w-12 h-12 bg-gradient-to-br from-yellow-500 to-amber-600 rounded-xl flex items-center justify-center shadow-lg">
+                <Clock className="h-6 w-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
 
   const renderStatsCards = () => {
     if (!isWareHouseIncharge) return null
@@ -427,16 +531,17 @@ export default function LoadingDashboard() {
                 </div>
               )}
             </button>
+
             <button
-              onClick={() => setActiveTab("pending")}
+              onClick={() => setActiveTab("unassigned")}
               className={`flex flex-col items-center py-3 px-3 rounded-2xl transition-all duration-300 min-w-0 relative ${
-                activeTab === "pending"
+                activeTab === "unassigned"
                   ? "bg-gradient-to-t from-amber-500 to-orange-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
               <Clock className="h-4 w-4 mb-1" />
-              <span className="text-xs font-medium">Pending</span>
+              <span className="text-xs font-medium">Unassigned</span>
               {dashboardStats.unassignedDOs > 0 && (
                 <div className="absolute -top-1 -right-1 w-5 h-5 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
                   <span className="text-[10px] font-bold text-white">
@@ -445,6 +550,7 @@ export default function LoadingDashboard() {
                 </div>
               )}
             </button>
+
             <button
               onClick={() => setActiveTab("assigned")}
               className={`flex flex-col items-center py-3 px-3 rounded-2xl transition-all duration-300 min-w-0 relative ${
@@ -463,41 +569,17 @@ export default function LoadingDashboard() {
                 </div>
               )}
             </button>
+
             <button
-              onClick={() => setActiveTab("progress")}
+              onClick={() => setActiveTab("stats")}
               className={`flex flex-col items-center py-3 px-3 rounded-2xl transition-all duration-300 min-w-0 relative ${
-                activeTab === "progress"
-                  ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+                activeTab === "stats"
+                  ? "bg-gradient-to-t from-purple-500 to-indigo-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
-              <Package className="h-4 w-4 mb-1" />
-              <span className="text-xs font-medium">Progress</span>
-              {dashboardStats.inProgressLoading > 0 && (
-                <div className="absolute -top-1 -right-1 w-5 h-5 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[10px] font-bold text-white">
-                    {dashboardStats.inProgressLoading > 99 ? "99+" : dashboardStats.inProgressLoading}
-                  </span>
-                </div>
-              )}
-            </button>
-            <button
-              onClick={() => setActiveTab("completed")}
-              className={`flex flex-col items-center py-3 px-3 rounded-2xl transition-all duration-300 min-w-0 relative ${
-                activeTab === "completed"
-                  ? "bg-gradient-to-t from-emerald-500 to-green-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
-            >
-              <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-xs font-medium">Completed</span>
-              {dashboardStats.completedLoading > 0 && (
-                <div className="absolute -top-1 -right-1 w-5 h-5 bg-gradient-to-r from-green-500 to-emerald-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[10px] font-bold text-white">
-                    {dashboardStats.completedLoading > 99 ? "99+" : dashboardStats.completedLoading}
-                  </span>
-                </div>
-              )}
+              <BarChart3 className="h-4 w-4 mb-1" />
+              <span className="text-xs font-medium">Stats</span>
             </button>
           </div>
         </div>
@@ -517,6 +599,7 @@ export default function LoadingDashboard() {
               <BarChart3 className="h-5 w-5 mb-1" />
               <span className="text-xs font-medium">All</span>
             </button>
+
             <button
               onClick={() => setActiveTab("pending")}
               className={`flex flex-col items-center py-3 px-4 rounded-2xl transition-all duration-300 relative ${
@@ -537,6 +620,7 @@ export default function LoadingDashboard() {
               </div>
               <span className="text-xs font-medium">Pending</span>
             </button>
+
             <button
               onClick={() => setActiveTab("progress")}
               className={`flex flex-col items-center py-3 px-4 rounded-2xl transition-all duration-300 ${
@@ -548,6 +632,7 @@ export default function LoadingDashboard() {
               <Package className="h-5 w-5 mb-1" />
               <span className="text-xs font-medium">Progress</span>
             </button>
+
             <button
               onClick={() => setActiveTab("completed")}
               className={`flex flex-col items-center py-3 px-4 rounded-2xl transition-all duration-300 ${
@@ -592,11 +677,70 @@ export default function LoadingDashboard() {
                         : "Manage your loading operations efficiently"}
                     </p>
                   </div>
+
                   <div className="p-6">
                     <div className="space-y-6">
                       {renderStatsCards()}
+
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
                         <div className="flex items-center gap-3">
+                          {/* Search Bar */}
+                          <div className="relative">
+                            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                            <Input
+                              placeholder="Search by vehicle number or supervisor..."
+                              value={searchQuery}
+                              onChange={(e) => setSearchQuery(e.target.value)}
+                              className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
+                            />
+                          </div>
+
+                          {/* Assigned Sub-filters for Warehouse Incharge */}
+                          {isWareHouseIncharge && activeTab === "assigned" && (
+                            <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
+                              <button
+                                onClick={() => setAssignedSubFilter("all")}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                  assignedSubFilter === "all"
+                                    ? "bg-white text-gray-900 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                All
+                              </button>
+                              <button
+                                onClick={() => setAssignedSubFilter("not-picked")}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                  assignedSubFilter === "not-picked"
+                                    ? "bg-red-100 text-red-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                Not Picked
+                              </button>
+                              <button
+                                onClick={() => setAssignedSubFilter("progress")}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                  assignedSubFilter === "progress"
+                                    ? "bg-blue-100 text-blue-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                Progress
+                              </button>
+                              <button
+                                onClick={() => setAssignedSubFilter("completed")}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                  assignedSubFilter === "completed"
+                                    ? "bg-green-100 text-green-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                Completed
+                              </button>
+                            </div>
+                          )}
+
                           <Popover>
                             <PopoverTrigger asChild>
                               <Button
@@ -621,7 +765,12 @@ export default function LoadingDashboard() {
                           </Popover>
                         </div>
                       </div>
-                      <LoadingTable />
+
+                      <LoadingTable
+                        filterStatus={activeTab as any}
+                        searchQuery={searchQuery}
+                        assignedSubFilter={assignedSubFilter}
+                      />
                     </div>
                   </div>
                 </div>
@@ -629,6 +778,57 @@ export default function LoadingDashboard() {
 
               {/* Mobile View */}
               <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen">
+                {/* Search Bar for Mobile */}
+                <div className="p-4 bg-white border-b border-gray-200">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                    <Input
+                      placeholder="Search by vehicle or supervisor..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="pl-10 rounded-xl border-2 border-gray-200 bg-white"
+                    />
+                  </div>
+
+                  {/* Mobile Assigned Sub-filters */}
+                  {isWareHouseIncharge && activeTab === "assigned" && (
+                    <div className="flex items-center gap-2 mt-3 bg-gray-100 p-1 rounded-xl">
+                      <button
+                        onClick={() => setAssignedSubFilter("all")}
+                        className={`px-3 py-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                          assignedSubFilter === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                        }`}
+                      >
+                        All
+                      </button>
+                      <button
+                        onClick={() => setAssignedSubFilter("not-picked")}
+                        className={`px-3 py-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                          assignedSubFilter === "not-picked" ? "bg-red-100 text-red-700 shadow-sm" : "text-gray-600"
+                        }`}
+                      >
+                        Not Picked
+                      </button>
+                      <button
+                        onClick={() => setAssignedSubFilter("progress")}
+                        className={`px-3 py-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                          assignedSubFilter === "progress" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                        }`}
+                      >
+                        Progress
+                      </button>
+                      <button
+                        onClick={() => setAssignedSubFilter("completed")}
+                        className={`px-3 py-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                          assignedSubFilter === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
+                        }`}
+                      >
+                        Completed
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {renderTabContent()}
               </div>
             </div>

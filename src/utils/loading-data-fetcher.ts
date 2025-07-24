@@ -459,7 +459,6 @@ export const fetchAllLoadingTasks = async (): Promise<LoadingTaskEntry[]> => {
         // Calculate duration
         let durationMinutes: number
         const submitTime = task.loading_task_submissions?.[0]?.submit_time
-
         if (status === "completed" && submitTime) {
           const start = dayjs(task.planned_start_time)
           const end = dayjs(submitTime)
@@ -512,6 +511,7 @@ export const fetchDOData = async (): Promise<DOEntry[]> => {
   if (!data) return []
 
   const rawData = data as RawDoMasterResponse[]
+
   return rawData.map((item) => ({
     id: item.id,
     do_number: item.do_number,
@@ -559,4 +559,76 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
   }
 
   return true
+}
+
+// FIXED: Add function to fetch DO data with supervisor information
+export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
+  const supabase = createClientComponentClient<Database>()
+
+  const { data, error } = await supabase.from("do_master").select(`
+    id,
+    do_number,
+    do_date,
+    vehicle_no,
+    is_assigned,
+    client (name),
+    loading_tasks (
+      id,
+      supervisor_id,
+      loading_task_submissions (id),
+      loading_task_assignments (status),
+      users:supervisor_id (name)
+    )
+  `)
+
+  if (error) {
+    console.error("Error fetching DOs with supervisors:", error.message)
+    return []
+  }
+
+  if (!data) return []
+
+  return data.map((item: any) => {
+    let taskStatus: "not-picked" | "in-progress" | "completed" = "not-picked"
+    let supervisorName = ""
+    let supervisorId = null
+    let loadingTaskId = null
+
+    // Check if there's a loading task
+    if (item.loading_tasks && item.loading_tasks.length > 0) {
+      const task = item.loading_tasks[0]
+      loadingTaskId = task.id
+      supervisorId = task.supervisor_id
+
+      // Get supervisor name
+      if (task.users && task.users.name) {
+        supervisorName = task.users.name
+      }
+
+      // Determine task status
+      if (task.loading_task_submissions && task.loading_task_submissions.length > 0) {
+        taskStatus = "completed"
+      } else if (
+        task.loading_task_assignments &&
+        task.loading_task_assignments.some((assignment: any) => assignment.status === "active")
+      ) {
+        taskStatus = "in-progress"
+      } else {
+        taskStatus = "not-picked"
+      }
+    }
+
+    return {
+      id: item.id,
+      do_number: item.do_number,
+      do_date: item.do_date,
+      vehicle_no: item.vehicle_no,
+      is_assigned: item.is_assigned,
+      client_name: extractClientName(item.client as ClientData),
+      supervisor_name: supervisorName,
+      supervisor_id: supervisorId,
+      loading_task_id: loadingTaskId,
+      task_status: taskStatus,
+    }
+  })
 }

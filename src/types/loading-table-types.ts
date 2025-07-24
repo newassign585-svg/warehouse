@@ -99,6 +99,10 @@ export interface DOEntry {
   bay_no?: string
   is_assigned: boolean
   assigned_to?: string
+  supervisor_name?: string
+  supervisor_id?: number
+  loading_task_id?: number
+  task_status?: "not-picked" | "in-progress" | "completed"
 }
 
 // Fixed LoadingTaskEntry with proper status types
@@ -122,6 +126,8 @@ export interface Supervisor {
 
 export interface LoadingTableProps {
   filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned"
+  searchQuery?: string
+  assignedSubFilter?: "all" | "not-picked" | "progress" | "completed"
 }
 
 export interface RawDoMasterResponse {
