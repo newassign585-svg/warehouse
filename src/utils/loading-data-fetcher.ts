@@ -19,6 +19,7 @@ import type {
 // Define client type for better type safety
 type ClientData = { name: string } | { name: string }[] | null | undefined
 
+
 // Helper function to format duration
 export const formatDuration = (minutes: number): string => {
   if (minutes < 0) return "N/A"
@@ -459,6 +460,7 @@ export const fetchAllLoadingTasks = async (): Promise<LoadingTaskEntry[]> => {
         // Calculate duration
         let durationMinutes: number
         const submitTime = task.loading_task_submissions?.[0]?.submit_time
+
         if (status === "completed" && submitTime) {
           const start = dayjs(task.planned_start_time)
           const end = dayjs(submitTime)
@@ -561,6 +563,37 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
   return true
 }
 
+// Define proper types for the Supabase response
+interface SupabaseTaskUser {
+  name: string
+}
+
+interface SupabaseTaskAssignment {
+  status: string
+}
+
+interface SupabaseTaskSubmission {
+  id: string
+}
+
+interface SupabaseLoadingTask {
+  id: number
+  supervisor_id: number
+  loading_task_submissions: SupabaseTaskSubmission[]
+  loading_task_assignments: SupabaseTaskAssignment[]
+  users: SupabaseTaskUser | SupabaseTaskUser[] | null
+}
+
+interface SupabaseDOWithTasks {
+  id: number
+  do_number: string
+  do_date: string
+  vehicle_no: string
+  is_assigned: boolean
+  client: { name: string } | { name: string }[] | null
+  loading_tasks: SupabaseLoadingTask[]
+}
+
 // FIXED: Add function to fetch DO data with supervisor information
 export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
   const supabase = createClientComponentClient<Database>()
@@ -588,21 +621,28 @@ export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
 
   if (!data) return []
 
-  return data.map((item: any) => {
+  // Process the data without strict casting first
+  return data.map((item) => {
+    const typedItem = item as unknown as SupabaseDOWithTasks
+
     let taskStatus: "not-picked" | "in-progress" | "completed" = "not-picked"
     let supervisorName = ""
-    let supervisorId = null
-    let loadingTaskId = null
+    let supervisorId: number | undefined = undefined
+    let loadingTaskId: number | undefined = undefined
 
     // Check if there's a loading task
-    if (item.loading_tasks && item.loading_tasks.length > 0) {
-      const task = item.loading_tasks[0]
+    if (typedItem.loading_tasks && typedItem.loading_tasks.length > 0) {
+      const task = typedItem.loading_tasks[0]
       loadingTaskId = task.id
       supervisorId = task.supervisor_id
 
-      // Get supervisor name
-      if (task.users && task.users.name) {
-        supervisorName = task.users.name
+      // Get supervisor name - handle both single object and array
+      if (task.users) {
+        if (Array.isArray(task.users)) {
+          supervisorName = task.users.length > 0 ? task.users[0].name : ""
+        } else {
+          supervisorName = task.users.name
+        }
       }
 
       // Determine task status
@@ -610,7 +650,7 @@ export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
         taskStatus = "completed"
       } else if (
         task.loading_task_assignments &&
-        task.loading_task_assignments.some((assignment: any) => assignment.status === "active")
+        task.loading_task_assignments.some((assignment) => assignment.status === "active")
       ) {
         taskStatus = "in-progress"
       } else {
@@ -619,12 +659,12 @@ export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
     }
 
     return {
-      id: item.id,
-      do_number: item.do_number,
-      do_date: item.do_date,
-      vehicle_no: item.vehicle_no,
-      is_assigned: item.is_assigned,
-      client_name: extractClientName(item.client as ClientData),
+      id: typedItem.id,
+      do_number: typedItem.do_number,
+      do_date: typedItem.do_date,
+      vehicle_no: typedItem.vehicle_no,
+      is_assigned: typedItem.is_assigned,
+      client_name: extractClientName(typedItem.client as ClientData),
       supervisor_name: supervisorName,
       supervisor_id: supervisorId,
       loading_task_id: loadingTaskId,

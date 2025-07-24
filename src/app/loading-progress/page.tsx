@@ -12,18 +12,10 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { supabase } from "@/lib/supabaseClient"
 import Sidebar from "@/components/sidebar"
-import { useUser } from "@/lib/user-context"
+// import { useUser } from "@/lib/user-context"
 
 // Database interfaces with proper typing
-interface LoadingSnapshot {
-  id: number
-  loading_task_id: number
-  product_id: number
-  quantity: number
-  snapshot_time: string
-  shift_id: number | null
-  snapshot_date: string | null
-}
+
 
 interface TaskData {
   id: number
@@ -103,14 +95,14 @@ interface Snapshot {
 }
 
 export default function LoadingProgressPage() {
-  const { user, isWareHouseIncharge } = useUser()
+  // const { user, isWareHouseIncharge } = useUser()
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
   const [elapsedTime, setElapsedTime] = useState("00:00:00")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [assignedLoaders, setAssignedLoaders] = useState<AssignedLoader[]>([])
-  const [shifts, setShifts] = useState<Shift[]>([])
+  // const [shifts, setShifts] = useState<Shift[]>([])
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [showSnapshots, setShowSnapshots] = useState(false)
 
@@ -133,11 +125,11 @@ export default function LoadingProgressPage() {
 
   // Fetch shifts
   const fetchShifts = useCallback(async () => {
-    const { data, error } = await supabase.from("shifts").select("*").order("start_time")
+    const {  error } = await supabase.from("shifts").select("*").order("start_time")
     if (error) {
       console.error("Error fetching shifts:", error)
     } else {
-      setShifts(data || [])
+      // setShifts(data || [])
     }
   }, [])
 

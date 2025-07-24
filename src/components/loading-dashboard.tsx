@@ -2,6 +2,7 @@
 
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
+import SupervisorStatsDashboard from "@/components/supervisor-stats-dashboard"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
@@ -316,7 +317,7 @@ export default function LoadingDashboard() {
             <LoadingTable filterStatus="assigned" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} />
           )
         case "stats":
-          return renderStatsContent()
+          return <SupervisorStatsDashboard />
         default:
           return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
       }
@@ -335,102 +336,6 @@ export default function LoadingDashboard() {
       }
     }
   }
-
-  const renderStatsContent = () => (
-    <div className="p-4 space-y-6 bg-gradient-to-b from-gray-50/30 to-white min-h-screen">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-bold text-gray-800">Dashboard Statistics</h2>
-        <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Overview</Badge>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">Total DOs</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.totalDOs}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-slate-500 to-gray-600 rounded-xl flex items-center justify-center shadow-lg">
-                <FileText className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">Assigned DOs</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.assignedDOs}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
-                <Users className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">Unassigned DOs</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.unassignedDOs}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl flex items-center justify-center shadow-lg">
-                <AlertCircle className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">In Progress</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.inProgressLoading}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
-                <PlayCircle className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">Completed</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.completedLoading}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
-                <CheckCircle className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white border-0 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl overflow-hidden">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600 mb-1">Pending Loading</p>
-                <p className="text-3xl font-bold text-gray-900">{dashboardStats.pendingLoading}</p>
-              </div>
-              <div className="w-12 h-12 bg-gradient-to-br from-yellow-500 to-amber-600 rounded-xl flex items-center justify-center shadow-lg">
-                <Clock className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  )
 
   const renderStatsCards = () => {
     if (!isWareHouseIncharge) return null
@@ -766,11 +671,7 @@ export default function LoadingDashboard() {
                         </div>
                       </div>
 
-                      <LoadingTable
-                        filterStatus={activeTab as any}
-                        searchQuery={searchQuery}
-                        assignedSubFilter={assignedSubFilter}
-                      />
+                      {renderTabContent()}
                     </div>
                   </div>
                 </div>
