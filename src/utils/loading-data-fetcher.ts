@@ -552,7 +552,7 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
       user_id: supervisorId,
       do_id: doId,
       is_read: false,
-      title: `New DO assigned: ${doId}`,
+      // title: `New DO assigned: ${doId}`,
     },
   ])
 

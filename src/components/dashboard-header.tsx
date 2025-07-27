@@ -1,6 +1,5 @@
 "use client"
-
-import { Bell, Info, Calendar, Package, Truck, Play } from "lucide-react"
+import { Bell, Calendar, Package, Truck, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -25,13 +24,13 @@ type Notification = {
     id: number
     do_number: string
     vehicle_no: string
-    client: { name: string } | null // Allow client to be null
+    client: { name: string } | null
     do_date: string
     is_assigned: boolean
   }
 }
 
-export default function DashboardHeader({ title = "Loading Dashboard" }: DashboardHeaderProps) {
+export default function DashboardHeader({ title = "Warehouse Dashboard" }: DashboardHeaderProps) {
   const { user, isWareHouseIncharge } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
@@ -41,53 +40,45 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
     const fetchNotifications = async () => {
       if (!user?.id) return
 
-      // Step 1: Get the user from public.users using auth_id
       const { data: publicUser, error: userError } = await supabase
-        .from("users") // public.users
+        .from("users")
         .select("id")
         .eq("auth_id", user.id)
         .single()
 
       if (userError) {
         console.error("Error fetching user from public.users:", userError.message)
-        setNotifications([]) // Ensure notifications are cleared on user fetch error
+        setNotifications([])
         return
       }
 
       const publicUserId = publicUser.id
-      console.log("the public user id is", publicUserId)
 
-      // Step 2: Get notifications for that user
       const { data: notificationsData, error: notifError } = await supabase
         .from("notifications")
         .select(`
           *,
           do_master (id, do_number, vehicle_no, do_date, is_assigned, client (name))
-        `) // Removed the comment from here
+        `)
         .eq("user_id", publicUserId)
         .eq("is_read", false)
         .order("created_at", { ascending: false })
 
       if (notifError) {
         console.error("Error fetching notifications:", notifError.message)
-        setNotifications([]) // Explicitly set to empty array on error
+        setNotifications([])
       } else {
-        // Cast notificationsData to Notification[] to ensure type correctness
         setNotifications((notificationsData as Notification[]) || [])
       }
     }
+
     fetchNotifications()
   }, [user?.id, supabase])
 
-  if (isWareHouseIncharge) {
-    title = "Dashboard"
-  }
-
   const formatDate = (dateString: string) => {
-    // Ensure dateString is valid before creating a Date object
     if (!dateString) return "N/A"
     const date = new Date(dateString)
-    if (isNaN(date.getTime())) return "Invalid Date" // Check for invalid date
+    if (isNaN(date.getTime())) return "Invalid Date"
     return date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
@@ -98,13 +89,8 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
   }
 
   const handleStartLoading = async (doMasterId: number) => {
-    console.log("the doMasterId is", doMasterId)
     try {
-      // Uncomment and use this if you want to mark as read on start loading
-      // const { error } = await supabase.from("notifications").update({ is_read: true }).eq("do_id", doMasterId)
-      // if (error) {
-      //   console.error("Failed to mark notification as read:", error.message)
-      // }
+      // Add any notification handling logic here
     } catch (err) {
       console.error("Error updating notification:", err)
     } finally {
@@ -113,35 +99,31 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
   }
 
   return (
-    <div className="flex items-center justify-between px-4 py-4 sm:px-6 sm:py-5 bg-white border-b border-gray-200">
-      {/* Left spacer or potential logo area */}
-      <div className="w-8 sm:w-12 flex-shrink-0"></div>
+    <div className="flex items-center justify-between px-3 py-2 bg-white border-b border-gray-200">
+      {/* Remove the left icon section completely */}
 
-      {/* Centered Title and Subtitle - Adjusted for better responsiveness and readability */}
-      <div className="flex-1 text-center min-w-0 px-2">
-        <h1 className="text-lg sm:text-xl font-semibold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent whitespace-normal break-words">
-          {title}
+      {/* Center - Compact Title - now taking more space */}
+      <div className="flex-1 text-center">
+        <h1 className="text-base font-semibold text-gray-900">
+          {isWareHouseIncharge ? "Warehouse Control" : "Loading Dashboard"}
         </h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-1 whitespace-normal break-words">
-          Manage your operations efficiently
-        </p>
       </div>
-      {/* Right-aligned buttons (keep existing content) */}
-      <div className="flex items-center gap-3 flex-shrink-0">
-        {/* Enhanced Notification Bell with Modal */}
+
+      {/* Right - Compact Notification */}
+      <div className="flex items-center">
         <Dialog open={showModal} onOpenChange={setShowModal}>
           <DialogTrigger asChild>
             <div className="relative">
               <Button
                 variant="ghost"
                 size="sm"
-                className="relative text-gray-500 hover:text-gray-700 p-3 rounded-2xl hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-300 group"
+                className="relative text-gray-500 hover:text-gray-700 p-2 rounded-lg hover:bg-gray-100"
               >
-                <Bell className="h-5 w-5 group-hover:scale-110 transition-transform duration-200" />
+                <Bell className="h-4 w-4" />
                 {notifications.length > 0 && (
-                  <div className="absolute -top-1 -right-1 min-w-[20px] h-5 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg animate-pulse">
-                    <span className="text-[10px] font-bold text-white px-1">
-                      {notifications.length > 99 ? "99+" : notifications.length}
+                  <div className="absolute -top-1 -right-1 min-w-[16px] h-4 bg-red-500 rounded-full flex items-center justify-center">
+                    <span className="text-[9px] font-bold text-white px-1">
+                      {notifications.length > 9 ? "9+" : notifications.length}
                     </span>
                   </div>
                 )}
@@ -214,12 +196,10 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-gray-500 text-xs font-medium">Client Name</span>
-                                  {/* Corrected: Access client name from nested object */}
                                   <p className="font-semibold text-gray-900">{note.do_master.client?.name || "N/A"}</p>
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-gray-500 text-xs font-medium">Date</span>
-                                  {/* Corrected: Use formatDate for do_date */}
                                   <p className="font-semibold text-gray-900">
                                     {note.do_master.do_date
                                       ? new Date(note.do_master.do_date).toLocaleDateString()
@@ -234,7 +214,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
                                   </div>
                                 )}
                               </div>
-                              {/* Enhanced Start Loading Button */}
                               <div className="pt-3 border-t border-gray-200">
                                 <Link
                                   href={`/loading-form?do_id=${note.do_master.id}`}
@@ -266,16 +245,6 @@ export default function DashboardHeader({ title = "Loading Dashboard" }: Dashboa
             </div>
           </DialogContent>
         </Dialog>
-        {/* Enhanced Account Button */}
-        <Link href="/account">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-blue-500 hover:text-blue-700 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 p-3 rounded-2xl transition-all duration-300 group"
-          >
-            <Info className="h-5 w-5 group-hover:scale-110 transition-transform duration-200" />
-          </Button>
-        </Link>
       </div>
     </div>
   )

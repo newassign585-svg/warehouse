@@ -102,7 +102,7 @@ export interface DOEntry {
   supervisor_name?: string
   supervisor_id?: number
   loading_task_id?: number
-  task_status?: "not-picked" | "in-progress" | "completed"
+  task_status?: "not-picked" | "in-progress" | "completed" | "assigned-not-picked"
 }
 
 // Fixed LoadingTaskEntry with proper status types
@@ -111,7 +111,7 @@ export interface LoadingTaskEntry {
   vehicleNo: string
   duration: string
   tonage: number
-  status: "pending" | "in-progress" | "completed" | "inactive"
+  status: "pending" | "in-progress" | "completed" | "inactive" | "assigned-not-picked"
   clientName: string
 }
 
@@ -125,7 +125,7 @@ export interface Supervisor {
 }
 
 export interface LoadingTableProps {
-  filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned"
+  filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned" | "assigned-not-picked"
   searchQuery?: string
   assignedSubFilter?: "all" | "not-picked" | "progress" | "completed"
 }
