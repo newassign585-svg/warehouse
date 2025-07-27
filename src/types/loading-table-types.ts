@@ -46,6 +46,46 @@ export interface SupabaseLoadingSnapshot {
   product: SupabaseProduct[] | SupabaseProduct
 }
 
+// Add SupabaseDOWithTasks for proper typing
+export interface SupabaseDOWithTasks {
+  id: number
+  do_number: string
+  do_date: string
+  vehicle_no: string
+  is_assigned: boolean
+  client: SupabaseClient[] | SupabaseClient | null
+  loading_tasks?: {
+    id: number
+    supervisor_id: number
+    bay_number?: string
+    planned_start_time?: string
+    planned_end_time?: string
+    created_at?: string
+    loading_task_submissions?: {
+      id: string
+      submit_time: string
+      loading_task_submission_products?: {
+        quantity: number
+        product: SupabaseProduct[] | SupabaseProduct
+      }[]
+    }[]
+    loading_task_assignments?: {
+      status: "active" | "inactive"
+      assigned_at: string
+    }[]
+    loading_snapshots?: {
+      quantity: number
+      product: SupabaseProduct[] | SupabaseProduct
+      snapshot_time: string
+    }[]
+    users?: {
+      name: string
+    } | {
+      name: string
+    }[]
+  }[]
+}
+
 export interface SupabaseLoadingForm {
   id: number
   supervisor_id: number
@@ -102,7 +142,11 @@ export interface DOEntry {
   supervisor_name?: string
   supervisor_id?: number
   loading_task_id?: number
-  task_status?: "not-picked" | "in-progress" | "completed" | "assigned-not-picked"
+  task_status?: "not-picked" | "in-progress" | "completed" | "assigned-not-picked" | "new"
+  estimated_completion?: string
+  time_remaining?: string
+  actual_weight?: number
+  actual_duration?: string
 }
 
 // Fixed LoadingTaskEntry with proper status types
@@ -125,9 +169,10 @@ export interface Supervisor {
 }
 
 export interface LoadingTableProps {
-  filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned" | "assigned-not-picked"
+  filterStatus?: "pending" | "in-progress" | "completed" | "all" | "unassigned" | "assigned" | "assigned-not-picked" | "new"
   searchQuery?: string
   assignedSubFilter?: "all" | "not-picked" | "progress" | "completed"
+  dateFilter?: string
 }
 
 export interface RawDoMasterResponse {

@@ -1,13 +1,14 @@
 "use client"
 import { useState, useEffect } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
 export default function Sidebar() {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const { user, isDOSupervisor, logout } = useUser()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
@@ -37,6 +38,16 @@ export default function Sidebar() {
     return `${yyyy}-${mm}-${dd}`
   }
 
+  const getDashboardUrl = () => {
+    // If coming from dashboard, preserve current state
+    if (pathname === "/dashboard") {
+      const currentParams = searchParams.toString()
+      return currentParams ? `/dashboard?${currentParams}` : `/dashboard?date=${getTodayDateParam()}`
+    }
+    // Otherwise, default to today's date
+    return `/dashboard?date=${getTodayDateParam()}`
+  }
+
   useEffect(() => {
     setIsMobileOpen(false)
   }, [pathname])
@@ -62,7 +73,7 @@ export default function Sidebar() {
       id: "dashboard",
       label: "Loading Dashboard",
       icon: LayoutDashboard,
-      href: `/dashboard?date=${getTodayDateParam()}`,
+      href: getDashboardUrl(),
       isLink: true,
     },
     {
@@ -108,7 +119,7 @@ export default function Sidebar() {
       id: "dashboard",
       label: "DO Dashboard",
       icon: LayoutDashboard,
-      href: `/dashboard?date=${getTodayDateParam()}`,
+      href: getDashboardUrl(),
       isLink: true,
     },
     {

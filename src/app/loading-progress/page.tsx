@@ -219,7 +219,7 @@ export default function LoadingProgressPage() {
     setSnapshots(Object.values(groupedSnapshots))
   }, [taskId])
 
-  // Fetch loading details with better error handling - UPDATED to handle DO masters first
+  // Fetch loading details with better error handling - UPDATED to work like loading-timer
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) {
       setError("No task ID provided")
@@ -227,114 +227,36 @@ export default function LoadingProgressPage() {
       return
     }
 
-    console.log("Fetching details for ID:", taskId)
+    console.log("Fetching loading task details for ID:", taskId)
     setLoading(true)
     setError(null)
 
     try {
-      // First try to fetch as DO master (for not-picked assigned DOs)
-      console.log("Trying to fetch as DO master first...")
-
-      const { data: doMaster, error: doError } = await supabase
-        .from("do_master")
-        .select(`
-        id,
-        do_number,
-        do_date,
-        vehicle_no,
-        is_assigned,
-        client:client_id (name)
-      `)
-        .eq("id", taskId)
-        .single()
-
-      if (!doError && doMaster) {
-        // This is a DO master (not-picked or assigned)
-        console.log("Found DO master:", doMaster)
-
-        const client = normalizeRelation(doMaster.client)
-
-        // Create a task data structure for DO master (not-picked)
-        setTaskData({
-          id: doMaster.id,
-          loading_date: doMaster.do_date || new Date().toISOString(),
-          planned_start_time: new Date().toISOString(), // Default to current time
-          planned_end_time: new Date().toISOString(),
-          is_active: false, // Not active since it's not picked yet
-          supervisor_id: 0, // No supervisor assigned yet
-          do_master: {
-            id: doMaster.id,
-            do_number: doMaster.do_number,
-            vehicle_no: doMaster.vehicle_no,
-            client: client,
-          },
-          supervisor: null, // No supervisor for not-picked DOs
-        } as TaskData)
-
-        // Fetch products for this DO
-        const { data: productRows, error: prodError } = await supabase
-          .from("do_master_products")
-          .select(`
-          product_id,
-          quantity,
-          product:product_id (id, name, unit_weight, unit)
-        `)
-          .eq("do_master_id", doMaster.id)
-
-        if (prodError) {
-          console.error("Products fetch error", prodError)
-          setError(`Error fetching products: ${prodError.message}`)
-          setLoading(false)
-          return
-        }
-
-        const initialProducts: ProductState[] = []
-
-        productRows?.forEach((row) => {
-          const normalizedProduct = normalizeRelation(row.product)
-          if (!normalizedProduct) return
-
-          initialProducts.push({
-            id: String(row.product_id),
-            product_id: row.product_id,
-            originalQuantity: row.quantity,
-            cumulativeLoaded: 0, // No loading started yet for not-picked DOs
-            product: normalizedProduct,
-          })
-        })
-
-        console.log("DO Master products:", initialProducts)
-        setProducts(initialProducts)
-        setLoading(false)
-        return
-      }
-
-      // If DO master not found, try to fetch as loading task (for in-progress tasks)
-      console.log("DO master not found, trying loading task...")
-
+      // Try to fetch from loading_tasks table first
       const { data: loadingTask, error: loadingTaskError } = await supabase
         .from("loading_tasks")
         .select(`
-        id,
-        loading_date,
-        planned_start_time,
-        planned_end_time,
-        is_active,
-        supervisor_id,
-        do_master:do_id (
           id,
-          do_number,
-          do_date,
-          vehicle_no,
-          client:client_id (name)
-        ),
-        users:supervisor_id (id, name, phone_number)
-      `)
+          loading_date,
+          planned_start_time,
+          planned_end_time,
+          is_active,
+          supervisor_id,
+          bay_number,
+          do_master:do_id (
+            id,
+            do_number,
+            do_date,
+            vehicle_no,
+            client:client_id (name)
+          ),
+          users:supervisor_id (id, name, phone_number)
+        `)
         .eq("id", taskId)
         .single()
 
       if (!loadingTaskError && loadingTask) {
-        // This is a loading task (in-progress)
+        // Loading task found - process normally
         console.log("Found loading task:", loadingTask)
 
         const doMaster = normalizeRelation(loadingTask.do_master)
@@ -360,10 +282,10 @@ export default function LoadingProgressPage() {
         const { data: productRows, error: prodError } = await supabase
           .from("do_master_products")
           .select(`
-          product_id,
-          quantity,
-          product:product_id (id, name, unit_weight, unit)
-        `)
+            product_id,
+            quantity,
+            product:product_id (id, name, unit_weight, unit)
+          `)
           .eq("do_master_id", doMaster.id)
 
         if (prodError) {
@@ -373,6 +295,7 @@ export default function LoadingProgressPage() {
           return
         }
 
+        // Fetch cumulative loaded from snapshots
         const productCumulatives = await fetchCumulativeLoaded()
         const initialProducts: ProductState[] = []
 
@@ -389,15 +312,147 @@ export default function LoadingProgressPage() {
           })
         })
 
+        console.log("Final products with cumulative loaded:", initialProducts)
         setProducts(initialProducts)
         setLoading(false)
         return
       }
 
-      // If neither found, show error
-      console.error("Neither DO master nor loading task found")
-      setError(`No DO or loading task found with ID ${taskId}`)
+      // If loading task not found, try to find associated DO and create/initialize
+      console.log("Loading task not found, checking if this is a DO master ID...")
+      
+      // Check if taskId might be a DO master ID instead
+      const { data: doMasterCheck, error: doMasterError } = await supabase
+        .from("do_master")
+        .select(`
+          id,
+          do_number,
+          do_date,
+          vehicle_no,
+          is_assigned,
+          client:client_id (name),
+          loading_tasks!do_id (
+            id,
+            supervisor_id,
+            planned_start_time,
+            planned_end_time,
+            is_active,
+            bay_number,
+            users:supervisor_id (id, name, phone_number)
+          )
+        `)
+        .eq("id", taskId)
+        .single()
+
+      if (!doMasterError && doMasterCheck) {
+        console.log("Found DO master, checking for existing loading tasks:", doMasterCheck)
+        
+        const client = normalizeRelation(doMasterCheck.client)
+        const loadingTasks = doMasterCheck.loading_tasks || []
+        
+        // If there are loading tasks, use the first one
+        if (loadingTasks.length > 0) {
+          const task = loadingTasks[0] as any
+          const supervisor = normalizeRelation(task.users)
+          
+          setTaskData({
+            id: task.id,
+            loading_date: task.planned_start_time || doMasterCheck.do_date || new Date().toISOString(),
+            planned_start_time: task.planned_start_time || new Date().toISOString(),
+            planned_end_time: task.planned_end_time || new Date().toISOString(),
+            is_active: task.is_active || false,
+            supervisor_id: task.supervisor_id || 0,
+            do_master: {
+              id: doMasterCheck.id,
+              do_number: doMasterCheck.do_number,
+              vehicle_no: doMasterCheck.vehicle_no,
+              client: client,
+            },
+            supervisor: supervisor,
+          } as TaskData)
+          
+          // Note: We'll use the loading task ID for snapshot fetching
+          console.log("Found existing loading task ID", task.id, "for DO master ID", taskId)
+          
+        } else {
+          // No loading task exists - create a minimal task data structure
+          setTaskData({
+            id: doMasterCheck.id,
+            loading_date: doMasterCheck.do_date || new Date().toISOString(),
+            planned_start_time: new Date().toISOString(),
+            planned_end_time: new Date().toISOString(),
+            is_active: false,
+            supervisor_id: 0,
+            do_master: {
+              id: doMasterCheck.id,
+              do_number: doMasterCheck.do_number,
+              vehicle_no: doMasterCheck.vehicle_no,
+              client: client,
+            },
+            supervisor: null,
+          } as TaskData)
+        }
+
+        // Fetch products for this DO
+        const { data: productRows, error: prodError } = await supabase
+          .from("do_master_products")
+          .select(`
+            product_id,
+            quantity,
+            product:product_id (id, name, unit_weight, unit)
+          `)
+          .eq("do_master_id", doMasterCheck.id)
+
+        if (prodError) {
+          console.error("Products fetch error", prodError)
+          setError(`Error fetching products: ${prodError.message}`)
+          setLoading(false)
+          return
+        }
+
+        // Fetch cumulative loaded from snapshots (if loading task exists)
+        let productCumulatives = {}
+        if (loadingTasks.length > 0) {
+          const loadingTaskId = String(loadingTasks[0].id)
+          const { data, error } = await supabase
+            .from("loading_snapshots")
+            .select("product_id, quantity")
+            .eq("loading_task_id", loadingTaskId)
+          
+          if (!error && data) {
+            data.forEach((snapshot) => {
+              const current = productCumulatives[snapshot.product_id] || 0
+              productCumulatives[snapshot.product_id] = current + snapshot.quantity
+            })
+          }
+          console.log("Fetched cumulative loaded for loading task", loadingTaskId, ":", productCumulatives)
+        }
+        const initialProducts: ProductState[] = []
+
+        productRows?.forEach((row) => {
+          const normalizedProduct = normalizeRelation(row.product)
+          if (!normalizedProduct) return
+
+          initialProducts.push({
+            id: String(row.product_id),
+            product_id: row.product_id,
+            originalQuantity: row.quantity,
+            cumulativeLoaded: productCumulatives[row.product_id] || 0,
+            product: normalizedProduct,
+          })
+        })
+
+        console.log("Final products with cumulative loaded (DO master fallback):", initialProducts)
+        setProducts(initialProducts)
+        setLoading(false)
+        return
+      }
+
+      // If nothing found, show error
+      console.error("Neither loading task nor DO master found for ID:", taskId)
+      setError(`No loading task or DO found with ID ${taskId}`)
       setLoading(false)
+
     } catch (err) {
       console.error("Unexpected error:", err)
       setError("An unexpected error occurred")
@@ -411,7 +466,8 @@ export default function LoadingProgressPage() {
 
     console.log("Fetching assigned loaders for task ID:", taskId)
 
-    const { data: assignmentsData, error: assignmentsError } = await supabase
+    // First try to find assignments using the taskId as loading_task_id
+    let { data: assignmentsData, error: assignmentsError } = await supabase
       .from("loading_task_assignments")
       .select(`
         id,
@@ -423,12 +479,56 @@ export default function LoadingProgressPage() {
       `)
       .eq("loading_task_id", taskId)
 
+    // If no assignments found and this might be a DO master ID, try to find the loading task
+    if (assignmentsError || !assignmentsData?.length) {
+      console.log("No assignments found for task ID, checking if this is a DO master ID...")
+      
+      const { data: loadingTaskCheck } = await supabase
+        .from("loading_tasks")
+        .select("id")
+        .eq("do_id", taskId)
+        .single()
+      
+      if (loadingTaskCheck?.id) {
+        console.log("Found loading task ID", loadingTaskCheck.id, "for DO master ID", taskId)
+        
+        const { data: assignmentsData2, error: assignmentsError2 } = await supabase
+          .from("loading_task_assignments")
+          .select(`
+            id,
+            loader_id,
+            assigned_at,
+            unassigned_at,
+            status,
+            loaders (id, name, is_active, status, current_task_id)
+          `)
+          .eq("loading_task_id", loadingTaskCheck.id)
+        
+        assignmentsData = assignmentsData2
+        assignmentsError = assignmentsError2
+      }
+    }
+
     if (assignmentsError) {
       console.error("Error fetching assigned loaders:", assignmentsError)
       return
     }
 
     console.log("Assignments data:", assignmentsData)
+
+    // Fetch loader contributions using the same logic
+    let actualTaskId = taskId
+    if (assignmentsError || !assignmentsData?.length) {
+      const { data: loadingTaskCheck } = await supabase
+        .from("loading_tasks")
+        .select("id")
+        .eq("do_id", taskId)
+        .single()
+      
+      if (loadingTaskCheck?.id) {
+        actualTaskId = String(loadingTaskCheck.id)
+      }
+    }
 
     const { data: contributionsData, error: contributionsError } = await supabase
       .from("loader_contributions")
@@ -437,7 +537,7 @@ export default function LoadingProgressPage() {
         quantity_loaded,
         product:product_id (unit_weight)
       `)
-      .eq("loading_task_id", taskId)
+      .eq("loading_task_id", actualTaskId)
 
     if (contributionsError) {
       console.error("Error fetching loader contributions:", contributionsError)

@@ -595,24 +595,58 @@ interface SupabaseDOWithTasks {
 }
 
 // FIXED: Add function to fetch DO data with supervisor information
-export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
+export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<DOEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
-  const { data, error } = await supabase.from("do_master").select(`
+  // If no date provided, use today's date
+  const filterDate = targetDate || new Date().toISOString().split('T')[0] // YYYY-MM-DD format
+
+  console.log('Fetching DO data for date:', filterDate)
+
+  let query = supabase.from("do_master").select(`
     id,
     do_number,
     do_date,
     vehicle_no,
     is_assigned,
+    created_at,
     client (name),
     loading_tasks (
       id,
       supervisor_id,
-      loading_task_submissions (id),
-      loading_task_assignments (status),
+      bay_number,
+      planned_start_time,
+      planned_end_time,
+      created_at,
+      loading_task_submissions (
+        id,
+        submit_time,
+        loading_task_submission_products (
+          quantity,
+          product (
+            unit_weight
+          )
+        )
+      ),
+      loading_task_assignments (
+        status,
+        assigned_at
+      ),
+      loading_snapshots (
+        quantity,
+        product (
+          unit_weight
+        ),
+        snapshot_time
+      ),
       users:supervisor_id (name)
     )
   `)
+
+  // Filter by date - check both do_date and created_at
+  query = query.or(`do_date.gte.${filterDate},and(do_date.is.null,created_at.gte.${filterDate}T00:00:00,created_at.lt.${filterDate}T23:59:59)`)
+
+  const { data, error } = await query.order('created_at', { ascending: false }) // Latest first
 
   if (error) {
     console.error("Error fetching DOs with supervisors:", error.message)
@@ -621,42 +655,104 @@ export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
 
   if (!data) return []
 
+  console.log(`Found ${data.length} DOs for date ${filterDate}`)
+
   // Process the data without strict casting first
   return data.map((item) => {
-    const typedItem = item as unknown as SupabaseDOWithTasks
+    const typedItem = item as any
+
+    console.log("Processing DO:", item.do_number, "Loading tasks:", item.loading_tasks?.length || 0)
 
     let taskStatus: "not-picked" | "in-progress" | "completed" = "not-picked"
     let supervisorName = ""
     let supervisorId: number | undefined = undefined
     let loadingTaskId: number | undefined = undefined
+    let bayNo: string | undefined = undefined
+    let estimatedCompletion: string | undefined = undefined
+    let timeRemaining: string | undefined = undefined
+    let actualWeight: number | undefined = undefined
+    let actualDuration: string | undefined = undefined
 
     // Check if there's a loading task
     if (typedItem.loading_tasks && typedItem.loading_tasks.length > 0) {
       const task = typedItem.loading_tasks[0]
+      console.log("Task found:", task.id, "Assignments:", task.loading_task_assignments?.length || 0, "Submissions:", task.loading_task_submissions?.length || 0)
+      
       loadingTaskId = task.id
       supervisorId = task.supervisor_id
+      bayNo = (task as any).bay_number
 
       // Get supervisor name - handle both single object and array
       if (task.users) {
         if (Array.isArray(task.users)) {
           supervisorName = task.users.length > 0 ? task.users[0].name : ""
         } else {
-          supervisorName = task.users.name
+          supervisorName = (task.users as any).name
         }
       }
 
-      // Determine task status
+      // Determine task status and calculate additional data
       if (task.loading_task_submissions && task.loading_task_submissions.length > 0) {
         taskStatus = "completed"
+        console.log("Task status set to completed")
+        const submission = task.loading_task_submissions[0]
+        
+        // Calculate actual weight from submission
+        let totalWeight = 0
+        if ((submission as any).loading_task_submission_products) {
+          (submission as any).loading_task_submission_products.forEach((prod: any) => {
+            const weight = Array.isArray(prod.product) ? prod.product[0]?.unit_weight : prod.product?.unit_weight
+            totalWeight += (weight || 0) * prod.quantity
+          })
+        }
+        actualWeight = Math.round(totalWeight * 100) / 100
+
+        // Calculate actual duration
+        if ((task as any).planned_start_time && (submission as any).submit_time) {
+          const start = dayjs((task as any).planned_start_time)
+          const end = dayjs((submission as any).submit_time)
+          const durationMinutes = end.diff(start, 'minute')
+          actualDuration = formatDuration(durationMinutes)
+        }
+
       } else if (
         task.loading_task_assignments &&
-        task.loading_task_assignments.some((assignment) => assignment.status === "active")
+        task.loading_task_assignments.some((assignment: any) => assignment.status === "active")
       ) {
         taskStatus = "in-progress"
+        console.log("Task status set to in-progress")
+        
+        // Calculate current loaded weight from snapshots
+        let currentWeight = 0
+        if ((task as any).loading_snapshots) {
+          (task as any).loading_snapshots.forEach((snapshot: any) => {
+            const weight = Array.isArray(snapshot.product) ? snapshot.product[0]?.unit_weight : snapshot.product?.unit_weight
+            currentWeight += (weight || 0) * snapshot.quantity
+          })
+        }
+        actualWeight = Math.round(currentWeight * 100) / 100
+
+        // Calculate estimated completion and time remaining
+        if ((task as any).planned_end_time) {
+          estimatedCompletion = dayjs((task as any).planned_end_time).format('HH:mm')
+          const now = dayjs()
+          const endTime = dayjs((task as any).planned_end_time)
+          const remainingMinutes = endTime.diff(now, 'minute')
+          
+          if (remainingMinutes > 0) {
+            timeRemaining = formatDuration(remainingMinutes) + " left"
+          } else {
+            timeRemaining = "Overdue by " + formatDuration(Math.abs(remainingMinutes))
+          }
+        }
+
       } else {
         taskStatus = "not-picked"
+        console.log("Task status set to not-picked")
       }
     }
+
+    console.log("Final task status for", item.do_number, ":", taskStatus, "loading_task_id:", loadingTaskId)
 
     return {
       id: typedItem.id,
@@ -669,6 +765,11 @@ export const fetchDODataWithSupervisors = async (): Promise<DOEntry[]> => {
       supervisor_id: supervisorId,
       loading_task_id: loadingTaskId,
       task_status: taskStatus,
+      bay_no: bayNo,
+      estimated_completion: estimatedCompletion,
+      time_remaining: timeRemaining,
+      actual_weight: actualWeight,
+      actual_duration: actualDuration,
     }
   })
 }

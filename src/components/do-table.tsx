@@ -920,48 +920,44 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         {/* Enhanced Tab Navigation */}
         <div className="border-b border-gray-200 mb-6">
-          <TabsList className="grid w-full grid-cols-4 bg-gray-100 h-14 p-1 rounded-lg">
+          <TabsList className="grid w-full grid-cols-4 bg-gray-100 h-16 p-1 rounded-lg overflow-x-auto">
             <TabsTrigger
               value="all"
-              className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-gray-700 data-[state=active]:shadow-sm rounded-md transition-all"
+              className="flex flex-col items-center justify-center py-2 px-2 data-[state=active]:bg-white data-[state=active]:text-gray-700 data-[state=active]:shadow-sm rounded-md transition-all min-w-[70px]"
             >
-              <Package className="h-4 w-4" />
-              <span className="hidden sm:inline font-medium">All</span>
-              <span className="sm:hidden font-medium">All</span>
-              <Badge variant="secondary" className="ml-1 bg-gray-100 text-gray-800 border-gray-200">
+              <Package className="h-3.5 w-3.5 mb-1" />
+              <span className="text-[10px] font-medium">All</span>
+              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200">
                 {allCount}
               </Badge>
             </TabsTrigger>
             <TabsTrigger
               value="pending"
-              className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-amber-700 data-[state=active]:shadow-sm rounded-md transition-all"
+              className="flex flex-col items-center justify-center py-2 px-2 data-[state=active]:bg-white data-[state=active]:text-amber-700 data-[state=active]:shadow-sm rounded-md transition-all min-w-[70px]"
             >
-              <AlertCircle className="h-4 w-4" />
-              <span className="hidden sm:inline font-medium">Pending</span>
-              <span className="sm:hidden font-medium">P</span>
-              <Badge variant="secondary" className="ml-1 bg-amber-100 text-amber-800 border-amber-200">
+              <AlertCircle className="h-3.5 w-3.5 mb-1" />
+              <span className="text-[10px] font-medium">Pending</span>
+              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200">
                 {pendingCount}
               </Badge>
             </TabsTrigger>
             <TabsTrigger
               value="in-progress"
-              className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-blue-700 data-[state=active]:shadow-sm rounded-md transition-all"
+              className="flex flex-col items-center justify-center py-2 px-2 data-[state=active]:bg-white data-[state=active]:text-blue-700 data-[state=active]:shadow-sm rounded-md transition-all min-w-[70px]"
             >
-              <Activity className="h-4 w-4" />
-              <span className="hidden sm:inline font-medium">Active</span>
-              <span className="sm:hidden font-medium">A</span>
-              <Badge variant="secondary" className="ml-1 bg-blue-100 text-blue-800 border-blue-200">
+              <Activity className="h-3.5 w-3.5 mb-1" />
+              <span className="text-[10px] font-medium">Active</span>
+              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
                 {activeCount}
               </Badge>
             </TabsTrigger>
             <TabsTrigger
               value="completed"
-              className="flex items-center space-x-2 data-[state=active]:bg-white data-[state=active]:text-emerald-700 data-[state=active]:shadow-sm rounded-md transition-all"
+              className="flex flex-col items-center justify-center py-2 px-2 data-[state=active]:bg-white data-[state=active]:text-emerald-700 data-[state=active]:shadow-sm rounded-md transition-all min-w-[70px]"
             >
-              <CheckCircle className="h-4 w-4" />
-              <span className="hidden sm:inline font-medium">Completed</span>
-              <span className="sm:hidden font-medium">C</span>
-              <Badge variant="secondary" className="ml-1 bg-emerald-100 text-emerald-800 border-emerald-200">
+              <CheckCircle className="h-3.5 w-3.5 mb-1" />
+              <span className="text-[10px] font-medium">Done</span>
+              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-emerald-100 text-emerald-800 border-emerald-200">
                 {completedCount}
               </Badge>
             </TabsTrigger>

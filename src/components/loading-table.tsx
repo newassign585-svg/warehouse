@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { useUser } from "@/lib/user-context"
 import { Table, TableBody, TableCell, TableHead, TableRow, TableHeader } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,7 @@ export default function LoadingTable({
   filterStatus = "all",
   searchQuery = "",
   assignedSubFilter = "all",
+  dateFilter,
 }: LoadingTableProps) {
   const { user, isWareHouseIncharge } = useUser()
   const supabase = createClientComponentClient<Database>()
@@ -34,6 +35,8 @@ export default function LoadingTable({
   const [assigning, setAssigning] = useState(false)
   const [loadingData, setLoadingData] = useState<LoadingTaskEntry[]>([])
   const [dbUser, setDbUser] = useState<number | null>(null)
+
+
 
   useEffect(() => {
     const fetchDbUser = async () => {
@@ -84,13 +87,14 @@ export default function LoadingTable({
     const loadDOs = async () => {
       if (!isWareHouseIncharge) return
       setLoading(true)
-      const data = await fetchDODataWithSupervisors()
+      const targetDate = dateFilter || new Date().toISOString().split('T')[0] // Use today if no date provided
+      const data = await fetchDODataWithSupervisors(targetDate)
       setWarehouseDOData(data)
       setLoading(false)
     }
 
     loadDOs()
-  }, [isWareHouseIncharge])
+  }, [isWareHouseIncharge, dateFilter])
 
   const handleAssignClick = async (doEntry: DOEntry) => {
     setSelectedDO(doEntry)
@@ -108,7 +112,9 @@ export default function LoadingTable({
     if (success) {
       setAssignModalOpen(false)
       setSelectedDO(null)
-      const data = await fetchDODataWithSupervisors()
+      // Refresh data with current date filter
+      const targetDate = dateFilter || new Date().toISOString().split('T')[0]
+      const data = await fetchDODataWithSupervisors(targetDate)
       setWarehouseDOData(data)
     }
 
@@ -116,8 +122,10 @@ export default function LoadingTable({
   }
 
   // Filter data based on status, user role, search query, and assigned sub-filter
-  const getFilteredData = () => {
+  const filteredData = useMemo(() => {
     let baseData: (DOEntry | LoadingTaskEntry)[] = []
+
+
 
     if (isWareHouseIncharge) {
       switch (filterStatus) {
@@ -144,17 +152,21 @@ export default function LoadingTable({
           baseData = warehouseDOData.filter((item) => !item.is_assigned)
           break
         case "assigned":
-          const assignedData = warehouseDOData.filter((item) => item.is_assigned)
-          baseData = assignedData
+          // Show DOs that are assigned but not yet picked (task_status = "not-picked")
+          baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "new":
           baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "in-progress":
-          baseData = loadingData.filter((item) => item.status === "in-progress")
+          // Show DOs that are currently being loaded (task_status = "in-progress")
+          baseData = warehouseDOData.filter((item) => item.task_status === "in-progress")
+
           break
         case "completed":
-          baseData = loadingData.filter((item) => item.status === "completed")
+          // Show DOs that have been completed (task_status = "completed")
+          baseData = warehouseDOData.filter((item) => item.task_status === "completed")
+
           break
         default:
           baseData = warehouseDOData
@@ -175,27 +187,28 @@ export default function LoadingTable({
       }
     }
 
+
+
     // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim()
-      baseData = baseData.filter((item) => {
-        if ("vehicle_no" in item) {
-          return (
-            item.vehicle_no.toLowerCase().includes(query) ||
-            item.client_name.toLowerCase().includes(query) ||
-            item.do_number.toLowerCase().includes(query) ||
-            (item.supervisor_name && item.supervisor_name.toLowerCase().includes(query))
-          )
-        } else {
-          return item.vehicleNo.toLowerCase().includes(query) || item.clientName.toLowerCase().includes(query)
-        }
-      })
+      if (isWareHouseIncharge) {
+        baseData = (baseData as DOEntry[]).filter((item) => 
+          item.do_number?.toLowerCase().includes(query) ||
+          item.vehicle_no?.toLowerCase().includes(query) ||
+          item.client_name?.toLowerCase().includes(query) ||
+          item.supervisor_name?.toLowerCase().includes(query)
+        )
+      } else {
+        baseData = (baseData as LoadingTaskEntry[]).filter((item) => 
+          item.vehicleNo?.toLowerCase().includes(query) ||
+          item.clientName?.toLowerCase().includes(query)
+        )
+      }
     }
-
+    
     return baseData
-  }
-
-  const filteredData = getFilteredData()
+  }, [warehouseDOData, loadingData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge])
 
   if (!user) {
     return (
@@ -238,15 +251,14 @@ export default function LoadingTable({
                   <>
                     {/* Ultra Compact WhatsApp-style List */}
                     <div className="divide-y divide-gray-100">
-                      {/* Render DO entries for all, unassigned, assigned, new tabs */}
-                      {(filterStatus === "all" ||
-                        filterStatus === "unassigned" ||
-                        filterStatus === "assigned" ||
-                        filterStatus === "new") &&
+                      {/* Render DO entries for warehouse incharge (all tabs) */}
+                      {isWareHouseIncharge &&
                         (filteredData as DOEntry[]).map((row) => {
                           // Enhanced color scheme for different statuses
                           let dotColor = "bg-blue-500" // default
                           let statusText = "Assigned"
+
+
 
                           if (!row.is_assigned) {
                             dotColor = "bg-amber-500"
@@ -254,11 +266,11 @@ export default function LoadingTable({
                           } else if (row.task_status) {
                             switch (row.task_status) {
                               case "not-picked":
-                                dotColor = "bg-red-500"
-                                statusText = "New"
+                                dotColor = "bg-blue-500"
+                                statusText = "Assigned"
                                 break
                               case "in-progress":
-                                dotColor = "bg-blue-500"
+                                dotColor = "bg-orange-500"
                                 statusText = "Active"
                                 break
                               case "completed":
@@ -275,70 +287,199 @@ export default function LoadingTable({
                           }
 
                           return (
-                            <Link
-                              href={
-                                row.task_status === "in-progress"
-                                  ? `/loading-progress?id=${row.loading_task_id}`
-                                  : row.task_status === "completed"
-                                    ? `/loading-details?id=${row.loading_task_id}`
-                                    : `/loading-progress?id=${row.id}`
-                              }
-                              key={row.id}
-                            >
-                              <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
-                                {/* Enhanced Status Dot */}
-                                <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+                            <div key={row.id}>
+                              {!row.is_assigned && isWareHouseIncharge ? (
+                                // For unassigned DOs, show assignable card
+                                <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                  {/* Enhanced Status Dot */}
+                                  <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
 
-                                {/* Main Content */}
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between">
-                                    <div className="flex-1 min-w-0">
-                                      <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
-                                      <p className="text-xs text-gray-500 truncate">
-                                        {row.vehicle_no} • {row.client_name}
-                                      </p>
-                                      {row.supervisor_name && (
-                                        <p className="text-xs text-purple-600 truncate">👤 {row.supervisor_name}</p>
-                                      )}
-                                    </div>
+                                  {/* Main Content */}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center justify-between">
+                                      <div className="flex-1 min-w-0">
+                                        <div className="space-y-1">
+                                          <div className="flex justify-between items-start">
+                                            <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
+                                            <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
+                                          </div>
+                                          <div className="flex justify-between items-start">
+                                            <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
+                                            {row.supervisor_name ? (
+                                              <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
+                                            ) : (
+                                              <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
+                                            )}
+                                          </div>
+                                          <div className="flex justify-between items-start">
+                                            {row.bay_no ? (
+                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
+                                            ) : (
+                                              <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
+                                            )}
+                                            {/* Show different time info based on task status */}
+                                            {row.task_status === "completed" && row.actual_duration ? (
+                                              <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
+                                            ) : row.task_status === "in-progress" && row.time_remaining ? (
+                                              <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
+                                            ) : (
+                                              <p className="text-xs text-gray-400 truncate flex-1">
+                                                {new Date(row.do_date).toLocaleDateString("en-US", {
+                                                  month: "short",
+                                                  day: "numeric",
+                                                  hour: "numeric",
+                                                  minute: "numeric",
+                                                })}
+                                              </p>
+                                            )}
+                                          </div>
+                                          {/* Show weight info for active and completed tasks */}
+                                          {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
+                                            <div className="flex justify-between items-start">
+                                              <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
+                                                Weight: {row.actual_weight} tons
+                                              </p>
+                                              {row.task_status === "in-progress" && row.estimated_completion && (
+                                                <p className="text-xs text-orange-600 truncate flex-1">
+                                                  ETA: {row.estimated_completion}
+                                                </p>
+                                              )}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
 
-                                    {/* Right Side - Only Date and Status Badge */}
-                                    <div className="flex flex-col items-end ml-2 space-y-1">
-                                      <span className="text-xs text-gray-400">
-                                        {new Date(row.do_date).toLocaleDateString("en-US", {
-                                          month: "short",
-                                          day: "numeric",
-                                        })}
-                                      </span>
-
-                                      {/* Status Badge */}
-                                      <Badge
-                                        className={`text-xs px-1.5 py-0.5 ${
-                                          !row.is_assigned
-                                            ? "bg-amber-100 text-amber-700"
-                                            : row.task_status === "new"
-                                              ? "bg-red-100 text-red-700"
-                                              : row.task_status === "in-progress"
-                                                ? "bg-blue-100 text-blue-700"
-                                                : row.task_status === "completed"
-                                                  ? "bg-green-100 text-green-700"
-                                                  : "bg-blue-100 text-blue-700"
-                                        }`}
-                                      >
-                                        {statusText}
-                                      </Badge>
+                                      {/* Status Badge with Assign Button Overlay */}
+                                      <div className="ml-2 relative">
+                                        <Badge className="text-xs px-1.5 py-0.5 bg-amber-100 text-amber-700">
+                                          {statusText}
+                                        </Badge>
+                                        <Button
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            handleAssignClick(row)
+                                          }}
+                                          variant="outline"
+                                          size="sm"
+                                          className="absolute -top-8 right-0 h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
+                                        >
+                                          <User className="h-3 w-3 mr-1" />
+                                          Assign
+                                        </Button>
+                                      </div>
                                     </div>
                                   </div>
                                 </div>
-                              </div>
-                            </Link>
+                              ) : (
+                                // For assigned DOs, keep clickable link
+                                <Link
+                                  href={
+                                    row.task_status === "in-progress"
+                                      ? `/loading-progress?id=${row.loading_task_id}`
+                                      : row.task_status === "completed"
+                                        ? `/loading-details?id=${row.loading_task_id}`
+                                        : `/loading-progress?id=${row.loading_task_id || row.id}`
+                                  }
+                                >
+                                  <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                    {/* Enhanced Status Dot */}
+                                    <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+
+                                    {/* Main Content */}
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center justify-between">
+                                        <div className="flex-1 min-w-0">
+                                          <div className="space-y-1">
+                                            <div className="flex justify-between items-start">
+                                              <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
+                                              <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
+                                            </div>
+                                            <div className="flex justify-between items-start">
+                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
+                                              {row.supervisor_name ? (
+                                                <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
+                                              ) : (
+                                                <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
+                                              )}
+                                            </div>
+                                            <div className="flex justify-between items-start">
+                                              {row.bay_no ? (
+                                                <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
+                                              ) : (
+                                                <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
+                                              )}
+                                              {/* Show different time info based on task status */}
+                                              {row.task_status === "completed" && row.actual_duration ? (
+                                                <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
+                                              ) : row.task_status === "in-progress" && row.time_remaining ? (
+                                                <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
+                                              ) : (
+                                                <p className="text-xs text-gray-400 truncate flex-1">
+                                                  {new Date(row.do_date).toLocaleDateString("en-US", {
+                                                    month: "short",
+                                                    day: "numeric",
+                                                    hour: "numeric",
+                                                    minute: "numeric",
+                                                  })}
+                                                </p>
+                                              )}
+                                            </div>
+                                            {/* Show weight info for active and completed tasks */}
+                                            {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
+                                              <div className="flex justify-between items-start">
+                                                <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
+                                                  Weight: {row.actual_weight} tons
+                                                </p>
+                                                {row.task_status === "in-progress" && row.estimated_completion && (
+                                                  <p className="text-xs text-orange-600 truncate flex-1">
+                                                    ETA: {row.estimated_completion}
+                                                  </p>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        {/* Right Side - Only Date and Status Badge */}
+                                        <div className="flex flex-col items-end ml-2 space-y-1">
+                                          <span className="text-xs text-gray-400">
+                                            {new Date(row.do_date).toLocaleDateString("en-US", {
+                                              month: "short",
+                                              day: "numeric",
+                                            })}
+                                          </span>
+
+                                          {/* Status Badge */}
+                                          <Badge
+                                            className={`text-xs px-1.5 py-0.5 ${
+                                              !row.is_assigned
+                                                ? "bg-amber-100 text-amber-700"
+                                                : row.task_status === "not-picked"
+                                                  ? "bg-blue-100 text-blue-700"
+                                                  : row.task_status === "in-progress"
+                                                    ? "bg-orange-100 text-orange-700"
+                                                    : row.task_status === "completed"
+                                                      ? "bg-green-100 text-green-700"
+                                                      : "bg-blue-100 text-blue-700"
+                                            }`}
+                                          >
+                                            {statusText}
+                                          </Badge>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </Link>
+                              )}
+                            </div>
                           )
                         })}
 
-                      {/* Render loading task entries for in-progress and completed tabs */}
-                      {(filterStatus === "in-progress" || filterStatus === "completed") &&
+                      {/* Render loading task entries for loading supervisors */}
+                      {!isWareHouseIncharge &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => {
-                          const dotColor = row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
+
+                          const dotColor = row.status === "in-progress" ? "bg-orange-500" : "bg-green-500"
 
                           return (
                             <Link href={`/loading-progress?id=${row.id}`} key={index}>
@@ -362,7 +503,7 @@ export default function LoadingTable({
                                       <Badge
                                         className={`text-xs px-1.5 py-0.5 ${
                                           row.status === "in-progress"
-                                            ? "bg-blue-100 text-blue-700"
+                                            ? "bg-orange-100 text-orange-700"
                                             : "bg-green-100 text-green-700"
                                         }`}
                                       >
@@ -745,13 +886,13 @@ export default function LoadingTable({
                                     </Button>
                                   ) : (
                                     <Link
-                                      href={
-                                        row.task_status === "in-progress"
-                                          ? `/loading-progress?id=${row.loading_task_id}`
-                                          : row.task_status === "completed"
-                                            ? `/loading-details?id=${row.loading_task_id}`
-                                            : `/loading-progress?id=${row.id}`
-                                      }
+                                                                              href={
+                                          row.task_status === "in-progress"
+                                            ? `/loading-progress?id=${row.loading_task_id}`
+                                            : row.task_status === "completed"
+                                              ? `/loading-details?id=${row.loading_task_id}`
+                                              : `/loading-progress?id=${row.loading_task_id || row.id}`
+                                        }
                                     >
                                       <Button
                                         size="sm"
