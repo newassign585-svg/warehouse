@@ -564,35 +564,25 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
 }
 
 // Define proper types for the Supabase response
-interface SupabaseTaskUser {
-  name: string
-}
+// interface SupabaseTaskUser {
+//   name: string
+// }
 
-interface SupabaseTaskAssignment {
-  status: string
-}
+// interface SupabaseTaskAssignment {
+//   status: string
+// }
 
-interface SupabaseTaskSubmission {
-  id: string
-}
+// interface SupabaseTaskSubmission {
+//   id: string
+// }
 
-interface SupabaseLoadingTask {
-  id: number
-  supervisor_id: number
-  loading_task_submissions: SupabaseTaskSubmission[]
-  loading_task_assignments: SupabaseTaskAssignment[]
-  users: SupabaseTaskUser | SupabaseTaskUser[] | null
-}
-
-interface SupabaseDOWithTasks {
-  id: number
-  do_number: string
-  do_date: string
-  vehicle_no: string
-  is_assigned: boolean
-  client: { name: string } | { name: string }[] | null
-  loading_tasks: SupabaseLoadingTask[]
-}
+// interface SupabaseLoadingTask {
+//   id: number
+//   supervisor_id: number
+//   loading_task_submissions: SupabaseTaskSubmission[]
+//   loading_task_assignments: SupabaseTaskAssignment[]
+//   users: SupabaseTaskUser | SupabaseTaskUser[] | null
+// }
 
 // FIXED: Add function to fetch DO data with supervisor information
 export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<DOEntry[]> => {
@@ -659,7 +649,39 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
   // Process the data without strict casting first
   return data.map((item) => {
-    const typedItem = item as any
+    const typedItem = item as {
+      id: number
+      do_number: string
+      do_date: string
+      vehicle_no: string
+      is_assigned: boolean
+      client: { name: string } | { name: string }[] | null
+      loading_tasks?: {
+        id: number
+        supervisor_id: number
+        bay_number?: string
+        planned_start_time?: string
+        planned_end_time?: string
+        loading_task_submissions?: {
+          id: string
+          submit_time: string
+          loading_task_submission_products?: {
+            quantity: number
+            product: { unit_weight: number }
+          }[]
+        }[]
+        loading_task_assignments?: {
+          status: string
+          assigned_at: string
+        }[]
+        loading_snapshots?: {
+          quantity: number
+          product: { unit_weight: number }
+          snapshot_time: string
+        }[]
+        users?: { name: string } | { name: string }[]
+      }[]
+    }
 
     console.log("Processing DO:", item.do_number, "Loading tasks:", item.loading_tasks?.length || 0)
 
@@ -680,14 +702,14 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
       
       loadingTaskId = task.id
       supervisorId = task.supervisor_id
-      bayNo = (task as any).bay_number
+      bayNo = task.bay_number
 
       // Get supervisor name - handle both single object and array
       if (task.users) {
         if (Array.isArray(task.users)) {
           supervisorName = task.users.length > 0 ? task.users[0].name : ""
         } else {
-          supervisorName = (task.users as any).name
+          supervisorName = task.users.name
         }
       }
 
@@ -699,8 +721,8 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         
         // Calculate actual weight from submission
         let totalWeight = 0
-        if ((submission as any).loading_task_submission_products) {
-          (submission as any).loading_task_submission_products.forEach((prod: any) => {
+        if (submission.loading_task_submission_products) {
+          submission.loading_task_submission_products.forEach((prod) => {
             const weight = Array.isArray(prod.product) ? prod.product[0]?.unit_weight : prod.product?.unit_weight
             totalWeight += (weight || 0) * prod.quantity
           })
@@ -708,24 +730,24 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         actualWeight = Math.round(totalWeight * 100) / 100
 
         // Calculate actual duration
-        if ((task as any).planned_start_time && (submission as any).submit_time) {
-          const start = dayjs((task as any).planned_start_time)
-          const end = dayjs((submission as any).submit_time)
+        if (task.planned_start_time && submission.submit_time) {
+          const start = dayjs(task.planned_start_time)
+          const end = dayjs(submission.submit_time)
           const durationMinutes = end.diff(start, 'minute')
           actualDuration = formatDuration(durationMinutes)
         }
 
       } else if (
         task.loading_task_assignments &&
-        task.loading_task_assignments.some((assignment: any) => assignment.status === "active")
+        task.loading_task_assignments.some((assignment) => assignment.status === "active")
       ) {
         taskStatus = "in-progress"
         console.log("Task status set to in-progress")
         
         // Calculate current loaded weight from snapshots
         let currentWeight = 0
-        if ((task as any).loading_snapshots) {
-          (task as any).loading_snapshots.forEach((snapshot: any) => {
+        if (task.loading_snapshots) {
+          task.loading_snapshots.forEach((snapshot) => {
             const weight = Array.isArray(snapshot.product) ? snapshot.product[0]?.unit_weight : snapshot.product?.unit_weight
             currentWeight += (weight || 0) * snapshot.quantity
           })
@@ -733,10 +755,10 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         actualWeight = Math.round(currentWeight * 100) / 100
 
         // Calculate estimated completion and time remaining
-        if ((task as any).planned_end_time) {
-          estimatedCompletion = dayjs((task as any).planned_end_time).format('HH:mm')
+        if (task.planned_end_time) {
+          estimatedCompletion = dayjs(task.planned_end_time).format('HH:mm')
           const now = dayjs()
-          const endTime = dayjs((task as any).planned_end_time)
+          const endTime = dayjs(task.planned_end_time)
           const remainingMinutes = endTime.diff(now, 'minute')
           
           if (remainingMinutes > 0) {

@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { ArrowLeft, Plus, Trash2, Package, Check, X, AlertTriangle, Search } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -58,7 +58,7 @@ interface ProductData {
   product_code: string
 }
 
-export default function CreateDO() {
+function CreateDOContent() {
   const supabase = createClientComponentClient()
   const router = useRouter()
 
@@ -844,5 +844,13 @@ const handleInputChange = (field: keyof FormData, value: string) => {
       </Dialog>
     </div>
      </div>
+  )
+}
+
+export default function CreateDO() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <CreateDOContent />
+    </Suspense>
   )
 }

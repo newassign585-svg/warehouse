@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, Suspense } from "react"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Button } from "@/components/ui/button"
@@ -30,7 +30,7 @@ interface DoMasterProduct {
   product_id: Product
 }
 
-export default function EditDOPage() {
+function EditDOPageContent() {
   const router = useRouter()
   const params = useParams()
   const doId = params.id as string
@@ -670,5 +670,13 @@ export default function EditDOPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function EditDOPage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <EditDOPageContent />
+    </Suspense>
   )
 }

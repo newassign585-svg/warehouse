@@ -18,11 +18,9 @@ import {
   FileText,
   PlayCircle,
   Search,
-  BarChart3,
   UserX,
-  PlusCircle,
 } from "lucide-react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -57,20 +55,20 @@ type DashboardStats = {
   pendingLoading: number
 }
 
-type LoadingTaskSubmission = {
-  id: string
-}
+// type LoadingTaskSubmission = {
+//   id: string
+// }
 
 type LoadingTaskAssignment = {
   status: "active" | "inactive"
 }
 
-type LoadingTaskData = {
-  id: number
-  is_active: boolean
-  loading_task_submissions: LoadingTaskSubmission[]
-  loading_task_assignments: LoadingTaskAssignment[]
-}
+// type LoadingTaskData = {
+//   id: number
+//   is_active: boolean
+//   loading_task_submissions: LoadingTaskSubmission[]
+//   loading_task_assignments: LoadingTaskAssignment[]
+// }
 
 const extractClientName = (client: { name: string } | { name: string }[] | null | undefined): string => {
   if (!client) return "N/A"
@@ -83,7 +81,7 @@ const extractClientName = (client: { name: string } | { name: string }[] | null 
   return "N/A"
 }
 
-export default function LoadingDashboard() {
+function LoadingDashboardContent() {
   const { user, isWareHouseIncharge } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -212,7 +210,7 @@ export default function LoadingDashboard() {
         }
 
         // Fetch all loading tasks for additional stats
-        const { data: loadingData, error: loadingError } = await supabase
+        const {  error: loadingError } = await supabase
           .from("loading_tasks")
           .select(`
             id,
@@ -236,10 +234,14 @@ export default function LoadingDashboard() {
         let completedLoading = 0
         let pendingLoading = 0
 
-        const typedLoadingData = loadingData as LoadingTaskData[]
-
         // Count assigned DOs with different statuses
-        doData?.forEach((doItem: any) => {
+        doData?.forEach((doItem: {
+          is_assigned: boolean
+          loading_tasks?: {
+            loading_task_submissions?: { id: string }[]
+            loading_task_assignments?: { status: "active" | "inactive" }[]
+          }[]
+        }) => {
           if (doItem.is_assigned && doItem.loading_tasks && doItem.loading_tasks.length > 0) {
             const loadingTask = doItem.loading_tasks[0]
 
@@ -1053,5 +1055,13 @@ export default function LoadingDashboard() {
         </div>
       </main>
     </div>
+  )
+}
+
+export default function LoadingDashboard() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <LoadingDashboardContent />
+    </Suspense>
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import DashboardHeader from "@/components/dashboard-header"
 import EnhancedDOTable from "@/components/do-table"
@@ -9,7 +9,7 @@ import Sidebar from "@/components/sidebar"
 import Link from "next/link"
 import { Calendar, RotateCcw } from "lucide-react"
 
-export default function DODashboard() {
+function DODashboardContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
 
@@ -187,5 +187,13 @@ export default function DODashboard() {
         </div>
       </main>
     </div>
+  )
+}
+
+export default function DODashboard() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <DODashboardContent />
+    </Suspense>
   )
 }

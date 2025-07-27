@@ -1,12 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useState, Suspense } from "react"
 import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Sidebar from "@/components/sidebar"
 
-export default function PerformancePage() {
+function PerformancePageContent() {
   const [activeTab, setActiveTab] = useState("today")
 
   return (
@@ -237,5 +237,13 @@ function UserIcon(props: React.SVGProps<SVGSVGElement>) {
       <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
       <circle cx="12" cy="7" r="4" />
     </svg>
+  )
+}
+
+export default function PerformancePage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <PerformancePageContent />
+    </Suspense>
   )
 }

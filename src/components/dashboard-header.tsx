@@ -30,7 +30,7 @@ type Notification = {
   }
 }
 
-export default function DashboardHeader({ title = "Warehouse Dashboard" }: DashboardHeaderProps) {
+export default function DashboardHeader({}: DashboardHeaderProps) {
   const { user, isWareHouseIncharge } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
@@ -88,7 +88,7 @@ export default function DashboardHeader({ title = "Warehouse Dashboard" }: Dashb
     })
   }
 
-  const handleStartLoading = async (doMasterId: number) => {
+  const handleStartLoading = async () => {
     try {
       // Add any notification handling logic here
     } catch (err) {
@@ -217,7 +217,7 @@ export default function DashboardHeader({ title = "Warehouse Dashboard" }: Dashb
                               <div className="pt-3 border-t border-gray-200">
                                 <Link
                                   href={`/loading-form?do_id=${note.do_master.id}`}
-                                  onClick={() => handleStartLoading(note?.do_master!.id)}
+                                  onClick={() => handleStartLoading()}
                                 >
                                   <Button className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-xl py-2 font-semibold shadow-lg hover:shadow-xl transition-all duration-300">
                                     <Play className="h-4 w-4 mr-2" />

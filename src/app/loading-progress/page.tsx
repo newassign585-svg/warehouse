@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { Users, ArrowLeft, History, Package, Building2, User } from "lucide-react"
 import Link from "next/link"
@@ -94,7 +94,7 @@ interface Snapshot {
   products: SnapshotProduct[]
 }
 
-export default function LoadingProgressPage() {
+function LoadingProgressPageContent() {
   // const { user, isWareHouseIncharge } = useUser()
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
@@ -352,7 +352,35 @@ export default function LoadingProgressPage() {
         
         // If there are loading tasks, use the first one
         if (loadingTasks.length > 0) {
-          const task = loadingTasks[0] as any
+          type LoadingTaskType = {
+            id: number
+            planned_start_time?: string
+            planned_end_time?: string
+            is_active?: boolean
+            supervisor_id?: number
+            users?: { name: string } | { name: string }[]
+            bay_number?: string
+            created_at?: string
+            loading_task_submissions?: {
+              id: string
+              submit_time: string
+              loading_task_submission_products?: {
+                quantity: number
+                product: { id: number; unit_weight: number }[] | { id: number; unit_weight: number }
+              }[]
+            }[]
+            loading_task_assignments?: {
+              status: "active" | "inactive"
+              assigned_at: string
+            }[]
+            loading_snapshots?: {
+              quantity: number
+              product: { id: number; unit_weight: number }[] | { id: number; unit_weight: number }
+              snapshot_time: string
+            }[]
+          }
+
+          const task = loadingTasks[0] as LoadingTaskType
           const supervisor = normalizeRelation(task.users)
           
           setTaskData({
@@ -411,7 +439,7 @@ export default function LoadingProgressPage() {
         }
 
         // Fetch cumulative loaded from snapshots (if loading task exists)
-        let productCumulatives = {}
+        const productCumulatives: Record<string, number> = {}
         if (loadingTasks.length > 0) {
           const loadingTaskId = String(loadingTasks[0].id)
           const { data, error } = await supabase
@@ -467,7 +495,7 @@ export default function LoadingProgressPage() {
     console.log("Fetching assigned loaders for task ID:", taskId)
 
     // First try to find assignments using the taskId as loading_task_id
-    let { data: assignmentsData, error: assignmentsError } = await supabase
+    let assignmentsResult = await supabase
       .from("loading_task_assignments")
       .select(`
         id,
@@ -475,24 +503,31 @@ export default function LoadingProgressPage() {
         assigned_at,
         unassigned_at,
         status,
-        loaders (id, name, is_active, status, current_task_id)
+        loaders:loader_id (
+          id,
+          name,
+          is_active,
+          status,
+          current_task_id
+        )
       `)
       .eq("loading_task_id", taskId)
+      .order("assigned_at", { ascending: true })
+
+    let assignmentsData = assignmentsResult.data
+    let assignmentsError = assignmentsResult.error
 
     // If no assignments found and this might be a DO master ID, try to find the loading task
     if (assignmentsError || !assignmentsData?.length) {
-      console.log("No assignments found for task ID, checking if this is a DO master ID...")
-      
       const { data: loadingTaskCheck } = await supabase
         .from("loading_tasks")
         .select("id")
         .eq("do_id", taskId)
         .single()
-      
+
       if (loadingTaskCheck?.id) {
-        console.log("Found loading task ID", loadingTaskCheck.id, "for DO master ID", taskId)
-        
-        const { data: assignmentsData2, error: assignmentsError2 } = await supabase
+        // Try fetching assignments again with the loading task ID
+        assignmentsResult = await supabase
           .from("loading_task_assignments")
           .select(`
             id,
@@ -500,12 +535,19 @@ export default function LoadingProgressPage() {
             assigned_at,
             unassigned_at,
             status,
-            loaders (id, name, is_active, status, current_task_id)
+            loaders:loader_id (
+              id,
+              name,
+              is_active,
+              status,
+              current_task_id
+            )
           `)
           .eq("loading_task_id", loadingTaskCheck.id)
-        
-        assignmentsData = assignmentsData2
-        assignmentsError = assignmentsError2
+          .order("assigned_at", { ascending: true })
+
+        assignmentsData = assignmentsResult.data
+        assignmentsError = assignmentsResult.error
       }
     }
 
@@ -555,14 +597,14 @@ export default function LoadingProgressPage() {
       loaderTonnageMap[contribution.loader_id] = current + contribution.quantity_loaded * normalizedProduct.unit_weight
     })
 
-    const loaders = assignmentsData.map((row) => {
+    const loaders = assignmentsData?.map((row) => {
       const normalizedLoader = normalizeRelation(row.loaders)
       return {
         ...row,
         loader: normalizedLoader as Loader,
         totalTonnageLoaded: loaderTonnageMap[row.loader_id] || 0,
       }
-    })
+    }) || []
 
     // Sort loaders: active first, then by assigned_at
     loaders.sort((a, b) => {
@@ -1359,5 +1401,13 @@ export default function LoadingProgressPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function LoadingProgressPage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <LoadingProgressPageContent />
+    </Suspense>
   )
 }
