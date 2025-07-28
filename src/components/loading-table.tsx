@@ -296,77 +296,77 @@ export default function LoadingTable({
 
                                   {/* Main Content */}
                                   <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex-1 min-w-0">
-                                        <div className="space-y-1">
-                                          <div className="flex justify-between items-start">
-                                            <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
-                                            <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
-                                          </div>
-                                          <div className="flex justify-between items-start">
-                                            <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
-                                            {row.supervisor_name ? (
-                                              <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
-                                            )}
-                                          </div>
-                                          <div className="flex justify-between items-start">
-                                            {row.bay_no ? (
-                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
-                                            )}
-                                            {/* Show different time info based on task status */}
-                                            {row.task_status === "completed" && row.actual_duration ? (
-                                              <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
-                                            ) : row.task_status === "in-progress" && row.time_remaining ? (
-                                              <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1">
-                                                {new Date(row.do_date).toLocaleDateString("en-US", {
-                                                  month: "short",
-                                                  day: "numeric",
-                                                  hour: "numeric",
-                                                  minute: "numeric",
-                                                })}
-                                              </p>
-                                            )}
-                                          </div>
-                                          {/* Show weight info for active and completed tasks */}
-                                          {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
-                                                Weight: {row.actual_weight} tons
-                                              </p>
-                                              {row.task_status === "in-progress" && row.estimated_completion && (
-                                                <p className="text-xs text-orange-600 truncate flex-1">
-                                                  ETA: {row.estimated_completion}
-                                                </p>
-                                              )}
-                                            </div>
-                                          )}
+                                    <div className="space-y-2">
+                                      {/* Row 1: DO Number | Vehicle Number | Status */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
+                                        <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                                        <div className="flex justify-end">
+                                          <Badge className={`text-xs px-2 py-0.5 ${
+                                            !row.is_assigned 
+                                              ? "bg-amber-100 text-amber-700" 
+                                              : row.task_status === "completed"
+                                                ? "bg-green-100 text-green-700"
+                                                : row.task_status === "in-progress"
+                                                  ? "bg-orange-100 text-orange-700"
+                                                  : "bg-blue-100 text-blue-700"
+                                          }`}>
+                                            {statusText}
+                                          </Badge>
                                         </div>
                                       </div>
-
-                                      {/* Status Badge with Assign Button Overlay */}
-                                      <div className="ml-2 relative">
-                                        <Badge className="text-xs px-1.5 py-0.5 bg-amber-100 text-amber-700">
-                                          {statusText}
-                                        </Badge>
-                                        <Button
-                                          onClick={(e) => {
-                                            e.stopPropagation()
-                                            handleAssignClick(row)
-                                          }}
-                                          variant="outline"
-                                          size="sm"
-                                          className="absolute -top-8 right-0 h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
-                                        >
-                                          <User className="h-3 w-3 mr-1" />
-                                          Assign
-                                        </Button>
+                                      
+                                      {/* Row 2: Client Name | Supervisor Name | Weight */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                                        <p className="text-xs text-purple-600 truncate text-center">
+                                          {row.supervisor_name || "Not assigned"}
+                                        </p>
+                                        <p className="text-xs text-indigo-600 truncate text-right">
+                                          {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight 
+                                            ? `${row.actual_weight} tons` 
+                                            : "N/A"}
+                                        </p>
                                       </div>
+                                      
+                                      {/* Row 3: Bay No | Overdue/Time | ETA */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-xs text-gray-500 truncate">
+                                          {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                                        </p>
+                                        <p className="text-xs truncate text-center">
+                                          {row.time_remaining ? (
+                                            <span className="text-blue-600">{row.time_remaining}</span>
+                                          ) : row.task_status === "completed" && row.actual_duration ? (
+                                            <span className="text-green-600">{row.actual_duration}</span>
+                                          ) : (
+                                            <span className="text-gray-400">On time</span>
+                                          )}
+                                        </p>
+                                        <p className="text-xs truncate text-right">
+                                          {row.task_status === "in-progress" && row.estimated_completion ? (
+                                            <span className="text-orange-600">ETA: {row.estimated_completion}</span>
+                                          ) : (
+                                            <span className="text-gray-400">ETA: N/A</span>
+                                          )}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    {/* Assign Button */}
+                                    <div className="mt-2 flex justify-end">
+                                      <Button
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          handleAssignClick(row)
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
+                                      >
+                                        <User className="h-3 w-3 mr-1" />
+                                        Assign
+                                      </Button>
                                     </div>
                                   </div>
                                 </div>
@@ -387,84 +387,60 @@ export default function LoadingTable({
 
                                     {/* Main Content */}
                                     <div className="flex-1 min-w-0">
-                                      <div className="flex items-center justify-between">
-                                        <div className="flex-1 min-w-0">
-                                          <div className="space-y-1">
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
-                                              <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
-                                            </div>
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
-                                              {row.supervisor_name ? (
-                                                <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
-                                              )}
-                                            </div>
-                                            <div className="flex justify-between items-start">
-                                              {row.bay_no ? (
-                                                <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
-                                              )}
-                                              {/* Show different time info based on task status */}
-                                              {row.task_status === "completed" && row.actual_duration ? (
-                                                <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
-                                              ) : row.task_status === "in-progress" && row.time_remaining ? (
-                                                <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1">
-                                                  {new Date(row.do_date).toLocaleDateString("en-US", {
-                                                    month: "short",
-                                                    day: "numeric",
-                                                    hour: "numeric",
-                                                    minute: "numeric",
-                                                  })}
-                                                </p>
-                                              )}
-                                            </div>
-                                            {/* Show weight info for active and completed tasks */}
-                                            {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
-                                              <div className="flex justify-between items-start">
-                                                <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
-                                                  Weight: {row.actual_weight} tons
-                                                </p>
-                                                {row.task_status === "in-progress" && row.estimated_completion && (
-                                                  <p className="text-xs text-orange-600 truncate flex-1">
-                                                    ETA: {row.estimated_completion}
-                                                  </p>
-                                                )}
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        {/* Right Side - Only Date and Status Badge */}
-                                        <div className="flex flex-col items-end ml-2 space-y-1">
-                                          <span className="text-xs text-gray-400">
-                                            {new Date(row.do_date).toLocaleDateString("en-US", {
-                                              month: "short",
-                                              day: "numeric",
-                                            })}
-                                          </span>
-
-                                          {/* Status Badge */}
-                                          <Badge
-                                            className={`text-xs px-1.5 py-0.5 ${
-                                              !row.is_assigned
-                                                ? "bg-amber-100 text-amber-700"
-                                                : row.task_status === "not-picked"
-                                                  ? "bg-blue-100 text-blue-700"
+                                      <div className="space-y-2">
+                                        {/* Row 1: DO Number | Vehicle Number | Status */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
+                                          <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                                          <div className="flex justify-end">
+                                            <Badge className={`text-xs px-2 py-0.5 ${
+                                              !row.is_assigned 
+                                                ? "bg-amber-100 text-amber-700" 
+                                                : row.task_status === "completed"
+                                                  ? "bg-green-100 text-green-700"
                                                   : row.task_status === "in-progress"
                                                     ? "bg-orange-100 text-orange-700"
-                                                    : row.task_status === "completed"
-                                                      ? "bg-green-100 text-green-700"
-                                                      : "bg-blue-100 text-blue-700"
-                                            }`}
-                                          >
-                                            {statusText}
-                                          </Badge>
+                                                    : "bg-blue-100 text-blue-700"
+                                            }`}>
+                                              {statusText}
+                                            </Badge>
+                                          </div>
+                                        </div>
+                                        
+                                        {/* Row 2: Client Name | Supervisor Name | Weight */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                                          <p className="text-xs text-purple-600 truncate text-center">
+                                            {row.supervisor_name || "Not assigned"}
+                                          </p>
+                                          <p className="text-xs text-indigo-600 truncate text-right">
+                                            {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight 
+                                              ? `${row.actual_weight} tons` 
+                                              : "N/A"}
+                                          </p>
+                                        </div>
+                                        
+                                        {/* Row 3: Bay No | Overdue/Time | ETA */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-xs text-gray-500 truncate">
+                                            {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                                          </p>
+                                          <p className="text-xs truncate text-center">
+                                            {row.time_remaining ? (
+                                              <span className="text-blue-600">{row.time_remaining}</span>
+                                            ) : row.task_status === "completed" && row.actual_duration ? (
+                                              <span className="text-green-600">{row.actual_duration}</span>
+                                            ) : (
+                                              <span className="text-gray-400">On time</span>
+                                            )}
+                                          </p>
+                                          <p className="text-xs truncate text-right">
+                                            {row.task_status === "in-progress" && row.estimated_completion ? (
+                                              <span className="text-orange-600">ETA: {row.estimated_completion}</span>
+                                            ) : (
+                                              <span className="text-gray-400">ETA: N/A</span>
+                                            )}
+                                          </p>
                                         </div>
                                       </div>
                                     </div>
@@ -586,7 +562,7 @@ export default function LoadingTable({
                                       }`}
                                     ></div>
                                     <span className="font-medium">
-                                      {row.status === "in-progress" ? "In Progress" : "Completed"}
+                                      {row.status === "in-progress" ? "In Progress" : "Done"}
                                     </span>
                                   </div>
                                 </Badge>

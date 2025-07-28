@@ -505,7 +505,7 @@ function LoadingDashboardContent() {
               }`}
             >
               <UserX className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Unassign</span>
+              <span className="text-[10px] font-medium">Unassigned</span>
               {dashboardStats.unassignedDOs > 0 && (
                 <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200">
                   {dashboardStats.unassignedDOs}
@@ -521,7 +521,7 @@ function LoadingDashboardContent() {
               }`}
             >
               <Users className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Assign</span>
+              <span className="text-[10px] font-medium">Pending</span>
               {dashboardStats.assignedDOs > 0 && (
                 <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
                   {dashboardStats.assignedDOs}
@@ -550,7 +550,7 @@ function LoadingDashboardContent() {
             }`}
           >
             <CheckCircle className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Done</span>
+            <span className="text-[10px] font-medium">Completed</span>
             {dashboardStats.completedLoading > 0 && (
               <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-green-100 text-green-800 border-green-200">
                 {dashboardStats.completedLoading}
@@ -576,7 +576,7 @@ function LoadingDashboardContent() {
               }`}
             >
               <Package className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">All</span>
+              <span className="text-[10px] font-medium">Do</span>
               {dashboardStats.totalDOs > 0 && (
                 <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
                   <span className="text-[8px] font-bold text-white">
@@ -595,11 +595,11 @@ function LoadingDashboardContent() {
               }`}
             >
               <UserX className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Unassign</span>
+              <span className="text-[10px] font-medium">Unassigned</span>
               {dashboardStats.unassignedDOs > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[8px] font-bold text-white">
-                    {dashboardStats.unassignedDOs > 99 ? "99+" : dashboardStats.unassignedDOs}
+                <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
+                  <span className="text-[8px] font-bold">
+                    {dashboardStats.unassignedDOs > 9 ? "9+" : dashboardStats.unassignedDOs}
                   </span>
                 </div>
               )}
@@ -616,8 +616,8 @@ function LoadingDashboardContent() {
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
               {dashboardStats.inProgressLoading > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-blue-500 to-blue-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[8px] font-bold text-white">
+                <div className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white rounded-full flex items-center justify-center">
+                  <span className="text-[8px] font-bold">
                     {dashboardStats.inProgressLoading > 99 ? "99+" : dashboardStats.inProgressLoading}
                   </span>
                 </div>
@@ -633,7 +633,7 @@ function LoadingDashboardContent() {
               }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Done</span>
+              <span className="text-[10px] font-medium">Completed</span>
             </button>
           </div>
         </div>
@@ -694,13 +694,15 @@ function LoadingDashboardContent() {
               }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Done</span>
+              <span className="text-[10px] font-medium">Completed</span>
             </button>
           </div>
         </div>
       )
     }
   }
+
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false)
 
   return (
     <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
@@ -826,7 +828,7 @@ function LoadingDashboardContent() {
                                     : "text-gray-600 hover:text-gray-900"
                                 }`}
                               >
-                                Done ({dashboardStats.completedLoading})
+                                Completed ({dashboardStats.completedLoading})
                               </button>
                             </div>
                           )}
@@ -865,8 +867,8 @@ function LoadingDashboardContent() {
               <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen pb-20">
                 {/* Search Bar for Mobile */}
                 <div className="p-3 bg-white border-b border-gray-200">
-                  <div className="space-y-3">
-                    <div className="relative">
+                  <div className="flex flex-row gap-3 items-center">
+                    <div className="relative flex-1">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
                       <Input
                         placeholder="Search by vehicle or supervisor..."
@@ -878,48 +880,51 @@ function LoadingDashboardContent() {
 
                     {/* Compact Mobile Date Picker - Only for Warehouse Incharge */}
                     {isWareHouseIncharge && (
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className={cn(
-                              "w-full h-9 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
-                              !selectedDate && "text-muted-foreground"
-                            )}
-                          >
-                            <CalendarIcon className="mr-2 h-3 w-3" />
-                            <span className="text-xs">
-                              {selectedDate ? format(new Date(selectedDate), "MMM dd, yyyy") : "Select Date"}
-                            </span>
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <CalendarComponent
-                            mode="single"
-                            selected={selectedDate ? new Date(selectedDate) : undefined}
-                            onSelect={(date) => {
-                              if (date) {
-                                const dateStr = date.toISOString().split('T')[0]
-                                setSelectedDateWithUrl(dateStr)
+                      <div className="flex-shrink-0">
+                        <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className={cn(
+                                "h-10 justify-start text-left font-normal rounded-xl border-2 border-gray-200 bg-white hover:bg-gray-50 min-w-[120px]",
+                                !selectedDate && "text-muted-foreground"
+                              )}
+                            >
+                              <CalendarIcon className="mr-2 h-4 w-4" />
+                              <span className="text-sm">
+                                {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                              </span>
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0" align="start">
+                            <CalendarComponent
+                              mode="single"
+                              selected={selectedDate ? new Date(selectedDate) : undefined}
+                              onSelect={(date) => {
+                                if (date) {
+                                  const dateStr = date.toISOString().split('T')[0]
+                                  setSelectedDateWithUrl(dateStr)
+                                  setIsDatePickerOpen(false) // Close popover after selection
+                                }
+                              }}
+                              disabled={(date) => 
+                                date > new Date() || date < new Date("1900-01-01")
                               }
-                            }}
-                            disabled={(date) => 
-                              date > new Date() || date < new Date("1900-01-01")
-                            }
-                            initialFocus
-                          />
-                        </PopoverContent>
-                      </Popover>
+                              initialFocus
+                            />
+                          </PopoverContent>
+                        </Popover>
+                      </div>
                     )}
                   </div>
 
                   {/* Mobile Main Tabs */}
                   {isWareHouseIncharge ? (
-                    <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl overflow-x-auto scrollbar-hide">
+                    <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
                       <button
                         onClick={() => setActiveTabWithUrl("all")}
-                        className={`flex flex-col items-center justify-center py-2 px-2 text-xs font-medium rounded-lg transition-all flex-shrink-0 min-w-[60px] ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
                           activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
                         }`}
                       >
@@ -928,12 +933,12 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("unassigned")}
-                        className={`flex flex-col items-center justify-center py-2 px-2 text-xs font-medium rounded-lg transition-all flex-shrink-0 min-w-[60px] relative ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
                           activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
                         }`}
                       >
                         <UserX className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Unassign</span>
+                        <span className="text-[10px] font-medium">Unassigned</span>
                         {dashboardStats.unassignedDOs > 0 && (
                           <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
                             <span className="text-[8px] font-bold">
@@ -944,12 +949,12 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("assigned")}
-                        className={`flex flex-col items-center justify-center py-2 px-2 text-xs font-medium rounded-lg transition-all flex-shrink-0 min-w-[60px] relative ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
                           activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
                         }`}
                       >
                         <Users className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Assigned</span>
+                        <span className="text-[10px] font-medium">Pending</span>
                         {dashboardStats.assignedDOs > 0 && (
                           <div className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white rounded-full flex items-center justify-center">
                             <span className="text-[8px] font-bold">
@@ -960,7 +965,7 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("active")}
-                        className={`flex flex-col items-center justify-center py-2 px-2 text-xs font-medium rounded-lg transition-all flex-shrink-0 min-w-[60px] relative ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
                           activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
                         }`}
                       >
@@ -976,12 +981,12 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("done")}
-                        className={`flex flex-col items-center justify-center py-2 px-2 text-xs font-medium rounded-lg transition-all flex-shrink-0 min-w-[60px] relative ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
                           activeTab === "done" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
                         }`}
                       >
                         <CheckCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Done</span>
+                        <span className="text-[10px] font-medium">Completed</span>
                         {dashboardStats.completedLoading > 0 && (
                           <div className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 text-white rounded-full flex items-center justify-center">
                             <span className="text-[8px] font-bold">
@@ -992,10 +997,10 @@ function LoadingDashboardContent() {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl overflow-x-auto scrollbar-hide">
+                    <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
                       <button
                         onClick={() => setActiveTabWithUrl("all")}
-                        className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all flex-1 min-w-[60px] ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
                           activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
                         }`}
                       >
@@ -1004,7 +1009,7 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("pending")}
-                        className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all flex-1 min-w-[60px] relative ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
                           activeTab === "pending"
                             ? "bg-amber-100 text-amber-700 shadow-sm"
                             : "text-gray-600"
@@ -1022,7 +1027,7 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("active")}
-                        className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all flex-1 min-w-[60px] ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
                           activeTab === "active"
                             ? "bg-blue-100 text-blue-700 shadow-sm"
                             : "text-gray-600"
@@ -1033,14 +1038,14 @@ function LoadingDashboardContent() {
                       </button>
                       <button
                         onClick={() => setActiveTabWithUrl("completed")}
-                        className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all flex-1 min-w-[60px] ${
+                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
                           activeTab === "completed"
                             ? "bg-green-100 text-green-700 shadow-sm"
                             : "text-gray-600"
                         }`}
                       >
                         <CheckCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Done</span>
+                        <span className="text-[10px] font-medium">Completed</span>
                       </button>
                     </div>
                   )}
