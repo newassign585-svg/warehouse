@@ -774,7 +774,11 @@ function LoadingDashboardContent() {
                                   selected={selectedDate ? new Date(selectedDate) : undefined}
                                   onSelect={(date) => {
                                     if (date) {
-                                      const dateStr = date.toISOString().split('T')[0]
+                                      // Fix timezone issue by formatting in local timezone
+                                      const year = date.getFullYear()
+                                      const month = String(date.getMonth() + 1).padStart(2, '0')
+                                      const day = String(date.getDate()).padStart(2, '0')
+                                      const dateStr = `${year}-${month}-${day}`
                                       setSelectedDateWithUrl(dateStr)
                                     }
                                   }}
@@ -903,7 +907,11 @@ function LoadingDashboardContent() {
                               selected={selectedDate ? new Date(selectedDate) : undefined}
                               onSelect={(date) => {
                                 if (date) {
-                                  const dateStr = date.toISOString().split('T')[0]
+                                  // Fix timezone issue by formatting in local timezone
+                                  const year = date.getFullYear()
+                                  const month = String(date.getMonth() + 1).padStart(2, '0')
+                                  const day = String(date.getDate()).padStart(2, '0')
+                                  const dateStr = `${year}-${month}-${day}`
                                   setSelectedDateWithUrl(dateStr)
                                   setIsDatePickerOpen(false) // Close popover after selection
                                 }
@@ -1018,8 +1026,8 @@ function LoadingDashboardContent() {
                         <Clock className="h-4 w-4 mb-1" />
                         <span className="text-[10px] font-medium">Pending</span>
                         {notifications.length > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
-                            <span className="text-[8px] font-bold">
+                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg">
+                            <span className="text-[8px] font-bold text-white">
                               {notifications.length > 9 ? "9+" : notifications.length}
                             </span>
                           </div>

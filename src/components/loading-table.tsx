@@ -32,7 +32,7 @@ export default function LoadingTable({
   const [assignModalOpen, setAssignModalOpen] = useState(false)
   const [selectedDO, setSelectedDO] = useState<DOEntry | null>(null)
   const [loadingSupervisors, setLoadingSupervisors] = useState<Supervisor[]>([])
-  const [assigning, setAssigning] = useState(false)
+  const [assigningToSupervisorId, setAssigningToSupervisorId] = useState<number | null>(null)
   const [loadingData, setLoadingData] = useState<LoadingTaskEntry[]>([])
   const [dbUser, setDbUser] = useState<number | null>(null)
 
@@ -106,7 +106,7 @@ export default function LoadingTable({
   const assignToSupervisor = async (supervisor: Supervisor) => {
     if (!selectedDO) return
 
-    setAssigning(true)
+    setAssigningToSupervisorId(supervisor.id)
     const success = await assignDOToSupervisor(selectedDO.id, supervisor.id)
 
     if (success) {
@@ -118,7 +118,7 @@ export default function LoadingTable({
       setWarehouseDOData(data)
     }
 
-    setAssigning(false)
+    setAssigningToSupervisorId(null)
   }
 
   // Filter data based on status, user role, search query, and assigned sub-filter
@@ -1070,7 +1070,7 @@ export default function LoadingTable({
                 <button
                   key={supervisor.id}
                   onClick={() => assignToSupervisor(supervisor)}
-                  disabled={assigning}
+                  disabled={assigningToSupervisorId === supervisor.id}
                   className="w-full flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-lg transition-colors border border-gray-200 disabled:opacity-50"
                 >
                   <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center">
@@ -1080,7 +1080,7 @@ export default function LoadingTable({
                     <p className="font-medium text-gray-900">{supervisor.name || supervisor.email}</p>
                     <p className="text-sm text-gray-500">Loading Supervisor</p>
                   </div>
-                  {assigning && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
+                  {assigningToSupervisorId === supervisor.id && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
                 </button>
               ))
             )}
