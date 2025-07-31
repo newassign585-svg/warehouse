@@ -55,20 +55,9 @@ type DashboardStats = {
   pendingLoading: number
 }
 
-// type LoadingTaskSubmission = {
-//   id: string
-// }
-
 type LoadingTaskAssignment = {
   status: "active" | "inactive"
 }
-
-// type LoadingTaskData = {
-//   id: number
-//   is_active: boolean
-//   loading_task_submissions: LoadingTaskSubmission[]
-//   loading_task_assignments: LoadingTaskAssignment[]
-// }
 
 const extractClientName = (client: { name: string } | { name: string }[] | null | undefined): string => {
   if (!client) return "N/A"
@@ -88,6 +77,7 @@ function LoadingDashboardContent() {
   
   // Initialize state from URL params or defaults
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || "all")
+  const [activeBottomTab, setActiveBottomTab] = useState(() => searchParams.get('bottomTab') || "do")
   const [assignedSubFilter, setAssignedSubFilter] = useState<"all" | "not-picked" | "progress" | "completed">(() => 
     (searchParams.get('subFilter') as "all" | "not-picked" | "progress" | "completed") || "all"
   )
@@ -110,10 +100,11 @@ function LoadingDashboardContent() {
   )
 
   // Function to update URL params
-  const updateUrlParams = (updates: { tab?: string; date?: string; subFilter?: string }) => {
+  const updateUrlParams = (updates: { tab?: string; bottomTab?: string; date?: string; subFilter?: string }) => {
     const newParams = new URLSearchParams(searchParams)
     
     if (updates.tab !== undefined) newParams.set('tab', updates.tab)
+    if (updates.bottomTab !== undefined) newParams.set('bottomTab', updates.bottomTab)
     if (updates.date !== undefined) newParams.set('date', updates.date)
     if (updates.subFilter !== undefined) newParams.set('subFilter', updates.subFilter)
     
@@ -124,6 +115,11 @@ function LoadingDashboardContent() {
   const setActiveTabWithUrl = (tab: string) => {
     setActiveTab(tab)
     updateUrlParams({ tab })
+  }
+
+  const setActiveBottomTabWithUrl = (bottomTab: string) => {
+    setActiveBottomTab(bottomTab)
+    updateUrlParams({ bottomTab })
   }
 
   const setSelectedDateWithUrl = (date: string) => {
@@ -370,38 +366,79 @@ function LoadingDashboardContent() {
   )
 
   const renderTabContent = () => {
+    // Only show content when bottom tab is "do", otherwise show empty states
+    if (activeBottomTab === "do") {
+      // Original DO functionality with top tabs
+      if (isWareHouseIncharge) {
+        switch (activeTab) {
+          case "all":
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
+          case "unassigned":
+            return <LoadingTable filterStatus="unassigned" searchQuery={searchQuery} dateFilter={selectedDate} />
+          case "assigned":
+            return <LoadingTable filterStatus="assigned" searchQuery={searchQuery} dateFilter={selectedDate} />
+          case "new":
+            return <LoadingTable filterStatus="new" searchQuery={searchQuery} dateFilter={selectedDate} />
+          case "active":
+            return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} dateFilter={selectedDate} />
+          case "completed":
+            return <LoadingTable filterStatus="completed" searchQuery={searchQuery} dateFilter={selectedDate} />
+          default:
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
+        }
+      } else {
+        switch (activeTab) {
+          case "all":
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+          case "pending":
+            return renderPendingContent()
+          case "active":
+            return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} />
+          case "completed":
+            return <LoadingTable filterStatus="completed" searchQuery={searchQuery} />
+          default:
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+        }
+      }
+    } else if (activeBottomTab === "supervisor") {
+      return (
+        <div className="text-center py-16">
+          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-blue-100 to-indigo-200 rounded-full flex items-center justify-center">
+            <Users className="h-12 w-12 text-blue-600" />
+          </div>
+          <h3 className="text-lg font-semibold text-gray-800 mb-2">Supervisor Management</h3>
+          <p className="text-gray-500 text-sm">Coming soon...</p>
+        </div>
+      )
+    } else if (activeBottomTab === "bay") {
+      return (
+        <div className="text-center py-16">
+          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-green-100 to-emerald-200 rounded-full flex items-center justify-center">
+            <Package className="h-12 w-12 text-green-600" />
+          </div>
+          <h3 className="text-lg font-semibold text-gray-800 mb-2">Bay Management</h3>
+          <p className="text-gray-500 text-sm">Coming soon...</p>
+        </div>
+      )
+    } else if (activeBottomTab === "loader") {
+      return (
+        <div className="text-center py-16">
+          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-purple-100 to-violet-200 rounded-full flex items-center justify-center">
+            <UserX className="h-12 w-12 text-purple-600" />
+          </div>
+          <h3 className="text-lg font-semibold text-gray-800 mb-2">Loader Management</h3>
+          <p className="text-gray-500 text-sm">Coming soon...</p>
+        </div>
+      )
+    } else if (activeBottomTab === "stats") {
+      return <SupervisorStatsDashboard />
+    }
+    
+    // Fallback to DO content
     if (isWareHouseIncharge) {
-      switch (activeTab) {
-        case "all":
-          return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
-        case "unassigned":
-          return <LoadingTable filterStatus="unassigned" searchQuery={searchQuery} dateFilter={selectedDate} />
-        case "assigned":
-          return <LoadingTable filterStatus="assigned" searchQuery={searchQuery} dateFilter={selectedDate} />
-        case "new":
-          return <LoadingTable filterStatus="new" searchQuery={searchQuery} dateFilter={selectedDate} />
-        case "active":
-          return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} dateFilter={selectedDate} />
-        case "done":
-          return <LoadingTable filterStatus="completed" searchQuery={searchQuery} dateFilter={selectedDate} />
-        case "stats":
-          return <SupervisorStatsDashboard />
-        default:
-          return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
-      }
+      return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
     } else {
-      switch (activeTab) {
-        case "all":
-          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
-        case "pending":
-          return renderPendingContent()
-        case "active":
-          return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} />
-        case "completed":
-          return <LoadingTable filterStatus="completed" searchQuery={searchQuery} />
-        default:
-          return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
-      }
+      return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
     }
   }
 
@@ -482,22 +519,25 @@ function LoadingDashboardContent() {
   }
 
   const renderTopLevelTabs = () => {
-    return (
-      <div className="bg-gray-100 p-1 rounded-xl mb-6">
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setActiveTabWithUrl("all")}
-            className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
-              activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            <Package className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">All</span>
-            <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200">
-              {dashboardStats.totalDOs}
-            </Badge>
-          </button>
-          {isWareHouseIncharge && (
+    // Only show top tabs when bottom tab is "do"
+    if (activeBottomTab !== "do") return null
+
+    if (isWareHouseIncharge) {
+      return (
+        <div className="bg-gray-100 p-1 rounded-xl mb-6">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setActiveTabWithUrl("all")}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
+                activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              <Package className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium">All</span>
+              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200">
+                {dashboardStats.totalDOs}
+              </Badge>
+            </button>
             <button
               onClick={() => setActiveTabWithUrl("unassigned")}
               className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
@@ -512,8 +552,6 @@ function LoadingDashboardContent() {
                 </Badge>
               )}
             </button>
-          )}
-          {isWareHouseIncharge && (
             <button
               onClick={() => setActiveTabWithUrl("assigned")}
               className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
@@ -521,176 +559,84 @@ function LoadingDashboardContent() {
               }`}
             >
               <Users className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Pending</span>
+              <span className="text-[10px] font-medium">Assigned</span>
               {dashboardStats.assignedDOs > 0 && (
                 <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
                   {dashboardStats.assignedDOs}
                 </Badge>
               )}
             </button>
-          )}
-          <button
-            onClick={() => setActiveTabWithUrl("active")}
-            className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-              activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            <PlayCircle className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Active</span>
-            {dashboardStats.inProgressLoading > 0 && (
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
-                {dashboardStats.inProgressLoading}
-              </Badge>
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTabWithUrl("done")}
-            className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-              activeTab === "done" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            <CheckCircle className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Completed</span>
-            {dashboardStats.completedLoading > 0 && (
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-green-100 text-green-800 border-green-200">
-                {dashboardStats.completedLoading}
-              </Badge>
-            )}
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  const renderMobileBottomNav = () => {
-    if (isWareHouseIncharge) {
-      return (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
-            <button
-              onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
-                activeTab === "all"
-                  ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
-            >
-              <Package className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Do</span>
-              {dashboardStats.totalDOs > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[8px] font-bold text-white">
-                    {dashboardStats.totalDOs > 99 ? "99+" : dashboardStats.totalDOs}
-                  </span>
-                </div>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveTabWithUrl("unassigned")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
-                activeTab === "unassigned"
-                  ? "bg-gradient-to-t from-amber-500 to-orange-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
-            >
-              <UserX className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Unassigned</span>
-              {dashboardStats.unassignedDOs > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
-                  <span className="text-[8px] font-bold">
-                    {dashboardStats.unassignedDOs > 9 ? "9+" : dashboardStats.unassignedDOs}
-                  </span>
-                </div>
-              )}
-            </button>
-
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
-                activeTab === "active"
-                  ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
+                activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
               {dashboardStats.inProgressLoading > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white rounded-full flex items-center justify-center">
-                  <span className="text-[8px] font-bold">
-                    {dashboardStats.inProgressLoading > 99 ? "99+" : dashboardStats.inProgressLoading}
-                  </span>
-                </div>
+                <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
+                  {dashboardStats.inProgressLoading}
+                </Badge>
               )}
             </button>
-
             <button
-              onClick={() => setActiveTabWithUrl("done")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
-                activeTab === "done"
-                  ? "bg-gradient-to-t from-green-500 to-emerald-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              onClick={() => setActiveTabWithUrl("completed")}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
+                activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Completed</span>
+              {dashboardStats.completedLoading > 0 && (
+                <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-green-100 text-green-800 border-green-200">
+                  {dashboardStats.completedLoading}
+                </Badge>
+              )}
             </button>
           </div>
         </div>
       )
     } else {
       return (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-2 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+        <div className="bg-gray-100 p-1 rounded-xl mb-6">
+          <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[50px] ${
-                activeTab === "all"
-                  ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
+                activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <Package className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">All</span>
             </button>
-
             <button
               onClick={() => setActiveTabWithUrl("pending")}
-              className={`flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
-                activeTab === "pending"
-                  ? "bg-gradient-to-t from-amber-400 to-yellow-500 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
+                activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <Clock className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Pending</span>
               {notifications.length > 0 && (
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
-                  <span className="text-[8px] font-bold text-white">
-                    {notifications.length > 9 ? "9+" : notifications.length}
-                  </span>
-                </div>
+                <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200">
+                  {notifications.length}
+                </Badge>
               )}
             </button>
-
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[50px] ${
-                activeTab === "active"
-                  ? "bg-gradient-to-t from-orange-400 to-amber-500 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
+                activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
             </button>
-
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[50px] ${
-                activeTab === "completed"
-                  ? "bg-gradient-to-t from-green-500 to-emerald-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
+                activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
@@ -700,6 +646,83 @@ function LoadingDashboardContent() {
         </div>
       )
     }
+  }
+
+
+
+  const renderMobileBottomNav = () => {
+    return (
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
+        <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+          <button
+            onClick={() => setActiveBottomTabWithUrl("do")}
+            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              activeBottomTab === "do"
+                ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">DO</span>
+            {dashboardStats.totalDOs > 0 && (
+              <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
+                <span className="text-[8px] font-bold text-white">
+                  {dashboardStats.totalDOs > 99 ? "99+" : dashboardStats.totalDOs}
+                </span>
+              </div>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveBottomTabWithUrl("supervisor")}
+            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              activeBottomTab === "supervisor"
+                ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <Users className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Supervisor</span>
+          </button>
+
+          <button
+            onClick={() => setActiveBottomTabWithUrl("bay")}
+            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              activeBottomTab === "bay"
+                ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Bay</span>
+          </button>
+
+          <button
+            onClick={() => setActiveBottomTabWithUrl("loader")}
+            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              activeBottomTab === "loader"
+                ? "bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <UserX className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Loader</span>
+          </button>
+
+          <button
+            onClick={() => setActiveBottomTabWithUrl("stats")}
+            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              activeBottomTab === "stats"
+                ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <FileText className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Stats</span>
+          </button>
+        </div>
+      </div>
+    )
   }
 
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false)
@@ -792,7 +815,7 @@ function LoadingDashboardContent() {
                           )}
 
                           {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
-                          {isWareHouseIncharge && activeTab === "all" && (
+                          {isWareHouseIncharge && activeBottomTab === "do" && activeTab === "all" && (
                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("all")}
@@ -927,136 +950,136 @@ function LoadingDashboardContent() {
                     )}
                   </div>
 
-                  {/* Mobile Main Tabs */}
-                  {isWareHouseIncharge ? (
+                  {/* Mobile Main Tabs - Only show when bottom tab is DO */}
+                  {activeBottomTab === "do" && (
                     <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
-                      <button
-                        onClick={() => setActiveTabWithUrl("all")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                          activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <Package className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">All</span>
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("unassigned")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                          activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <UserX className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Unassigned</span>
-                        {dashboardStats.unassignedDOs > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
-                            <span className="text-[8px] font-bold">
-                              {dashboardStats.unassignedDOs > 9 ? "9+" : dashboardStats.unassignedDOs}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("assigned")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                          activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <Users className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Pending</span>
-                        {dashboardStats.assignedDOs > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white rounded-full flex items-center justify-center">
-                            <span className="text-[8px] font-bold">
-                              {dashboardStats.assignedDOs > 9 ? "9+" : dashboardStats.assignedDOs}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("active")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                          activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <PlayCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Active</span>
-                        {dashboardStats.inProgressLoading > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white rounded-full flex items-center justify-center">
-                            <span className="text-[8px] font-bold">
-                              {dashboardStats.inProgressLoading > 9 ? "9+" : dashboardStats.inProgressLoading}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("done")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                          activeTab === "done" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <CheckCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Completed</span>
-                        {dashboardStats.completedLoading > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 text-white rounded-full flex items-center justify-center">
-                            <span className="text-[8px] font-bold">
-                              {dashboardStats.completedLoading > 9 ? "9+" : dashboardStats.completedLoading}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
-                      <button
-                        onClick={() => setActiveTabWithUrl("all")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                          activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
-                        }`}
-                      >
-                        <Package className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">All</span>
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("pending")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                          activeTab === "pending"
-                            ? "bg-amber-100 text-amber-700 shadow-sm"
-                            : "text-gray-600"
-                        }`}
-                      >
-                        <Clock className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Pending</span>
-                        {notifications.length > 0 && (
-                          <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg">
-                            <span className="text-[8px] font-bold text-white">
-                              {notifications.length > 9 ? "9+" : notifications.length}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("active")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                          activeTab === "active"
-                            ? "bg-blue-100 text-blue-700 shadow-sm"
-                            : "text-gray-600"
-                        }`}
-                      >
-                        <PlayCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Active</span>
-                      </button>
-                      <button
-                        onClick={() => setActiveTabWithUrl("completed")}
-                        className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                          activeTab === "completed"
-                            ? "bg-green-100 text-green-700 shadow-sm"
-                            : "text-gray-600"
-                        }`}
-                      >
-                        <CheckCircle className="h-4 w-4 mb-1" />
-                        <span className="text-[10px] font-medium">Completed</span>
-                      </button>
+                      {isWareHouseIncharge ? (
+                        <>
+                          <button
+                            onClick={() => setActiveTabWithUrl("all")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                              activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <Package className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">All</span>
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("unassigned")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
+                              activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <UserX className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Unassigned</span>
+                            {dashboardStats.unassignedDOs > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {dashboardStats.unassignedDOs > 9 ? "9+" : dashboardStats.unassignedDOs}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("assigned")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
+                              activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <Users className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Assigned</span>
+                            {dashboardStats.assignedDOs > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {dashboardStats.assignedDOs > 9 ? "9+" : dashboardStats.assignedDOs}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("active")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
+                              activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <PlayCircle className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Active</span>
+                            {dashboardStats.inProgressLoading > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {dashboardStats.inProgressLoading > 9 ? "9+" : dashboardStats.inProgressLoading}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("completed")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
+                              activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <CheckCircle className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Completed</span>
+                            {dashboardStats.completedLoading > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {dashboardStats.completedLoading > 9 ? "9+" : dashboardStats.completedLoading}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => setActiveTabWithUrl("all")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                              activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <Package className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">All</span>
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("pending")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
+                              activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <Clock className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Pending</span>
+                            {notifications.length > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {notifications.length > 9 ? "9+" : notifications.length}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("active")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                              activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <PlayCircle className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Active</span>
+                          </button>
+                          <button
+                            onClick={() => setActiveTabWithUrl("completed")}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
+                              activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
+                            }`}
+                          >
+                            <CheckCircle className="h-3 w-3 mb-1" />
+                            <span className="text-[9px] font-medium">Completed</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
+
+
                 </div>
                 {renderTabContent()}
               </div>
