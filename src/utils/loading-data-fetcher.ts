@@ -653,11 +653,13 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
 // }
 
 // FIXED: Add function to fetch DO data with supervisor information
+import { dateUtils } from "@/lib/utils"
+
 export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<DOEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
-  // If no date provided, use today's date
-  const filterDate = targetDate || new Date().toISOString().split('T')[0] // YYYY-MM-DD format
+  // If no date provided, use today's date in local timezone
+  const filterDate = targetDate || dateUtils.getCurrentLocalDate()
 
   console.log('Fetching DO data for date:', filterDate)
 

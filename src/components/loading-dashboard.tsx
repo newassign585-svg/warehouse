@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { format } from "date-fns"
-import { cn } from "@/lib/utils"
+import { cn, dateUtils } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
@@ -99,9 +99,13 @@ function LoadingDashboardContent() {
 
   const supabase = createClientComponentClient()
   const [date, setDate] = useState<Date>(new Date())
-  const [selectedDate, setSelectedDate] = useState<string>(() => 
-    searchParams.get('date') || new Date().toISOString().split('T')[0]
-  )
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const urlDate = searchParams.get('date')
+    if (urlDate) return urlDate
+    
+    // Get today's date in local timezone using utility function
+    return dateUtils.getCurrentLocalDate()
+  })
 
   // Function to update URL params
   const updateUrlParams = (updates: { tab?: string; bottomTab?: string; date?: string; subFilter?: string }) => {
@@ -914,11 +918,8 @@ function LoadingDashboardContent() {
                                   selected={selectedDate ? new Date(selectedDate) : undefined}
                                   onSelect={(date) => {
                                     if (date) {
-                                      // Fix timezone issue by formatting in local timezone
-                                      const year = date.getFullYear()
-                                      const month = String(date.getMonth() + 1).padStart(2, '0')
-                                      const day = String(date.getDate()).padStart(2, '0')
-                                      const dateStr = `${year}-${month}-${day}`
+                                      // Fix timezone issue using utility function
+                                      const dateStr = dateUtils.dateToLocalString(date)
                                       setSelectedDateWithUrl(dateStr)
                                     }
                                   }}
@@ -994,7 +995,13 @@ function LoadingDashboardContent() {
                               <CalendarComponent
                                 mode="single"
                                 selected={date}
-                                onSelect={(newDate) => newDate && setDate(newDate)}
+                                onSelect={(newDate) => {
+                                  if (newDate) {
+                                    // Create date in local timezone using utility to avoid timezone shifts
+                                    const localDate = dateUtils.createLocalDate(newDate.getFullYear(), newDate.getMonth(), newDate.getDate())
+                                    setDate(localDate)
+                                  }
+                                }}
                                 initialFocus
                               />
                             </PopoverContent>
@@ -1047,11 +1054,8 @@ function LoadingDashboardContent() {
                               selected={selectedDate ? new Date(selectedDate) : undefined}
                               onSelect={(date) => {
                                 if (date) {
-                                  // Fix timezone issue by formatting in local timezone
-                                  const year = date.getFullYear()
-                                  const month = String(date.getMonth() + 1).padStart(2, '0')
-                                  const day = String(date.getDate()).padStart(2, '0')
-                                  const dateStr = `${year}-${month}-${day}`
+                                  // Fix timezone issue using utility function
+                                  const dateStr = dateUtils.dateToLocalString(date)
                                   setSelectedDateWithUrl(dateStr)
                                   setIsDatePickerOpen(false) // Close popover after selection
                                 }

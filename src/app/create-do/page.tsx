@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import Sidebar from "@/components/sidebar"
+import { dateUtils } from "@/lib/utils"
 
 interface Product {
   id: number
@@ -59,13 +60,12 @@ interface ProductData {
 }
 
 function CreateDOContent() {
-  const supabase = createClientComponentClient()
-  const router = useRouter()
+      const supabase = createClientComponentClient()
+    const router = useRouter()
 
-  // Get current date and time for defaults
-  const now = new Date()
-  const currentDate = now.toISOString().split("T")[0] // YYYY-MM-DD format
-  const currentTime = now.toTimeString().slice(0, 5) // HH:MM format
+  // Get current date and time for defaults (in local timezone)
+  const currentDate = dateUtils.getCurrentLocalDate()
+  const currentTime = dateUtils.getCurrentLocalTime()
 
   const [formData, setFormData] = useState<FormData>({
     doNumber: "",
@@ -352,8 +352,8 @@ const handleInputChange = (field: keyof FormData, value: string) => {
     try {
       const validProducts = products.filter((p) => p.productCode && p.quantity)
 
-      // Combine date and time into a single datetime string
-      const combinedDateTime = `${formData.doDate}T${formData.doTime}:00.000Z`
+      // Combine date and time into a single datetime string (preserve local timezone)
+      const combinedDateTime = dateUtils.formatForDatabase(formData.doDate, formData.doTime)
 
       // Step 1: Insert into do_master
       const { data: doMasterData, error: doMasterError } = await supabase

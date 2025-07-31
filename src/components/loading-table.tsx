@@ -20,6 +20,7 @@ import {
   dataSyncEmitter,
   DATA_REFRESH_EVENTS,
 } from "../utils/loading-data-fetcher"
+import { dateUtils } from "@/lib/utils"
 
 export default function LoadingTable({
   filterStatus = "all",
@@ -89,7 +90,7 @@ export default function LoadingTable({
     const loadDOs = async () => {
       if (!isWareHouseIncharge) return
       setLoading(true)
-      const targetDate = dateFilter || new Date().toISOString().split('T')[0] // Use today if no date provided
+      const targetDate = dateFilter || dateUtils.getCurrentLocalDate() // Use today if no date provided
       const data = await fetchDODataWithSupervisors(targetDate)
       setWarehouseDOData(data)
       setLoading(false)
