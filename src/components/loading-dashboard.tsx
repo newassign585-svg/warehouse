@@ -3,6 +3,7 @@
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import SupervisorStatsDashboard from "@/components/supervisor-stats-dashboard"
+import SupervisorTable from "@/components/supervisor-table"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
@@ -33,8 +34,10 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 
 type Notification = {
   id: string
-  title: string
-  createdAt: string
+  user_id: bigint
+  do_id: bigint
+  is_read: boolean
+  created_at: string
   do_master?: {
     id: number
     do_number: string
@@ -152,8 +155,12 @@ function LoadingDashboardContent() {
       const { data: notifications, error: notifError } = await supabase
         .from("notifications")
         .select(`
-          *,
-          do_master (
+          id,
+          user_id,
+          do_id,
+          is_read,
+          created_at,
+          do_master:do_master (
             id,
             do_number,
             vehicle_no,
@@ -164,12 +171,20 @@ function LoadingDashboardContent() {
         `)
         .eq("user_id", publicUserId)
         .eq("is_read", false)
+        .not("do_id", "is", null)
         .order("created_at", { ascending: false })
 
       if (notifError) {
         console.error("Error fetching notifications:", notifError.message)
       } else {
-        setNotifications(notifications || [])
+        console.log("Raw notifications data:", notifications)
+        // Transform the data to match our Notification type
+        const transformedNotifications = (notifications || []).map((notif: any) => ({
+          ...notif,
+          do_master: Array.isArray(notif.do_master) ? notif.do_master[0] : notif.do_master
+        })) as Notification[]
+        console.log("Transformed notifications:", transformedNotifications)
+        setNotifications(transformedNotifications)
       }
     }
 
@@ -195,8 +210,10 @@ function LoadingDashboardContent() {
             )
           `)
         
-        // Filter by selected date
-        query = query.or(`do_date.gte.${selectedDate},and(do_date.is.null,created_at.gte.${selectedDate}T00:00:00,created_at.lt.${selectedDate}T23:59:59)`)
+        // Filter by selected date - ensure we get the full day in user's timezone
+        const startOfDay = `${selectedDate}T00:00:00`
+        const endOfDay = `${selectedDate}T23:59:59.999`
+        query = query.or(`do_date.gte.${selectedDate},and(do_date.is.null,created_at.gte.${startOfDay},created_at.lte.${endOfDay})`)
         
         const { data: doData, error: doError } = await query
 
@@ -309,7 +326,10 @@ function LoadingDashboardContent() {
                           <Package className="h-7 w-7 text-white" />
                         </div>
                         <div>
-                          <h3 className="font-bold text-gray-900 text-base">{note.title}</h3>
+                          <h3 className="font-bold text-gray-900 text-base">
+                            {note.do_master?.do_number ? `DO: ${note.do_master.do_number}` : "New Loading Task"}
+                          </h3>
+                          <p className="text-gray-500 text-sm">Loading assignment available</p>
                         </div>
                       </div>
                       <Badge className="bg-gradient-to-r from-red-100 to-pink-100 text-red-700 border-0 shadow-sm">
@@ -338,11 +358,11 @@ function LoadingDashboardContent() {
                             <span className="text-gray-500 text-xs font-medium">Date</span>
                             <p className="font-semibold text-gray-900">
                               {note.do_master.do_date
-                                ? new Date(note.do_master.do_date).toLocaleDateString("en-US", {
-                                    month: "short",
-                                    day: "numeric",
-                                    year: "numeric",
-                                  })
+                                ? (() => {
+                                    // Extract just the date part to avoid timezone issues
+                                    const dateStr = note.do_master.do_date.split('T')[0]
+                                    return format(new Date(dateStr + 'T12:00:00'), "MMM dd, yyyy")
+                                  })()
                                 : "N/A"}
                             </p>
                           </div>
@@ -401,15 +421,7 @@ function LoadingDashboardContent() {
         }
       }
     } else if (activeBottomTab === "supervisor") {
-      return (
-        <div className="text-center py-16">
-          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-blue-100 to-indigo-200 rounded-full flex items-center justify-center">
-            <Users className="h-12 w-12 text-blue-600" />
-          </div>
-          <h3 className="text-lg font-semibold text-gray-800 mb-2">Supervisor Management</h3>
-          <p className="text-gray-500 text-sm">Coming soon...</p>
-        </div>
-      )
+      return <SupervisorTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "bay") {
       return (
         <div className="text-center py-16">
@@ -651,6 +663,71 @@ function LoadingDashboardContent() {
 
 
   const renderMobileBottomNav = () => {
+    // For Loading Supervisors, show main task tabs instead of bottom tabs
+    if (!isWareHouseIncharge) {
+      return (
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
+          <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+            <button
+              onClick={() => setActiveTabWithUrl("all")}
+              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+                activeTab === "all"
+                  ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
+                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <Package className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium">All</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTabWithUrl("pending")}
+              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+                activeTab === "pending"
+                  ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
+                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <Clock className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium">Pending</span>
+              {notifications.length > 0 && (
+                <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
+                  <span className="text-[8px] font-bold text-white">
+                    {notifications.length > 99 ? "99+" : notifications.length}
+                  </span>
+                </div>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTabWithUrl("active")}
+              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+                activeTab === "active"
+                  ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <PlayCircle className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium">Active</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTabWithUrl("completed")}
+              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+                activeTab === "completed"
+                  ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <CheckCircle className="h-4 w-4 mb-1" />
+              <span className="text-[10px] font-medium">Completed</span>
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    // For Warehouse Incharge, show the original bottom navigation
     return (
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
         <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
@@ -950,8 +1027,8 @@ function LoadingDashboardContent() {
                     )}
                   </div>
 
-                  {/* Mobile Main Tabs - Only show when bottom tab is DO */}
-                  {activeBottomTab === "do" && (
+                  {/* Mobile Main Tabs - Only show for Warehouse Incharge when bottom tab is DO */}
+                  {isWareHouseIncharge && activeBottomTab === "do" && (
                     <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
                       {isWareHouseIncharge ? (
                         <>
