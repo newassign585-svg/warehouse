@@ -16,6 +16,71 @@ import type {
   ProductEntry,
 } from "../types/loading-table-types"
 
+// Event emitter for data synchronization
+class DataSyncEmitter extends EventTarget {
+  emit(eventType: string, data?: any) {
+    this.dispatchEvent(new CustomEvent(eventType, { detail: data }))
+  }
+}
+
+export const dataSyncEmitter = new DataSyncEmitter()
+
+// Data refresh events
+export const DATA_REFRESH_EVENTS = {
+  DO_ASSIGNED: 'do_assigned',
+  LOADING_TASK_CREATED: 'loading_task_created', 
+  LOADING_PROGRESS_UPDATED: 'loading_progress_updated',
+  NOTIFICATION_READ: 'notification_read'
+} as const
+
+// Helper function to standardize date filtering
+export const getDateFilterQuery = (supabase: any, selectedDate: string) => {
+  const startOfDay = `${selectedDate}T00:00:00.000Z`
+  const endOfDay = `${selectedDate}T23:59:59.999Z`
+  
+  return supabase.or(
+    `do_date.gte.${selectedDate},and(do_date.is.null,created_at.gte.${startOfDay},created_at.lte.${endOfDay})`
+  )
+}
+
+// Helper function to check if a loader is available for assignment
+export const isLoaderAvailable = async (loaderId: number): Promise<boolean> => {
+  const supabase = createClientComponentClient<Database>()
+  
+  const { data, error } = await supabase
+    .from("loaders")
+    .select("status, current_task_id, is_active")
+    .eq("id", loaderId)
+    .single()
+    
+  if (error) {
+    console.error("Error checking loader availability:", error)
+    return false
+  }
+  
+  return data.is_active && data.status === "available" && data.current_task_id === null
+}
+
+// Helper function to get all available loaders
+export const fetchAvailableLoaders = async () => {
+  const supabase = createClientComponentClient<Database>()
+  
+  const { data, error } = await supabase
+    .from("loaders")
+    .select("*")
+    .eq("is_active", true)
+    .eq("status", "available")
+    .is("current_task_id", null)
+    .order("name")
+    
+  if (error) {
+    console.error("Error fetching available loaders:", error)
+    return []
+  }
+  
+  return data || []
+}
+
 // Define client type for better type safety
 type ClientData = { name: string } | { name: string }[] | null | undefined
 
@@ -559,6 +624,9 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
   if (notifError) {
     console.error("Notification creation failed:", notifError.message)
   }
+
+  // Emit data refresh event for real-time updates
+  dataSyncEmitter.emit(DATA_REFRESH_EVENTS.DO_ASSIGNED, { doId, supervisorId })
 
   return true
 }

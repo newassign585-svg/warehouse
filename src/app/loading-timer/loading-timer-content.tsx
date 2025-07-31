@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import Sidebar from "@/components/sidebar"
 import SubmissionReportModal from "@/components/submission-report-modal"
+import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 
 // Database interfaces
 interface LoadingSnapshot {
@@ -388,30 +389,41 @@ export default function LoadingTimerContent() {
   // Fetch available loaders when selector is opened
   const fetchAvailableLoaders = async () => {
     setLoadersLoading(true)
-    const { data: allLoaders, error } = await supabase
-      .from("loaders")
-      .select("*")
-      .eq("is_active", true)
-      .eq("status", "available")
-      .order("name")
-      
-    if (error) {
-      console.error("Error fetching loaders:", error)
-      toast.error("Failed to load available team members")
-      setLoadersLoading(false)
-      return
-    }
-
-    const assignedActiveLoaderIds = assignedLoaders
-      .filter(al => al.status === "active")
-      .map(al => al.loader_id)
-      
-    const available = (allLoaders || []).filter(
-      loader => !assignedActiveLoaderIds.includes(loader.id)
-    )
     
-    setAvailableLoaders(available)
-    setLoadersLoading(false)
+    try {
+      // Only fetch loaders that are active, available, and not assigned to any task
+      const { data: allLoaders, error } = await supabase
+        .from("loaders")
+        .select("*")
+        .eq("is_active", true)
+        .eq("status", "available")
+        .is("current_task_id", null) // Not assigned to any current task
+        .order("name")
+        
+      if (error) {
+        console.error("Error fetching available loaders:", error)
+        toast.error("Failed to load available team members")
+        setLoadersLoading(false)
+        return
+      }
+
+      // Additional filter to exclude loaders already assigned to this task
+      const assignedActiveLoaderIds = assignedLoaders
+        .filter(al => al.status === "active")
+        .map(al => al.loader_id)
+        
+      const available = (allLoaders || []).filter(
+        loader => !assignedActiveLoaderIds.includes(loader.id)
+      )
+      
+      console.log(`Available loaders for task: ${available.length}`)
+      setAvailableLoaders(available)
+    } catch (error) {
+      console.error("Error in fetchAvailableLoaders:", error)
+      toast.error("Failed to load available team members")
+    } finally {
+      setLoadersLoading(false)
+    }
   }
 
   // Handle opening loader selector
@@ -468,6 +480,13 @@ export default function LoadingTimerContent() {
       toast.success(`${loader.name} added to the team`)
       setShowLoaderSelector(false)
       fetchAssignedLoaders()
+      
+      // Emit loader assignment event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+        action: 'loader_assigned',
+        loaderId: loader.id,
+        taskId: Number(taskId)
+      })
     } catch (error) {
       console.error("Unexpected error adding loader:", error)
       toast.error("Failed to add team member")
@@ -527,6 +546,13 @@ export default function LoadingTimerContent() {
         toast.success(`${removedLoader.loader.name} removed from the team`)
       }
       fetchAssignedLoaders()
+      
+      // Emit loader removal event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+        action: 'loader_removed',
+        loaderId: loaderId,
+        taskId: Number(taskId)
+      })
     } catch (error) {
       console.error("Unexpected error removing loader:", error)
       toast.error("Failed to remove team member")
@@ -856,6 +882,13 @@ export default function LoadingTimerContent() {
         if (completionLogError) {
           console.error("Completion log error:", completionLogError)
         }
+        
+        // Emit task completion event for real-time updates
+        dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+          action: 'task_completed',
+          taskId: taskData.id,
+          loadersReleased: activeLoaderIds.length
+        })
       }
 
       toast.success("Loading Task Submitted Successfully!", {

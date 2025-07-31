@@ -31,6 +31,7 @@ import { format } from "date-fns"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
+import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 
 type Notification = {
   id: string
@@ -189,6 +190,26 @@ function LoadingDashboardContent() {
     }
 
     fetchNotifications()
+
+    // Listen for data synchronization events
+    const handleDataRefresh = (event: any) => {
+      console.log('Data refresh event received:', event.type, event.detail)
+      fetchNotifications() // Refresh notifications when any relevant data changes
+    }
+
+    // Add listeners for various data change events
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.NOTIFICATION_READ, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+
+    return () => {
+      // Cleanup event listeners
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.NOTIFICATION_READ, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+    }
   }, [user?.id, supabase])
 
   useEffect(() => {
@@ -293,6 +314,25 @@ function LoadingDashboardContent() {
     }
 
     fetchDashboardStats()
+
+    // Add refresh listener for dashboard stats
+    const handleStatsRefresh = (event: any) => {
+      if (isWareHouseIncharge) {
+        console.log('Dashboard stats refresh event:', event.type, event.detail)
+        fetchDashboardStats()
+      }
+    }
+
+    // Listen for events that should trigger stats refresh
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleStatsRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleStatsRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleStatsRefresh)
+
+    return () => {
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleStatsRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleStatsRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleStatsRefresh)
+    }
   }, [isWareHouseIncharge, supabase, selectedDate])
 
   const renderPendingContent = () => (

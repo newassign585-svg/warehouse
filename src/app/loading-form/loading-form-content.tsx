@@ -17,6 +17,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
+import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 
 interface Loader {
   id: number
@@ -24,6 +25,8 @@ interface Loader {
   phone?: string
   email?: string
   is_active: boolean
+  status?: string
+  current_task_id?: number | null
 }
 
 interface DoData {
@@ -122,15 +125,24 @@ export default function LoadingFormContent() {
     fetchDbUser()
   }, [fetchDbUser])
 
-  // Fetch loaders with useCallback
+  // Fetch loaders with useCallback - only show available loaders
   const fetchLoaders = useCallback(async () => {
     setLoadersLoading(true)
-    const { data, error } = await supabase.from("loaders").select("*").eq("is_active", true).order("name")
+    
+    // Only fetch loaders that are active and available (not busy)
+    const { data, error } = await supabase
+      .from("loaders")
+      .select("*")
+      .eq("is_active", true)
+      .eq("status", "available") // Only available loaders
+      .is("current_task_id", null) // Not assigned to any current task
+      .order("name")
 
     if (error) {
-      console.error("Error fetching loaders:", error)
-      toast.error("Failed to load team members")
+      console.error("Error fetching available loaders:", error)
+      toast.error("Failed to load available team members")
     } else {
+      console.log("Available loaders fetched:", data?.length)
       setLoaders(data || [])
     }
     setLoadersLoading(false)
@@ -138,6 +150,20 @@ export default function LoadingFormContent() {
 
   useEffect(() => {
     fetchLoaders()
+
+    // Listen for loader status changes and refresh available loaders
+    const handleLoaderStatusChange = (event: any) => {
+      console.log('Loader status change event received:', event.type, event.detail)
+      fetchLoaders() // Refresh available loaders when any loader status changes
+    }
+
+    // Add listeners for loader status change events
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
+
+    return () => {
+      // Cleanup event listeners
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
+    }
   }, [fetchLoaders])
 
   const handleInputChange = (field: keyof FormData, value: string) => {
@@ -217,8 +243,7 @@ export default function LoadingFormContent() {
       }
       loadingTaskId = loadingTaskData.id
 
-      // Step 2: Insert selected loaders into loading_task_assignments table
-      // IMPORTANT: Changed table from 'loading_task_loaders' to 'loading_task_assignments'
+      // Step 2: Insert selected loaders into loading_task_assignments table and update loader status
       const loaderAssignments = selectedLoaders.map((loader) => ({
         loading_task_id: loadingTaskId,
         loader_id: loader.id,
@@ -236,6 +261,32 @@ export default function LoadingFormContent() {
           duration: 8000,
         })
       } else {
+        // Step 2b: Update loader status to 'busy' and set current_task_id
+        const loaderUpdates = selectedLoaders.map((loader) => 
+          supabase
+            .from("loaders")
+            .update({ 
+              status: "busy", 
+              current_task_id: loadingTaskId 
+            })
+            .eq("id", loader.id)
+        )
+
+        // Execute all loader updates
+        const updateResults = await Promise.allSettled(loaderUpdates)
+        
+        // Check for any failed updates
+        const failedUpdates = updateResults.filter(result => result.status === 'rejected')
+        if (failedUpdates.length > 0) {
+          console.error("Some loader status updates failed:", failedUpdates)
+          toast.error("Warning", {
+            description: "Team members assigned but some status updates failed. Please check manually.",
+            duration: 5000,
+          })
+        } else {
+          console.log(`Successfully updated status for ${selectedLoaders.length} loaders to busy`)
+        }
+
         toast.success("Loading task created successfully", {
           description: `Assigned ${selectedLoaders.length} team member(s). Redirecting to loading timer...`,
         })
@@ -248,7 +299,18 @@ export default function LoadingFormContent() {
         .eq("do_id", Number(doId))
       if (notificationReadError) {
         console.error("Failed to mark notification as read:", notificationReadError.message)
+      } else {
+        // Emit notification read event for real-time updates
+        dataSyncEmitter.emit(DATA_REFRESH_EVENTS.NOTIFICATION_READ, { doId: Number(doId) })
       }
+
+      // Emit loading task created event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, { 
+        loadingTaskId, 
+        doId: Number(doId),
+        supervisorId: dbUser,
+        loadersCount: selectedLoaders.length
+      })
 
       setTimeout(() => {
         router.push(`/loading-timer?id=${loadingTaskId}`)

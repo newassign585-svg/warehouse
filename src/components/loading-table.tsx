@@ -17,6 +17,8 @@ import {
   fetchSupervisors,
   assignDOToSupervisor,
   fetchDODataWithSupervisors,
+  dataSyncEmitter,
+  DATA_REFRESH_EVENTS,
 } from "../utils/loading-data-fetcher"
 
 export default function LoadingTable({
@@ -94,6 +96,26 @@ export default function LoadingTable({
     }
 
     loadDOs()
+
+    // Listen for data changes and refresh automatically
+    const handleDataRefresh = (event: any) => {
+      console.log('Loading table data refresh event:', event.type, event.detail)
+      if (isWareHouseIncharge) {
+        loadDOs() // Refresh warehouse DO data
+      }
+    }
+
+    // Add listeners for data change events
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+
+    return () => {
+      // Cleanup event listeners
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+    }
   }, [isWareHouseIncharge, dateFilter])
 
   const handleAssignClick = async (doEntry: DOEntry) => {
@@ -112,10 +134,9 @@ export default function LoadingTable({
     if (success) {
       setAssignModalOpen(false)
       setSelectedDO(null)
-      // Refresh data with current date filter
-      const targetDate = dateFilter || new Date().toISOString().split('T')[0]
-      const data = await fetchDODataWithSupervisors(targetDate)
-      setWarehouseDOData(data)
+      // Note: Data will be automatically refreshed by the event listener
+      // No need to manually refresh here as the assignDOToSupervisor function
+      // already emits the DO_ASSIGNED event
     }
 
     setAssigningToSupervisorId(null)
