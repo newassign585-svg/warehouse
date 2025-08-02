@@ -1,6 +1,6 @@
 "use client"
 
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useState, useEffect, Suspense } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,8 @@ import {
   UserCheck
 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import { dateUtils } from "@/lib/utils"
+import { format } from "date-fns"
 
 type SupervisorDetailData = {
   supervisorName: string
@@ -69,17 +71,24 @@ type SupervisorStats = {
 function SupervisorDetailsContent() {
   const params = useParams()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const supervisorId = params.id as string
   const [activeTab, setActiveTab] = useState("all")
   const [supervisorData, setSupervisorData] = useState<SupervisorDetailData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [selectedDate, setSelectedDate] = useState(() => 
-    new Date().toISOString().split('T')[0]
-  )
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const urlDate = searchParams.get('date')
+    if (urlDate) return urlDate
+    
+    // Get today's date in local timezone using utility function
+    return dateUtils.getCurrentLocalDate()
+  })
 
   const supabase = createClientComponentClient()
 
   useEffect(() => {
+    if (!supervisorId) return
+    
     const fetchSupervisorDetails = async () => {
       setLoading(true)
       
@@ -99,6 +108,37 @@ function SupervisorDetailsContent() {
         }
 
         console.log("✅ Found supervisor:", supervisor)
+
+        // Fetch pending tasks from notifications (assigned but not picked)
+        const { data: pendingNotifications, error: pendingError } = await supabase
+          .from("notifications")
+          .select(`
+            id,
+            user_id,
+            do_id,
+            is_read,
+            created_at,
+            do_master:do_id (
+              id,
+              do_number,
+              vehicle_no,
+              client:client_id (name),
+              do_master_products (
+                quantity,
+                product:product_id (unit_weight)
+              )
+            )
+          `)
+          .eq("user_id", supervisorId)
+          .eq("is_read", false)
+          .gte("created_at", `${selectedDate}T00:00:00.000Z`)
+          .lt("created_at", `${selectedDate}T23:59:59.999Z`)
+
+        if (pendingError) {
+          console.error("❌ Error fetching pending notifications:", pendingError)
+        }
+
+        console.log("🔔 Pending notifications for date:", selectedDate, pendingNotifications)
 
         // Fetch all loading tasks for this supervisor on selected date
         const { data: loadingTasks, error: tasksError } = await supabase
@@ -157,7 +197,40 @@ function SupervisorDetailsContent() {
 
         console.log("📋 Raw loading tasks data:", loadingTasks)
 
-        // Process the data
+        // Process pending tasks from notifications
+        const pendingTasks: TaskDetail[] = (pendingNotifications || []).map(notification => {
+          const doMaster = Array.isArray(notification.do_master) ? notification.do_master[0] : notification.do_master
+          
+          // Calculate expected tonnage
+          const doProducts = Array.isArray(doMaster?.do_master_products) ? doMaster.do_master_products : []
+          const expectedTonnage = doProducts.reduce((total: number, product: any) => {
+            const productData = Array.isArray(product.product) ? product.product[0] : product.product
+            const unitWeight = productData?.unit_weight || 0
+            return total + (product.quantity * unitWeight)
+          }, 0)
+
+          // Extract client name properly
+          const clientData = Array.isArray(doMaster?.client) ? doMaster.client[0] : doMaster?.client
+          const clientName = clientData?.name || "N/A"
+
+          return {
+            id: notification.do_id,
+            doNumber: doMaster?.do_number || "N/A",
+            vehicle: doMaster?.vehicle_no || "N/A",
+            client: clientName,
+            bay: "N/A", // Not assigned to bay yet
+            expectedTonnage: Math.round(expectedTonnage * 100) / 100,
+            completedTonnage: 0,
+            progress: 0,
+            status: "pending" as const,
+            loaders: [],
+            startTime: null,
+            endTime: null,
+            eta: null
+          }
+        })
+
+        // Process the active/completed loading tasks
         const processedTasks: TaskDetail[] = (loadingTasks || []).map(task => {
           console.log("🔄 Processing task:", task.id, task)
           
@@ -283,15 +356,15 @@ function SupervisorDetailsContent() {
 
         console.log("✅ All processed tasks:", processedTasks)
 
-        // Separate tasks by status
-        const allTasks = processedTasks
-        const pendingTasks = processedTasks.filter(t => t.status === "pending")
-        const activeTasks = processedTasks.filter(t => t.status === "active")
-        const completedTasks = processedTasks.filter(t => t.status === "completed")
+        // Combine pending and processed tasks
+        const allTasks = [...pendingTasks, ...processedTasks]
+        const pendingTasksCombined = allTasks.filter(t => t.status === "pending")
+        const activeTasks = allTasks.filter(t => t.status === "active")
+        const completedTasks = allTasks.filter(t => t.status === "completed")
 
         console.log("📊 Tasks by status:", {
           all: allTasks.length,
-          pending: pendingTasks.length,
+          pending: pendingTasksCombined.length,
           active: activeTasks.length,
           completed: completedTasks.length
         })
@@ -309,7 +382,7 @@ function SupervisorDetailsContent() {
           totalTasks: allTasks.length,
           completedTasks: completedTasks.length,
           activeTasks: activeTasks.length,
-          pendingTasks: pendingTasks.length,
+          pendingTasks: pendingTasksCombined.length,
           averageEfficiency,
           todayStartTime: allTasks.length > 0 ? allTasks[0].startTime : null
         }
@@ -318,7 +391,7 @@ function SupervisorDetailsContent() {
           supervisorName: supervisor.name || "Unknown Supervisor",
           supervisorId: supervisor.id,
           allTasks,
-          pendingTasks,
+          pendingTasks: pendingTasksCombined,
           activeTasks,
           completedTasks,
           stats
@@ -331,10 +404,8 @@ function SupervisorDetailsContent() {
       }
     }
 
-    if (supervisorId) {
-      fetchSupervisorDetails()
-    }
-  }, [supervisorId, selectedDate, supabase])
+    fetchSupervisorDetails()
+  }, [supervisorId, selectedDate])
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -568,7 +639,13 @@ function SupervisorDetailsContent() {
         <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
         <h3 className="text-lg font-semibold text-gray-800 mb-2">Supervisor Not Found</h3>
         <p className="text-gray-500 text-sm mb-4">Could not load supervisor details</p>
-        <Button onClick={() => router.back()} variant="outline">
+        <Button 
+          onClick={() => {
+            const currentDate = selectedDate || new Date().toISOString().split('T')[0]
+            router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
+          }} 
+          variant="outline"
+        >
           <ArrowLeft className="h-4 w-4 mr-2" />
           Go Back
         </Button>
@@ -583,7 +660,10 @@ function SupervisorDetailsContent() {
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <Button 
-              onClick={() => router.back()} 
+              onClick={() => {
+                const currentDate = selectedDate || new Date().toISOString().split('T')[0]
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
+              }} 
               variant="ghost" 
               size="sm"
               className="p-2"
@@ -595,8 +675,9 @@ function SupervisorDetailsContent() {
               <h1 className="text-lg font-bold text-gray-900">{supervisorData.supervisorName}</h1>
             </div>
           </div>
+          
           <Badge variant="secondary" className="bg-blue-100 text-blue-800">
-            {supervisorData.stats.totalTasks} Tasks Today
+            {supervisorData.stats.totalTasks} Tasks ({format(new Date(selectedDate), "MMM dd, yyyy")})
           </Badge>
         </div>
       </div>

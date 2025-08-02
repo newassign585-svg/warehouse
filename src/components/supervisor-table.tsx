@@ -44,12 +44,12 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   }, [dateFilter])
 
   // Filter data based on search query
-  const filteredData = supervisorData.filter(task => 
-    task.supervisorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    task.bay.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    task.currentVehicle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    task.currentDoNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    task.clientName.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredData = supervisorData.filter(supervisor => 
+    supervisor.supervisorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    supervisor.bay.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    supervisor.currentVehicle.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    supervisor.currentDoNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    supervisor.clientName.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   const getStatusColor = (status: string) => {
@@ -66,7 +66,8 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   }
 
   const handleCardClick = (supervisorId: number) => {
-    router.push(`/supervisor-details/${supervisorId}`)
+    const currentDate = dateFilter || new Date().toISOString().split('T')[0]
+    router.push(`/supervisor-details/${supervisorId}?date=${currentDate}`)
   }
 
   if (loading) {
@@ -102,46 +103,44 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   return (
     <div className="p-3">
       <div className="grid gap-1.5">
-        {filteredData.map((task) => (
+        {filteredData.map((supervisor) => (
           <div 
-            key={task.id} 
+            key={supervisor.supervisorId} 
             className="bg-white border border-gray-200 rounded-lg p-2.5 hover:shadow-md transition-all cursor-pointer hover:border-blue-300"
-            onClick={() => handleCardClick(task.supervisorId)}
+            onClick={() => handleCardClick(supervisor.supervisorId)}
           >
-            {/* Row 1: Supervisor Name | Bay | Tonnage */}
+            {/* Row 1: Supervisor Name | Bay | Status */}
             <div className="grid grid-cols-3 gap-2 mb-1.5">
               <div>
-                <p className="text-sm font-medium text-gray-900">{task.supervisorName}</p>
+                <p className="text-sm font-medium text-gray-900">{supervisor.supervisorName}</p>
+                <p className="text-xs text-gray-600">{supervisor.totalTasks} task{supervisor.totalTasks !== 1 ? 's' : ''}</p>
               </div>
               <div>
-                <p className="text-sm font-medium text-blue-700">Bay {task.bay}</p>
+                <p className="text-sm font-medium text-blue-700">Bay {supervisor.bay}</p>
               </div>
               <div>
-                <p className="text-sm font-medium text-green-700">
-                  {task.completedTonnage}T / {task.expectedTonnage}T
-                </p>
+                <Badge className={`${getStatusColor(supervisor.status)} border-0 text-xs px-1.5 py-0.5`}>
+                  {supervisor.status.toUpperCase()}
+                </Badge>
               </div>
             </div>
 
-            {/* Row 2: Active Vehicle | Status/Progress | ETA */}
+            {/* Row 2: Current Vehicle | Progress | ETA */}
             <div className="grid grid-cols-3 gap-2 mb-1.5">
               <div>
-                <p className="text-sm font-medium text-gray-900">{task.currentVehicle}</p>
-                <p className="text-xs text-gray-600">{task.currentDoNumber}</p>
+                <p className="text-sm font-medium text-gray-900">{supervisor.currentVehicle}</p>
+                <p className="text-xs text-gray-600">{supervisor.currentDoNumber}</p>
               </div>
               <div>
                 <div className="flex items-center space-x-1 mb-1">
-                  <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1.5 py-0.5`}>
-                    {task.status.toUpperCase()}
-                  </Badge>
-                  <span className="text-xs font-medium text-gray-700">{task.progress}%</span>
+                  <span className="text-xs font-medium text-gray-700">{supervisor.progress}%</span>
                 </div>
-                <Progress value={task.progress} className="h-1" />
+                <Progress value={supervisor.progress} className="h-1" />
               </div>
               <div className="flex items-center space-x-1">
                 <Clock className="h-3 w-3 text-amber-600" />
                 <p className="text-sm font-medium text-amber-700">
-                  {task.eta || "N/A"}
+                  {supervisor.eta || "N/A"}
                 </p>
               </div>
             </div>
@@ -150,10 +149,10 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
             <div className="flex items-center space-x-1">
               <Truck className="h-3 w-3 text-purple-600" />
               <p className="text-sm font-medium text-purple-700">
-                {task.nextTruck || "No truck scheduled"}
+                {supervisor.nextTruck || "No truck scheduled"}
               </p>
-              {task.nextDoNumber && (
-                <span className="text-xs text-gray-600">({task.nextDoNumber})</span>
+              {supervisor.nextDoNumber && (
+                <span className="text-xs text-gray-600">({supervisor.nextDoNumber})</span>
               )}
             </div>
           </div>
