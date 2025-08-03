@@ -22,6 +22,7 @@ import {
 } from "../utils/loading-data-fetcher"
 import { dateUtils } from "@/lib/utils"
 
+
 export default function LoadingTable({
   filterStatus = "all",
   searchQuery = "",
@@ -99,8 +100,8 @@ export default function LoadingTable({
     loadDOs()
 
     // Listen for data changes and refresh automatically
-    const handleDataRefresh = (event: any) => {
-      console.log('Loading table data refresh event:', event.type, event.detail)
+    const handleDataRefresh = (event: Event) => {
+      console.log('Loading table data refresh event:', event.type, (event as CustomEvent).detail)
       if (isWareHouseIncharge) {
         loadDOs() // Refresh warehouse DO data
       }

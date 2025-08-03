@@ -152,8 +152,8 @@ export default function LoadingFormContent() {
     fetchLoaders()
 
     // Listen for loader status changes and refresh available loaders
-    const handleLoaderStatusChange = (event: any) => {
-      console.log('Loader status change event received:', event.type, event.detail)
+    const handleLoaderStatusChange = (event: Event) => {
+      console.log('Loader status change event received:', event.type, (event as CustomEvent).detail)
       fetchLoaders() // Refresh available loaders when any loader status changes
     }
 

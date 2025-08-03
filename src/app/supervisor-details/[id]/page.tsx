@@ -6,19 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { 
-  ArrowLeft,
-  Users, 
-  Package, 
-  Clock, 
-  Truck, 
-  CheckCircle,
-  PlayCircle,
-  AlertCircle,
-  BarChart3,
-  MapPin,
-  UserCheck
-} from "lucide-react"
+import { ArrowLeft, Users, Package, Clock, CheckCircle, PlayCircle, AlertCircle, BarChart3 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { dateUtils } from "@/lib/utils"
 import { format } from "date-fns"
@@ -77,9 +65,8 @@ function SupervisorDetailsContent() {
   const [supervisorData, setSupervisorData] = useState<SupervisorDetailData | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const urlDate = searchParams.get('date')
+    const urlDate = searchParams.get("date")
     if (urlDate) return urlDate
-    
     // Get today's date in local timezone using utility function
     return dateUtils.getCurrentLocalDate()
   })
@@ -88,13 +75,12 @@ function SupervisorDetailsContent() {
 
   useEffect(() => {
     if (!supervisorId) return
-    
+
     const fetchSupervisorDetails = async () => {
       setLoading(true)
-      
       try {
         console.log("🔍 Fetching supervisor details for ID:", supervisorId, "Date:", selectedDate)
-        
+
         // Fetch supervisor basic info
         const { data: supervisor, error: supervisorError } = await supabase
           .from("users")
@@ -198,15 +184,15 @@ function SupervisorDetailsContent() {
         console.log("📋 Raw loading tasks data:", loadingTasks)
 
         // Process pending tasks from notifications
-        const pendingTasks: TaskDetail[] = (pendingNotifications || []).map(notification => {
+        const pendingTasks: TaskDetail[] = (pendingNotifications || []).map((notification) => {
           const doMaster = Array.isArray(notification.do_master) ? notification.do_master[0] : notification.do_master
-          
+
           // Calculate expected tonnage
           const doProducts = Array.isArray(doMaster?.do_master_products) ? doMaster.do_master_products : []
           const expectedTonnage = doProducts.reduce((total: number, product: any) => {
             const productData = Array.isArray(product.product) ? product.product[0] : product.product
             const unitWeight = productData?.unit_weight || 0
-            return total + (product.quantity * unitWeight)
+            return total + product.quantity * unitWeight
           }, 0)
 
           // Extract client name properly
@@ -226,14 +212,14 @@ function SupervisorDetailsContent() {
             loaders: [],
             startTime: null,
             endTime: null,
-            eta: null
+            eta: null,
           }
         })
 
         // Process the active/completed loading tasks
-        const processedTasks: TaskDetail[] = (loadingTasks || []).map(task => {
+        const processedTasks: TaskDetail[] = (loadingTasks || []).map((task) => {
           console.log("🔄 Processing task:", task.id, task)
-          
+
           const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
           const assignments = Array.isArray(task.loading_task_assignments) ? task.loading_task_assignments : []
           const submissions = Array.isArray(task.loading_task_submissions) ? task.loading_task_submissions : []
@@ -246,25 +232,30 @@ function SupervisorDetailsContent() {
           const expectedTonnage = doProducts.reduce((total: number, product: any) => {
             const productData = Array.isArray(product.product) ? product.product[0] : product.product
             const unitWeight = productData?.unit_weight || 0
-            return total + (product.quantity * unitWeight)
+            return total + product.quantity * unitWeight
           }, 0)
 
           // Calculate completed tonnage
           let completedTonnage = 0
           if (submissions.length > 0) {
             completedTonnage = submissions.reduce((total: number, submission: any) => {
-              const submissionProducts = Array.isArray(submission.loading_task_submission_products) ? submission.loading_task_submission_products : []
-              return total + submissionProducts.reduce((subTotal: number, product: any) => {
-                const productData = Array.isArray(product.product) ? product.product[0] : product.product
-                const unitWeight = productData?.unit_weight || 0
-                return subTotal + (product.quantity * unitWeight)
-              }, 0)
+              const submissionProducts = Array.isArray(submission.loading_task_submission_products)
+                ? submission.loading_task_submission_products
+                : []
+              return (
+                total +
+                submissionProducts.reduce((subTotal: number, product: any) => {
+                  const productData = Array.isArray(product.product) ? product.product[0] : product.product
+                  const unitWeight = productData?.unit_weight || 0
+                  return subTotal + product.quantity * unitWeight
+                }, 0)
+              )
             }, 0)
           } else {
             completedTonnage = contributions.reduce((total: number, contribution: any) => {
               const productData = Array.isArray(contribution.product) ? contribution.product[0] : contribution.product
               const unitWeight = productData?.unit_weight || 0
-              return total + (contribution.quantity_loaded * unitWeight)
+              return total + contribution.quantity_loaded * unitWeight
             }, 0)
           }
 
@@ -283,24 +274,27 @@ function SupervisorDetailsContent() {
           const loaders: LoaderDetail[] = assignments.map((assignment: any) => {
             const loaderData = Array.isArray(assignment.loaders) ? assignment.loaders[0] : assignment.loaders
             const loaderId = loaderData?.id
-            
             const loaderContributions = contributions.filter((c: any) => c.loader_id === loaderId)
+
             const contributedTonnage = loaderContributions.reduce((total: number, contrib: any) => {
               const productData = Array.isArray(contrib.product) ? contrib.product[0] : contrib.product
               const unitWeight = productData?.unit_weight || 0
-              return total + (contrib.quantity_loaded * unitWeight)
+              return total + contrib.quantity_loaded * unitWeight
             }, 0)
-            
-            const lastActivity = loaderContributions.length > 0 
-              ? loaderContributions.sort((a: any, b: any) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime())[0].recorded_at
-              : null
+
+            const lastActivity =
+              loaderContributions.length > 0
+                ? loaderContributions.sort(
+                    (a: any, b: any) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime(),
+                  )[0].recorded_at
+                : null
 
             return {
               id: loaderId || 0,
               name: loaderData?.name || "Unknown",
               status: assignment.status || "inactive",
               contributedTonnage: Math.round(contributedTonnage * 100) / 100,
-              lastActivity
+              lastActivity,
             }
           })
 
@@ -310,15 +304,15 @@ function SupervisorDetailsContent() {
             const startTime = task.planned_start_time ? new Date(task.planned_start_time) : new Date(task.created_at)
             const currentTime = new Date()
             const elapsedHours = (currentTime.getTime() - startTime.getTime()) / (1000 * 60 * 60)
-            
+
             if (elapsedHours > 0) {
               const remainingProgress = 100 - progress
               const estimatedRemainingHours = (elapsedHours * remainingProgress) / progress
               const etaTime = new Date(currentTime.getTime() + estimatedRemainingHours * 60 * 60 * 1000)
-              eta = etaTime.toLocaleTimeString('en-US', { 
-                hour: '2-digit', 
-                minute: '2-digit',
-                hour12: true 
+              eta = etaTime.toLocaleTimeString("en-US", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: true,
               })
             }
           }
@@ -334,7 +328,7 @@ function SupervisorDetailsContent() {
             completedTonnage,
             progress,
             status,
-            loadersCount: loaders.length
+            loadersCount: loaders.length,
           })
 
           return {
@@ -350,7 +344,7 @@ function SupervisorDetailsContent() {
             loaders,
             startTime: task.planned_start_time || task.created_at,
             endTime: submissions.length > 0 ? submissions[0].submit_time : null,
-            eta
+            eta,
           }
         })
 
@@ -358,23 +352,22 @@ function SupervisorDetailsContent() {
 
         // Combine pending and processed tasks
         const allTasks = [...pendingTasks, ...processedTasks]
-        const pendingTasksCombined = allTasks.filter(t => t.status === "pending")
-        const activeTasks = allTasks.filter(t => t.status === "active")
-        const completedTasks = allTasks.filter(t => t.status === "completed")
+        const pendingTasksCombined = allTasks.filter((t) => t.status === "pending")
+        const activeTasks = allTasks.filter((t) => t.status === "active")
+        const completedTasks = allTasks.filter((t) => t.status === "completed")
 
         console.log("📊 Tasks by status:", {
           all: allTasks.length,
           pending: pendingTasksCombined.length,
           active: activeTasks.length,
-          completed: completedTasks.length
+          completed: completedTasks.length,
         })
 
         // Calculate stats
         const totalExpectedTonnage = allTasks.reduce((sum, task) => sum + task.expectedTonnage, 0)
         const totalCompletedTonnage = allTasks.reduce((sum, task) => sum + task.completedTonnage, 0)
-        const averageEfficiency = allTasks.length > 0 
-          ? Math.round((allTasks.reduce((sum, task) => sum + task.progress, 0) / allTasks.length))
-          : 0
+        const averageEfficiency =
+          allTasks.length > 0 ? Math.round(allTasks.reduce((sum, task) => sum + task.progress, 0) / allTasks.length) : 0
 
         const stats: SupervisorStats = {
           totalExpectedTonnage: Math.round(totalExpectedTonnage * 100) / 100,
@@ -384,7 +377,7 @@ function SupervisorDetailsContent() {
           activeTasks: activeTasks.length,
           pendingTasks: pendingTasksCombined.length,
           averageEfficiency,
-          todayStartTime: allTasks.length > 0 ? allTasks[0].startTime : null
+          todayStartTime: allTasks.length > 0 ? allTasks[0].startTime : null,
         }
 
         setSupervisorData({
@@ -394,9 +387,8 @@ function SupervisorDetailsContent() {
           pendingTasks: pendingTasksCombined,
           activeTasks,
           completedTasks,
-          stats
+          stats,
         })
-
       } catch (error) {
         console.error("Error fetching supervisor details:", error)
       } finally {
@@ -409,40 +401,43 @@ function SupervisorDetailsContent() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'active':
-        return 'text-blue-600 bg-blue-50'
-      case 'completed':
-        return 'text-green-600 bg-green-50'
-      case 'pending':
-        return 'text-amber-600 bg-amber-50'
+      case "active":
+        return "text-blue-600 bg-blue-50"
+      case "completed":
+        return "text-green-600 bg-green-50"
+      case "pending":
+        return "text-amber-600 bg-amber-50"
       default:
-        return 'text-gray-600 bg-gray-50'
+        return "text-gray-600 bg-gray-50"
     }
   }
 
   const formatTime = (timeString: string | null) => {
     if (!timeString) return "N/A"
-    return new Date(timeString).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
+    return new Date(timeString).toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
     })
   }
 
-  const formatLastActivity = (timeString: string | null) => {
-    if (!timeString) return "No activity"
-    const now = new Date()
-    const activityTime = new Date(timeString)
-    const diffMinutes = Math.floor((now.getTime() - activityTime.getTime()) / (1000 * 60))
-    
-    if (diffMinutes < 1) return "Just now"
-    if (diffMinutes < 60) return `${diffMinutes}m ago`
-    if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)}h ago`
-    return activityTime.toLocaleDateString()
-  }
+  // const formatLastActivity = (timeString: string | null) => {
+  //   if (!timeString) return "No activity"
+  //   const now = new Date()
+  //   const activityTime = new Date(timeString)
+  //   const diffMinutes = Math.floor((now.getTime() - activityTime.getTime()) / (1000 * 60))
+
+  //   if (diffMinutes < 1) return "Just now"
+  //   if (diffMinutes < 60) return `${diffMinutes}m ago`
+  //   if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)}h ago`
+  //   return activityTime.toLocaleDateString()
+  // }
 
   const renderTaskCard = (task: TaskDetail) => (
-    <Card key={task.id} className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2">
+    <Card
+      key={task.id}
+      className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2"
+    >
       <CardContent className="p-0">
         <div className="grid grid-cols-4 gap-2 mb-2">
           <div>
@@ -463,24 +458,24 @@ function SupervisorDetailsContent() {
             <p className="text-sm font-medium text-green-700">
               {task.completedTonnage}T / {task.expectedTonnage}T
             </p>
-            <p className="text-xs text-gray-600">
-              {task.eta ? `ETA: ${task.eta}` : "No ETA"}
-            </p>
+            <p className="text-xs text-gray-600">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
           </div>
         </div>
-        
+
         <Progress value={task.progress} className="h-1 mb-2" />
-        
+
         {task.loaders.length > 0 && (
           <div className="bg-gray-50 rounded p-2">
             <p className="text-xs text-gray-500 mb-1">Loaders ({task.loaders.length})</p>
             <div className="grid grid-cols-2 gap-1">
-              {task.loaders.map(loader => (
+              {task.loaders.map((loader) => (
                 <div key={loader.id} className="flex items-center justify-between">
                   <span className="text-xs text-gray-700">{loader.name}</span>
                   <div className="flex items-center space-x-1">
                     <span className="text-xs text-green-600">{loader.contributedTonnage}T</span>
-                    <Badge className={`${loader.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'} text-xs px-1 py-0`}>
+                    <Badge
+                      className={`${loader.status === "active" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"} text-xs px-1 py-0`}
+                    >
                       {loader.status}
                     </Badge>
                   </div>
@@ -495,9 +490,9 @@ function SupervisorDetailsContent() {
 
   const renderStatsTab = () => {
     if (!supervisorData) return null
-    
+
     const { stats } = supervisorData
-    
+
     return (
       <div className="p-3">
         <div className="grid grid-cols-2 gap-3 mb-4">
@@ -510,7 +505,7 @@ function SupervisorDetailsContent() {
               </div>
             </div>
           </Card>
-          
+
           <Card className="p-3">
             <div className="flex items-center space-x-2">
               <Package className="h-5 w-5 text-green-600" />
@@ -522,7 +517,7 @@ function SupervisorDetailsContent() {
               </div>
             </div>
           </Card>
-          
+
           <Card className="p-3">
             <div className="flex items-center space-x-2">
               <CheckCircle className="h-5 w-5 text-emerald-600" />
@@ -532,20 +527,18 @@ function SupervisorDetailsContent() {
               </div>
             </div>
           </Card>
-          
+
           <Card className="p-3">
             <div className="flex items-center space-x-2">
               <Clock className="h-5 w-5 text-amber-600" />
               <div>
                 <p className="text-xs text-gray-500">Day Started</p>
-                <p className="text-lg font-bold text-amber-700">
-                  {formatTime(stats.todayStartTime)}
-                </p>
+                <p className="text-lg font-bold text-amber-700">{formatTime(stats.todayStartTime)}</p>
               </div>
             </div>
           </Card>
         </div>
-        
+
         <div className="grid grid-cols-3 gap-2">
           <div className="bg-amber-50 p-3 rounded-lg">
             <p className="text-xs text-amber-600 mb-1">Pending</p>
@@ -571,11 +564,7 @@ function SupervisorDetailsContent() {
 
     switch (activeTab) {
       case "all":
-        return (
-          <div className="p-3">
-            {allTasks.map(renderTaskCard)}
-          </div>
-        )
+        return <div className="p-3">{allTasks.map(renderTaskCard)}</div>
       case "pending":
         return (
           <div className="p-3">
@@ -639,11 +628,11 @@ function SupervisorDetailsContent() {
         <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
         <h3 className="text-lg font-semibold text-gray-800 mb-2">Supervisor Not Found</h3>
         <p className="text-gray-500 text-sm mb-4">Could not load supervisor details</p>
-        <Button 
+        <Button
           onClick={() => {
-            const currentDate = selectedDate || new Date().toISOString().split('T')[0]
+            const currentDate = selectedDate || new Date().toISOString().split("T")[0]
             router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
-          }} 
+          }}
           variant="outline"
         >
           <ArrowLeft className="h-4 w-4 mr-2" />
@@ -659,12 +648,12 @@ function SupervisorDetailsContent() {
       <div className="bg-white border-b border-gray-200 px-4 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <Button 
+            <Button
               onClick={() => {
-                const currentDate = selectedDate || new Date().toISOString().split('T')[0]
+                const currentDate = selectedDate || new Date().toISOString().split("T")[0]
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
-              }} 
-              variant="ghost" 
+              }}
+              variant="ghost"
               size="sm"
               className="p-2"
             >
@@ -675,7 +664,6 @@ function SupervisorDetailsContent() {
               <h1 className="text-lg font-bold text-gray-900">{supervisorData.supervisorName}</h1>
             </div>
           </div>
-          
           <Badge variant="secondary" className="bg-blue-100 text-blue-800">
             {supervisorData.stats.totalTasks} Tasks ({format(new Date(selectedDate), "MMM dd, yyyy")})
           </Badge>
@@ -690,8 +678,8 @@ function SupervisorDetailsContent() {
             { key: "pending", label: "Pending", count: supervisorData.pendingTasks.length },
             { key: "active", label: "Active", count: supervisorData.activeTasks.length },
             { key: "completed", label: "Completed", count: supervisorData.completedTasks.length },
-            { key: "stats", label: "Stats", count: null }
-          ].map(tab => (
+            { key: "stats", label: "Stats", count: null },
+          ].map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
@@ -702,18 +690,14 @@ function SupervisorDetailsContent() {
               }`}
             >
               {tab.label}
-              {tab.count !== null && (
-                <span className="ml-1 text-xs">({tab.count})</span>
-              )}
+              {tab.count !== null && <span className="ml-1 text-xs">({tab.count})</span>}
             </button>
           ))}
         </div>
       </div>
 
       {/* Content */}
-      <div className="pb-20">
-        {renderTabContent()}
-      </div>
+      <div className="pb-20">{renderTabContent()}</div>
     </div>
   )
 }
@@ -724,4 +708,4 @@ export default function SupervisorDetailsPage() {
       <SupervisorDetailsContent />
     </Suspense>
   )
-} 
+}

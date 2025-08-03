@@ -32,6 +32,7 @@ import { cn, dateUtils } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
+import type { DatabaseRecord } from "@/types/database-schema"
 
 type Notification = {
   id: string
@@ -184,7 +185,7 @@ function LoadingDashboardContent() {
       } else {
         console.log("Raw notifications data:", notifications)
         // Transform the data to match our Notification type
-        const transformedNotifications = (notifications || []).map((notif: any) => ({
+        const transformedNotifications = (notifications || []).map((notif: DatabaseRecord) => ({
           ...notif,
           do_master: Array.isArray(notif.do_master) ? notif.do_master[0] : notif.do_master
         })) as Notification[]
@@ -196,8 +197,8 @@ function LoadingDashboardContent() {
     fetchNotifications()
 
     // Listen for data synchronization events
-    const handleDataRefresh = (event: any) => {
-      console.log('Data refresh event received:', event.type, event.detail)
+    const handleDataRefresh = (event: Event) => {
+      console.log('Data refresh event received:', event.type, (event as CustomEvent).detail)
       fetchNotifications() // Refresh notifications when any relevant data changes
     }
 
@@ -320,9 +321,9 @@ function LoadingDashboardContent() {
     fetchDashboardStats()
 
     // Add refresh listener for dashboard stats
-    const handleStatsRefresh = (event: any) => {
+    const handleStatsRefresh = (event: Event) => {
       if (isWareHouseIncharge) {
-        console.log('Dashboard stats refresh event:', event.type, event.detail)
+        console.log('Dashboard stats refresh event:', event.type, (event as CustomEvent).detail)
         fetchDashboardStats()
       }
     }

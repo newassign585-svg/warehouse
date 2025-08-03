@@ -16,9 +16,10 @@ import type {
   ProductEntry,
 } from "../types/loading-table-types"
 
+
 // Event emitter for data synchronization
 class DataSyncEmitter extends EventTarget {
-  emit(eventType: string, data?: any) {
+  emit(eventType: string, data?: unknown) {
     this.dispatchEvent(new CustomEvent(eventType, { detail: data }))
   }
 }
@@ -34,7 +35,7 @@ export const DATA_REFRESH_EVENTS = {
 } as const
 
 // Helper function to standardize date filtering
-export const getDateFilterQuery = (supabase: any, selectedDate: string) => {
+export const getDateFilterQuery = (supabase: { or: (filter: string) => unknown }, selectedDate: string) => {
   const startOfDay = `${selectedDate}T00:00:00.000Z`
   const endOfDay = `${selectedDate}T23:59:59.999Z`
   
