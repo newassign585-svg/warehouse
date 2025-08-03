@@ -6,10 +6,20 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { ArrowLeft, Users, Package, Clock, CheckCircle, PlayCircle, AlertCircle, BarChart3 } from "lucide-react"
+import {
+  ArrowLeft,
+  Users,
+  Package,
+  Clock,
+  CheckCircle,
+  PlayCircle,
+  AlertCircle,
+  BarChart3,
+} from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { dateUtils } from "@/lib/utils"
 import { format } from "date-fns"
+import type { DatabaseRecord } from "@/types/database-schema"
 
 type SupervisorDetailData = {
   supervisorName: string
@@ -64,10 +74,9 @@ function SupervisorDetailsContent() {
   const [activeTab, setActiveTab] = useState("all")
   const [supervisorData, setSupervisorData] = useState<SupervisorDetailData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
+  const [selectedDate] = useState<string>(() => {
     const urlDate = searchParams.get("date")
     if (urlDate) return urlDate
-    // Get today's date in local timezone using utility function
     return dateUtils.getCurrentLocalDate()
   })
 
@@ -95,7 +104,7 @@ function SupervisorDetailsContent() {
 
         console.log("✅ Found supervisor:", supervisor)
 
-        // Fetch pending tasks from notifications (assigned but not picked)
+        // Fetch pending tasks from notifications
         const { data: pendingNotifications, error: pendingError } = await supabase
           .from("notifications")
           .select(`
@@ -124,9 +133,7 @@ function SupervisorDetailsContent() {
           console.error("❌ Error fetching pending notifications:", pendingError)
         }
 
-        console.log("🔔 Pending notifications for date:", selectedDate, pendingNotifications)
-
-        // Fetch all loading tasks for this supervisor on selected date
+        // Fetch all loading tasks
         const { data: loadingTasks, error: tasksError } = await supabase
           .from("loading_tasks")
           .select(`
@@ -181,30 +188,26 @@ function SupervisorDetailsContent() {
           return
         }
 
-        console.log("📋 Raw loading tasks data:", loadingTasks)
-
-        // Process pending tasks from notifications
+        // Process pending tasks with proper typing
         const pendingTasks: TaskDetail[] = (pendingNotifications || []).map((notification) => {
           const doMaster = Array.isArray(notification.do_master) ? notification.do_master[0] : notification.do_master
-
-          // Calculate expected tonnage
           const doProducts = Array.isArray(doMaster?.do_master_products) ? doMaster.do_master_products : []
-          const expectedTonnage = doProducts.reduce((total: number, product: any) => {
+          const expectedTonnage = doProducts.reduce((total: number, product: DatabaseRecord) => {
             const productData = Array.isArray(product.product) ? product.product[0] : product.product
-            const unitWeight = productData?.unit_weight || 0
-            return total + product.quantity * unitWeight
+            const unitWeight = (productData?.unit_weight as number) || 0
+            const quantity = (product.quantity as number) || 0
+            return total + quantity * unitWeight
           }, 0)
 
-          // Extract client name properly
           const clientData = Array.isArray(doMaster?.client) ? doMaster.client[0] : doMaster?.client
-          const clientName = clientData?.name || "N/A"
+          const clientName = (clientData?.name as string) || "N/A"
 
           return {
-            id: notification.do_id,
-            doNumber: doMaster?.do_number || "N/A",
-            vehicle: doMaster?.vehicle_no || "N/A",
+            id: notification.do_id as number,
+            doNumber: (doMaster?.do_number as string) || "N/A",
+            vehicle: (doMaster?.vehicle_no as string) || "N/A",
             client: clientName,
-            bay: "N/A", // Not assigned to bay yet
+            bay: "N/A",
             expectedTonnage: Math.round(expectedTonnage * 100) / 100,
             completedTonnage: 0,
             progress: 0,
@@ -216,83 +219,85 @@ function SupervisorDetailsContent() {
           }
         })
 
-        // Process the active/completed loading tasks
+        // Process loading tasks with proper typing
         const processedTasks: TaskDetail[] = (loadingTasks || []).map((task) => {
-          console.log("🔄 Processing task:", task.id, task)
-
           const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
           const assignments = Array.isArray(task.loading_task_assignments) ? task.loading_task_assignments : []
           const submissions = Array.isArray(task.loading_task_submissions) ? task.loading_task_submissions : []
           const contributions = Array.isArray(task.loader_contributions) ? task.loader_contributions : []
 
-          console.log("🎯 Processed relationships:", { doMaster, assignments, submissions, contributions })
-
           // Calculate expected tonnage
           const doProducts = Array.isArray(doMaster?.do_master_products) ? doMaster.do_master_products : []
-          const expectedTonnage = doProducts.reduce((total: number, product: any) => {
+          const expectedTonnage = doProducts.reduce((total: number, product: DatabaseRecord) => {
             const productData = Array.isArray(product.product) ? product.product[0] : product.product
-            const unitWeight = productData?.unit_weight || 0
-            return total + product.quantity * unitWeight
+            const unitWeight = (productData?.unit_weight as number) || 0
+            const quantity = (product.quantity as number) || 0
+            return total + quantity * unitWeight
           }, 0)
 
           // Calculate completed tonnage
           let completedTonnage = 0
           if (submissions.length > 0) {
-            completedTonnage = submissions.reduce((total: number, submission: any) => {
+            completedTonnage = submissions.reduce((total: number, submission: DatabaseRecord) => {
               const submissionProducts = Array.isArray(submission.loading_task_submission_products)
                 ? submission.loading_task_submission_products
                 : []
               return (
                 total +
-                submissionProducts.reduce((subTotal: number, product: any) => {
+                submissionProducts.reduce((subTotal: number, product: DatabaseRecord) => {
                   const productData = Array.isArray(product.product) ? product.product[0] : product.product
-                  const unitWeight = productData?.unit_weight || 0
-                  return subTotal + product.quantity * unitWeight
+                  const unitWeight = (productData?.unit_weight as number) || 0
+                  const quantity = (product.quantity as number) || 0
+                  return subTotal + quantity * unitWeight
                 }, 0)
               )
             }, 0)
           } else {
-            completedTonnage = contributions.reduce((total: number, contribution: any) => {
+            completedTonnage = contributions.reduce((total: number, contribution: DatabaseRecord) => {
               const productData = Array.isArray(contribution.product) ? contribution.product[0] : contribution.product
-              const unitWeight = productData?.unit_weight || 0
-              return total + contribution.quantity_loaded * unitWeight
+              const unitWeight = (productData?.unit_weight as number) || 0
+              const quantityLoaded = (contribution.quantity_loaded as number) || 0
+              return total + quantityLoaded * unitWeight
             }, 0)
           }
 
-          // Calculate progress
           const progress = expectedTonnage > 0 ? Math.round((completedTonnage / expectedTonnage) * 100) : 0
 
           // Determine status
           let status: "active" | "completed" | "pending" = "pending"
           if (submissions.length > 0) {
             status = "completed"
-          } else if (assignments.some((a: any) => a.status === "active")) {
+          } else if (assignments.some((a: DatabaseRecord) => a.status === "active")) {
             status = "active"
           }
 
-          // Process loaders
-          const loaders: LoaderDetail[] = assignments.map((assignment: any) => {
+          // Process loaders with proper typing
+          const loaders: LoaderDetail[] = assignments.map((assignment: DatabaseRecord) => {
             const loaderData = Array.isArray(assignment.loaders) ? assignment.loaders[0] : assignment.loaders
-            const loaderId = loaderData?.id
-            const loaderContributions = contributions.filter((c: any) => c.loader_id === loaderId)
+            const loaderId = (loaderData?.id as number) || 0
+            const loaderContributions = contributions.filter(
+              (c: DatabaseRecord) => (c.loader_id as number) === loaderId,
+            )
 
-            const contributedTonnage = loaderContributions.reduce((total: number, contrib: any) => {
+            const contributedTonnage = loaderContributions.reduce((total: number, contrib: DatabaseRecord) => {
               const productData = Array.isArray(contrib.product) ? contrib.product[0] : contrib.product
-              const unitWeight = productData?.unit_weight || 0
-              return total + contrib.quantity_loaded * unitWeight
+              const unitWeight = (productData?.unit_weight as number) || 0
+              const quantityLoaded = (contrib.quantity_loaded as number) || 0
+              return total + quantityLoaded * unitWeight
             }, 0)
 
             const lastActivity =
               loaderContributions.length > 0
-                ? loaderContributions.sort(
-                    (a: any, b: any) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime(),
-                  )[0].recorded_at
+                ? (loaderContributions.sort(
+                    (a: DatabaseRecord, b: DatabaseRecord) =>
+                      new Date(b.recorded_at as string).getTime() - new Date(a.recorded_at as string).getTime(),
+                  )[0].recorded_at as string)
                 : null
 
             return {
-              id: loaderId || 0,
-              name: loaderData?.name || "Unknown",
-              status: assignment.status || "inactive",
+              id: loaderId,
+              name: (loaderData?.name as string) || "Unknown",
+              status: String(assignment.status || "inactive"),
               contributedTonnage: Math.round(contributedTonnage * 100) / 100,
               lastActivity,
             }
@@ -317,51 +322,31 @@ function SupervisorDetailsContent() {
             }
           }
 
-          // Extract client name properly
           const clientData = Array.isArray(doMaster?.client) ? doMaster.client[0] : doMaster?.client
-          const clientName = clientData?.name || "N/A"
-
-          console.log("📊 Task processed:", {
-            id: task.id,
-            doNumber: doMaster?.do_number,
-            expectedTonnage,
-            completedTonnage,
-            progress,
-            status,
-            loadersCount: loaders.length,
-          })
+          const clientName = (clientData?.name as string) || "N/A"
 
           return {
-            id: task.id,
-            doNumber: doMaster?.do_number || "N/A",
-            vehicle: doMaster?.vehicle_no || "N/A",
+            id: task.id as number,
+            doNumber: (doMaster?.do_number as string) || "N/A",
+            vehicle: (doMaster?.vehicle_no as string) || "N/A",
             client: clientName,
-            bay: task.bay_number || "N/A",
+            bay: (task.bay_number as string) || "N/A",
             expectedTonnage: Math.round(expectedTonnage * 100) / 100,
             completedTonnage: Math.round(completedTonnage * 100) / 100,
             progress,
             status,
             loaders,
-            startTime: task.planned_start_time || task.created_at,
-            endTime: submissions.length > 0 ? submissions[0].submit_time : null,
+            startTime: (task.planned_start_time as string) || (task.created_at as string),
+            endTime: submissions.length > 0 ? (submissions[0].submit_time as string) : null,
             eta,
           }
         })
 
-        console.log("✅ All processed tasks:", processedTasks)
-
-        // Combine pending and processed tasks
+        // Combine and categorize tasks
         const allTasks = [...pendingTasks, ...processedTasks]
         const pendingTasksCombined = allTasks.filter((t) => t.status === "pending")
         const activeTasks = allTasks.filter((t) => t.status === "active")
         const completedTasks = allTasks.filter((t) => t.status === "completed")
-
-        console.log("📊 Tasks by status:", {
-          all: allTasks.length,
-          pending: pendingTasksCombined.length,
-          active: activeTasks.length,
-          completed: completedTasks.length,
-        })
 
         // Calculate stats
         const totalExpectedTonnage = allTasks.reduce((sum, task) => sum + task.expectedTonnage, 0)
@@ -397,7 +382,7 @@ function SupervisorDetailsContent() {
     }
 
     fetchSupervisorDetails()
-  }, [supervisorId, selectedDate])
+  }, [supervisorId, selectedDate, supabase])
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -421,18 +406,6 @@ function SupervisorDetailsContent() {
     })
   }
 
-  // const formatLastActivity = (timeString: string | null) => {
-  //   if (!timeString) return "No activity"
-  //   const now = new Date()
-  //   const activityTime = new Date(timeString)
-  //   const diffMinutes = Math.floor((now.getTime() - activityTime.getTime()) / (1000 * 60))
-
-  //   if (diffMinutes < 1) return "Just now"
-  //   if (diffMinutes < 60) return `${diffMinutes}m ago`
-  //   if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)}h ago`
-  //   return activityTime.toLocaleDateString()
-  // }
-
   const renderTaskCard = (task: TaskDetail) => (
     <Card
       key={task.id}
@@ -440,25 +413,25 @@ function SupervisorDetailsContent() {
     >
       <CardContent className="p-0">
         <div className="grid grid-cols-4 gap-2 mb-2">
-          <div>
-            <p className="text-sm font-medium text-gray-900">{task.doNumber}</p>
-            <p className="text-xs text-gray-600">{task.vehicle}</p>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-blue-700">Bay {task.bay}</p>
-            <p className="text-xs text-gray-600">{task.client}</p>
-          </div>
-          <div>
-            <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1.5 py-0.5 mb-1`}>
-              {task.status.toUpperCase()}
-            </Badge>
-            <p className="text-xs text-gray-600">{task.progress}%</p>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-green-700">
-              {task.completedTonnage}T / {task.expectedTonnage}T
-            </p>
-            <p className="text-xs text-gray-600">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
+            <div>
+              <p className="text-sm font-medium text-gray-900">{task.doNumber}</p>
+              <p className="text-xs text-gray-600">{task.vehicle}</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-blue-700">Bay {task.bay}</p>
+              <p className="text-xs text-gray-600">{task.client}</p>
+            </div>
+            <div>
+              <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1.5 py-0.5 mb-1`}>
+                {task.status.toUpperCase()}
+              </Badge>
+              <p className="text-xs text-gray-600">{task.progress}%</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-green-700">
+                {task.completedTonnage}T / {task.expectedTonnage}T
+              </p>
+              <p className="text-xs text-gray-600">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
           </div>
         </div>
 
@@ -644,7 +617,7 @@ function SupervisorDetailsContent() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
+      {/* Responsive Header */}
       <div className="bg-white border-b border-gray-200 px-4 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
