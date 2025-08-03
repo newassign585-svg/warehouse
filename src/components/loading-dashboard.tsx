@@ -2,10 +2,10 @@
 
 import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
-import SupervisorStatsDashboard from "@/components/supervisor-stats-dashboard"
 import SupervisorTable from "@/components/supervisor-table"
 import BayTable from "@/components/bay-table"
 import LoaderTable from "@/components/loader-table"
+import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
@@ -474,7 +474,7 @@ function LoadingDashboardContent() {
     } else if (activeBottomTab === "loader") {
       return <LoaderTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "stats") {
-      return <SupervisorStatsDashboard />
+      return <ComprehensiveStatsDashboard selectedDate={selectedDate} />
     }
     
     // Fallback to DO content
@@ -1095,7 +1095,7 @@ function LoadingDashboardContent() {
                             }`}
                           >
                             <Users className="h-3 w-3 mb-1" />
-                            <span className="text-[9px] font-medium">Assigned</span>
+                            <span className="text-[9px] font-medium">Pending</span>
                             {dashboardStats.assignedDOs > 0 && (
                               <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 text-white rounded-full flex items-center justify-center">
                                 <span className="text-[7px] font-bold">
