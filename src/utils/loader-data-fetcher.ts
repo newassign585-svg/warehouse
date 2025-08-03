@@ -33,6 +33,7 @@ interface SupabaseTaskAssignmentResponse {
   loading_tasks: {
     id: number
     bay_number: string | null
+    loading_date: string | null
     do_master: {
       do_number: string
       vehicle_no: string | null
@@ -107,12 +108,34 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
     console.log("📋 Found loaders:", loadersData?.length || 0)
 
     // Fetch contributions for selected date and recent period
+    const dateStart = `${selectedDate}T00:00:00`
     const dateEnd = `${selectedDate}T23:59:59`
     const recentDate = new Date(new Date(selectedDate).getTime() - 7 * 24 * 60 * 60 * 1000)
       .toISOString()
       .split("T")[0]
 
-    const { data: contributions, error: contributionsError } = await supabase
+    // Get contributions for the selected date first
+    const { data: todayContributions, error: todayContributionsError } = await supabase
+      .from("loader_contributions")
+      .select(`
+        loader_id,
+        quantity_loaded,
+        recorded_at,
+        loading_task_id,
+        product:product_id (name, unit_weight),
+        shift:shift_id (name)
+      `)
+      .gte("recorded_at", dateStart)
+      .lte("recorded_at", dateEnd)
+      .order("recorded_at", { ascending: false })
+
+    if (todayContributionsError) {
+      console.error("Error fetching today's contributions:", todayContributionsError)
+      return []
+    }
+
+    // Get recent contributions for performance calculation (last 7 days)
+    const { data: recentContributions, error: recentContributionsError } = await supabase
       .from("loader_contributions")
       .select(`
         loader_id,
@@ -126,14 +149,14 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
       .lte("recorded_at", dateEnd)
       .order("recorded_at", { ascending: false })
 
-    if (contributionsError) {
-      console.error("Error fetching contributions:", contributionsError)
-      return []
+    if (recentContributionsError) {
+      console.error("Error fetching recent contributions:", recentContributionsError)
     }
 
-    console.log("📊 Found contributions:", contributions?.length || 0)
+    console.log(`📊 Found contributions for ${selectedDate}:`, todayContributions?.length || 0)
+    console.log("📊 Found recent contributions (7 days):", recentContributions?.length || 0)
 
-    // Fetch active task assignments separately
+    // Fetch active task assignments for the selected date
     const { data: activeAssignments, error: assignmentsError } = await supabase
       .from("loading_task_assignments")
       .select(`
@@ -144,6 +167,7 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
         loading_tasks (
           id,
           bay_number,
+          loading_date,
           do_master!loading_tasks_do_id_fkey (
             do_number,
             vehicle_no,
@@ -158,16 +182,27 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
       console.error("Error fetching task assignments:", assignmentsError)
     }
 
-    console.log("📋 Found active assignments:", activeAssignments?.length || 0)
+    console.log(`📋 Found active assignments (filtered for ${selectedDate}):`, activeAssignments?.length || 0)
 
     // Process loader data
     const loaderCards: LoaderCardData[] = (loadersData || []).map((loader: LoaderResponse) => {
       const loaderId = loader.id
       const loaderName = loader.name || `Loader ${loader.id}`
 
-      // Get current task info for this loader
+      // Get current task info for this loader (filter by selected date)
       const loaderAssignment = (activeAssignments as SupabaseTaskAssignmentResponse[] || [])
-        .find((assignment: SupabaseTaskAssignmentResponse) => assignment.loader_id === loaderId)
+        .find((assignment: SupabaseTaskAssignmentResponse) => {
+          if (assignment.loader_id !== loaderId) return false
+          
+          // Check if the loading task is for the selected date
+          const task = normalizeSupabaseRelation(assignment.loading_tasks)
+          if (task?.loading_date) {
+            return task.loading_date === selectedDate
+          }
+          
+          // If no loading_date, check if assignment was made on or before selected date
+          return assignment.assigned_at <= dateEnd
+        })
 
       let currentTask: LoaderCurrentTask | null = null
       if (loaderAssignment?.loading_tasks) {
@@ -191,37 +226,35 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
       }
 
       // Filter contributions for this loader
-      const loaderContributions = (contributions as SupabaseContributionResponse[] || []).filter(
+      const loaderTodayContribs = (todayContributions as SupabaseContributionResponse[] || []).filter(
         (contrib: SupabaseContributionResponse) => contrib.loader_id === loaderId
       )
 
-      // Calculate today's performance
-      const todayContributions = loaderContributions.filter((contrib: SupabaseContributionResponse) =>
-        contrib.recorded_at.startsWith(selectedDate)
+      const loaderRecentContribs = (recentContributions as SupabaseContributionResponse[] || []).filter(
+        (contrib: SupabaseContributionResponse) => contrib.loader_id === loaderId
       )
 
-      const todayWeight = todayContributions.reduce((sum: number, contrib: SupabaseContributionResponse) => {
+      // Calculate today's performance (selected date only)
+      const todayWeight = loaderTodayContribs.reduce((sum: number, contrib: SupabaseContributionResponse) => {
         const product = normalizeSupabaseRelation(contrib.product)
         return sum + contrib.quantity_loaded * (product?.unit_weight || 0)
       }, 0)
 
       const todayTasks = new Set(
-        todayContributions.map((contrib: SupabaseContributionResponse) => contrib.loading_task_id)
+        loaderTodayContribs.map((contrib: SupabaseContributionResponse) => contrib.loading_task_id)
       ).size
 
-      // Calculate recent performance (last 7 days)
-      const recentContributions = loaderContributions
-
-      const recentWeight = recentContributions.reduce((sum: number, contrib: SupabaseContributionResponse) => {
+      // Calculate recent performance (last 7 days for context)
+      const recentWeight = loaderRecentContribs.reduce((sum: number, contrib: SupabaseContributionResponse) => {
         const product = normalizeSupabaseRelation(contrib.product)
         return sum + contrib.quantity_loaded * (product?.unit_weight || 0)
       }, 0)
 
       const recentTasksSet = new Set(
-        recentContributions.map((contrib: SupabaseContributionResponse) => contrib.loading_task_id)
+        loaderRecentContribs.map((contrib: SupabaseContributionResponse) => contrib.loading_task_id)
       )
       const recentDaysSet = new Set(
-        recentContributions.map((contrib: SupabaseContributionResponse) => contrib.recorded_at.split("T")[0])
+        loaderRecentContribs.map((contrib: SupabaseContributionResponse) => contrib.recorded_at.split("T")[0])
       )
 
       const daysActive = recentDaysSet.size
@@ -231,10 +264,10 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
       // Calculate performance score
       const performanceScore = calculatePerformanceScore(recentWeight, recentTasksSet.size, daysActive)
 
-      // Get last activity
-      const lastActivity = loaderContributions.length > 0 
-        ? loaderContributions[0].recorded_at 
-        : null
+      // Get last activity from today's contributions first, fallback to recent
+      const lastActivity = loaderTodayContribs.length > 0 
+        ? loaderTodayContribs[0].recorded_at 
+        : (loaderRecentContribs.length > 0 ? loaderRecentContribs[0].recorded_at : null)
 
       return {
         loader_id: loaderId,
@@ -245,7 +278,7 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
           weight_loaded: Math.round(todayWeight * 100) / 100,
           tasks_completed: todayTasks,
           hours_worked: 0, // Would need time tracking for this
-          contributions: todayContributions.length,
+          contributions: loaderTodayContribs.length,
         },
         recent_performance: {
           avg_daily_weight: Math.round(avgDailyWeight * 100) / 100,
