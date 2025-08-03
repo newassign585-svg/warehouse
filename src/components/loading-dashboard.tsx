@@ -4,6 +4,8 @@ import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import SupervisorStatsDashboard from "@/components/supervisor-stats-dashboard"
 import SupervisorTable from "@/components/supervisor-table"
+import BayTable from "@/components/bay-table"
+import LoaderTable from "@/components/loader-table"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
@@ -468,25 +470,9 @@ function LoadingDashboardContent() {
     } else if (activeBottomTab === "supervisor") {
       return <SupervisorTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "bay") {
-      return (
-        <div className="text-center py-16">
-          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-green-100 to-emerald-200 rounded-full flex items-center justify-center">
-            <Package className="h-12 w-12 text-green-600" />
-          </div>
-          <h3 className="text-lg font-semibold text-gray-800 mb-2">Bay Management</h3>
-          <p className="text-gray-500 text-sm">Coming soon...</p>
-        </div>
-      )
+      return <BayTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "loader") {
-      return (
-        <div className="text-center py-16">
-          <div className="w-24 h-24 mx-auto mb-6 bg-gradient-to-br from-purple-100 to-violet-200 rounded-full flex items-center justify-center">
-            <UserX className="h-12 w-12 text-purple-600" />
-          </div>
-          <h3 className="text-lg font-semibold text-gray-800 mb-2">Loader Management</h3>
-          <p className="text-gray-500 text-sm">Coming soon...</p>
-        </div>
-      )
+      return <LoaderTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "stats") {
       return <SupervisorStatsDashboard />
     }
