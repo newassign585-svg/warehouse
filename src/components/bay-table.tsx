@@ -4,8 +4,8 @@ import React, { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
-import { Truck, Clock } from "lucide-react"
+// import { Progress } from "@/components/ui/progress"
+import { Truck } from "lucide-react"
 import { fetchBayDashboardData } from "@/utils/bay-data-fetcher"
 import type { BayTaskData, BayTableProps } from "@/types/bay-types"
 
@@ -50,18 +50,18 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
     bay.current_task?.supervisor_name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'in_progress':
-        return 'bg-orange-100 text-orange-700'
-      case 'completed':
-        return 'bg-green-100 text-green-700'
-      case 'pending':
-        return 'bg-amber-100 text-amber-700'
-      default:
-        return 'bg-blue-100 text-blue-700'
-    }
-  }
+  // const getStatusColor = (status: string) => {
+  //   switch (status) {
+  //     case 'in_progress':
+  //       return 'bg-orange-100 text-orange-700'
+  //     case 'completed':
+  //       return 'bg-green-100 text-green-700'
+  //     case 'pending':
+  //       return 'bg-amber-100 text-amber-700'
+  //     default:
+  //       return 'bg-blue-100 text-blue-700'
+  //   }
+  // }
 
   const getStatusDotColor = (status: string) => {
     switch (status) {

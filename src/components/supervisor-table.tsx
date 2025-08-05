@@ -6,9 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { 
   Users, 
   Truck, 
-  Clock,
   AlertCircle,
-  MapPin
 } from "lucide-react"
 import { fetchSupervisorDashboardData, SupervisorTaskData } from "@/utils/supervisor-data-fetcher"
 

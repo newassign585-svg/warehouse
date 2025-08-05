@@ -154,7 +154,7 @@ interface AssignedLoader {
 }
 
 export default function LoadingDetailsContent() {
-  const { user, isWareHouseIncharge } = useUser()
+  const { isWareHouseIncharge } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])

@@ -95,7 +95,7 @@ interface Snapshot {
 }
 
 function LoadingProgressPageContent() {
-  const { user, isWareHouseIncharge } = useUser()
+  const { isWareHouseIncharge } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
