@@ -1002,9 +1002,9 @@ function LoadingDashboardContent() {
               </div>
 
               {/* Mobile View */}
-              <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen pb-20">
-                {/* Search Bar for Mobile */}
-                <div className="p-3 bg-white border-b border-gray-200">
+              <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen">
+                {/* Sticky Header Section - Search + Tabs */}
+                <div className="sticky top-0 z-40 p-3 bg-white border-b border-gray-200">
                   <div className="flex flex-row gap-3 items-center">
                     <div className="relative flex-1">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
@@ -1189,7 +1189,11 @@ function LoadingDashboardContent() {
 
 
                 </div>
-                {renderTabContent()}
+
+                {/* Scrollable Content Area */}
+                <div className="overflow-y-auto pb-20" style={{ height: 'calc(100vh - 140px)' }}>
+                  {renderTabContent()}
+                </div>
               </div>
             </div>
           </div>
