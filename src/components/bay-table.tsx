@@ -53,20 +53,33 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'in_progress':
-        return 'text-blue-600 bg-blue-50'
+        return 'bg-orange-100 text-orange-700'
       case 'completed':
-        return 'text-green-600 bg-green-50'
+        return 'bg-green-100 text-green-700'
       case 'pending':
-        return 'text-amber-600 bg-amber-50'
+        return 'bg-amber-100 text-amber-700'
       default:
-        return 'text-gray-600 bg-gray-50'
+        return 'bg-blue-100 text-blue-700'
+    }
+  }
+
+  const getStatusDotColor = (status: string) => {
+    switch (status) {
+      case 'in_progress':
+        return 'bg-orange-500'
+      case 'completed':
+        return 'bg-green-500'
+      case 'pending':
+        return 'bg-amber-500'
+      default:
+        return 'bg-blue-500'
     }
   }
 
   const getBayStatusColor = (isActive: boolean) => {
     return isActive 
-      ? 'text-green-600 bg-green-50' 
-      : 'text-gray-600 bg-gray-50'
+      ? 'bg-orange-100 text-orange-700' 
+      : 'bg-green-100 text-green-700'
   }
 
   // const formatTime = (timeString: string | null) => {
@@ -125,123 +138,131 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
   }
 
   return (
-    <div className="p-2 sm:p-3">
-      <div className="space-y-2">
-        {filteredData.map((bay) => (
-          <div 
-            key={bay.id} 
-            className="bg-white border border-gray-200 rounded-lg p-2.5 hover:shadow-md transition-all cursor-pointer hover:border-blue-300"
-            onClick={() => handleCardClick(bay.bay_number)}
-          >
-            {/* Row 1: Bay Name | Utilization | Status */}
-            <div className="grid grid-cols-12 gap-2 mb-1.5">
-              <div className="col-span-5 sm:col-span-4">
-                <p className="text-sm font-bold text-green-800">Bay {bay.bay_number}</p>
-                <p className="text-xs text-gray-600">{bay.total_tasks} task{bay.total_tasks !== 1 ? 's' : ''}</p>
-              </div>
-              <div className="col-span-4 sm:col-span-4">
-                <p className="text-sm font-medium text-blue-700">{bay.completed_tasks}/{bay.total_tasks}</p>
-                <p className="text-xs text-gray-600">tasks</p>
-              </div>
-              <div className="col-span-3 sm:col-span-4 flex justify-end">
-                <Badge className={`${getBayStatusColor(bay.is_active)} border-0 text-xs px-1.5 py-0.5`}>
-                  {bay.is_active ? "ACTIVE" : "Completed"}
+    <div className="bg-white min-h-screen">
+      <div className="divide-y divide-gray-100">
+        {filteredData.map((bay) => {
+          // Get active tasks for this bay
+          const activeTasks = bay.all_tasks?.filter(task => 
+            task.status === 'in_progress' || task.status === 'pending'
+          ) || []
+          
+          // Use current task or first active task
+          const primaryTask = bay.current_task || (activeTasks.length > 0 ? activeTasks[0] : null)
+          
+          return (
+            <div 
+              key={bay.id} 
+              className="bg-white hover:bg-gray-50 transition-all cursor-pointer"
+              onClick={() => handleCardClick(bay.bay_number)}
+            >
+              {/* Bay Number Header with Status Dot */}
+              <div className="flex items-center px-3 py-2 border-b border-gray-50">
+                <div className={`w-3 h-3 ${getStatusDotColor(primaryTask?.status || 'pending')} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+                <p className="text-sm font-semibold text-gray-900  flex-1">Bay {bay.bay_number}</p>
+                <Badge className={`text-xs px-2 py-0.5 ${getBayStatusColor(bay.is_active)}`}>
+                  {bay.is_active ? "ACTIVE" : "COMPLETED"}
                 </Badge>
               </div>
-            </div>
 
-            {/* Row 2: Current Vehicle(s) | Progress | Status & ETA */}
-            {bay.all_tasks && bay.all_tasks.length > 0 ? (
-              bay.all_tasks
-                .filter(task => task.status === 'in_progress' || task.status === 'pending')
-                .map((task, index) => (
-                <div key={index} className="grid grid-cols-12 gap-2 mb-1.5">
-                  <div className="col-span-4 sm:col-span-3">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{task.vehicle_no || "N/A"}</p>
-                    <p className="text-xs text-gray-500 truncate">{task.do_number || "N/A"}</p>
-                  </div>
-                  <div className="col-span-3 sm:col-span-3">
-                    <div className="flex items-center space-x-1 mb-1">
-                      <span className="text-xs font-medium text-gray-700">{task.progress}%</span>
+              {/* Vehicle entries */}
+              {activeTasks.length > 0 ? (
+                activeTasks.map((task, taskIndex) => (
+                  <div key={taskIndex} className="px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                    <div className="space-y-2">
+                      {/* Row 1: Vehicle Number | Progress Bar | ETA */}
+                      <div className="grid grid-cols-3 gap-2 items-center">
+                        <p className="text-sm font-semibold text-gray-900 truncate">{task.vehicle_no || "N/A"}</p>
+                        <div className="flex flex-col items-center gap-0.5">
+                          <div className="flex items-center gap-1 w-full">
+                            <div className="flex-1 bg-gray-200 rounded-full h-1.5">
+                              <div 
+                                className="bg-blue-500 h-1.5 rounded-full transition-all duration-300" 
+                                style={{ width: `${task.progress}%` }}
+                              ></div>
+                            </div>
+                            <span className="text-xs text-indigo-600 font-medium">{task.progress}%</span>
+                          </div>
+                          <span className="text-xs text-gray-500">{task.completed_tonnage}t</span>
+                        </div>
+                        <p className="text-xs text-orange-600 truncate text-right">
+                          {task.eta ? `ETA: ${task.eta}` : "ETA: N/A"}
+                        </p>
+                      </div>
+                      
+                      {/* Row 2: DO Number | Supervisor Name | Loader Names */}
+                      <div className="grid grid-cols-3 gap-2 items-center">
+                        <p className="text-xs text-purple-600 truncate">
+                          {task.do_number || "N/A"}
+                        </p>
+                        <p className="text-xs text-purple-600 truncate text-center">
+                          {task.supervisor_name || "N/A"}
+                        </p>
+                        <p className="text-xs text-gray-500 truncate text-right">
+                          {task.assigned_loaders?.slice(0, 2).map(loader => loader.name).join(", ") || "No loaders"}
+                          {task.assigned_loaders && task.assigned_loaders.length > 2 && ` +${task.assigned_loaders.length - 2}`}
+                        </p>
+                      </div>
                     </div>
-                    <Progress value={task.progress} className="h-1.5 w-full" />
                   </div>
-                  <div className="col-span-3 sm:col-span-3 flex items-center justify-center">
-                    <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1.5 py-0.5`}>
-                      {task.status.toUpperCase().replace('_', ' ')}
-                    </Badge>
-                  </div>
-                  <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-1">
-                    <Clock className="h-3 w-3 text-amber-600" />
-                    <p className="text-xs font-medium text-amber-700 truncate">
-                      {task.eta || "N/A"}
-                    </p>
+                ))
+              ) : (
+                <div className="px-3 py-2">
+                  <div className="space-y-2">
+                    {/* Row 1: Vehicle Number | Progress Bar | ETA */}
+                    <div className="grid grid-cols-3 gap-2 items-center">
+                      <p className="text-sm font-semibold text-gray-900 truncate">
+                        {primaryTask?.vehicle_no || "No vehicle"}
+                      </p>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <div className="flex items-center gap-1 w-full">
+                          <div className="flex-1 bg-gray-200 rounded-full h-1.5">
+                            <div className="bg-gray-400 h-1.5 rounded-full w-0"></div>
+                          </div>
+                          <span className="text-xs text-gray-400 font-medium">0%</span>
+                        </div>
+                        <span className="text-xs text-gray-400">0t</span>
+                      </div>
+                      <p className="text-xs text-gray-400 truncate text-right">
+                        ETA: N/A
+                      </p>
+                    </div>
+                    
+                    {/* Row 2: DO Number | Supervisor Name | Loader Names */}
+                    <div className="grid grid-cols-3 gap-2 items-center">
+                      <p className="text-xs text-gray-400 truncate">
+                        {primaryTask?.do_number || "No DO"}
+                      </p>
+                      <p className="text-xs text-gray-400 truncate text-center">
+                        No supervisor
+                      </p>
+                      <p className="text-xs text-gray-400 truncate text-right">
+                        No loaders
+                      </p>
+                    </div>
                   </div>
                 </div>
-              ))
-            ) : (
-              <div className="grid grid-cols-12 gap-2 mb-1.5">
-                <div className="col-span-4 sm:col-span-3">
-                  <p className="text-sm font-semibold text-gray-900 truncate">
-                    {bay.current_task?.vehicle_no || "No vehicle assigned"}
-                  </p>
-                  <p className="text-xs text-gray-500 truncate">
-                    {bay.current_task?.do_number || "No DO"}
-                  </p>
-                </div>
-                <div className="col-span-4 sm:col-span-4">
-                  <div className="flex items-center space-x-1 mb-1">
-                    <span className="text-xs font-medium text-gray-700">
-                      {bay.current_task ? `${bay.current_task.progress}%` : "0%"}
-                    </span>
-                  </div>
-                  <Progress value={bay.current_task?.progress || 0} className="h-1.5 w-full" />
-                </div>
-                <div className="col-span-4 sm:col-span-5 flex items-center justify-end gap-1">
-                  <Clock className="h-3 w-3 text-amber-600" />
-                  <p className="text-sm font-medium text-amber-700 truncate">
-                    {bay.current_task?.eta || "N/A"}
-                  </p>
-                </div>
-              </div>
-            )}
+              )}
 
-            {/* Overall progress for multiple tasks */}
-            {bay.all_tasks && bay.all_tasks.filter(task => task.status === 'in_progress' || task.status === 'pending').length > 1 && (
-              <div className="grid grid-cols-12 gap-2 mb-1.5 bg-blue-50 rounded px-2 py-1">
-                <div className="col-span-8 sm:col-span-8 flex items-center gap-1">
-                  <Clock className="h-3 w-3 text-blue-600" />
-                  <span className="text-xs font-medium text-blue-700">Bay Progress:</span>
-                </div>
-                <div className="col-span-4 sm:col-span-4 flex items-center justify-end">
-                  <p className="text-sm font-semibold text-blue-800">{bay.overall_progress}%</p>
-                </div>
-              </div>
-            )}
-
-            {/* Row 3: Next Truck | Queue Info */}
-            <div className="grid grid-cols-12 gap-2">
-              <div className="col-span-1 flex items-center">
-                <Truck className="h-3 w-3 text-purple-600" />
-              </div>
-              <div className="col-span-8 flex items-center">
-                <p className="text-sm font-medium text-purple-700 truncate">
-                  {bay.next_truck || "No truck scheduled"}
-                </p>
-                {bay.next_do_number && (
-                  <span className="text-xs text-gray-600 ml-2 truncate">({bay.next_do_number})</span>
-                )}
-              </div>
-              <div className="col-span-3 flex items-center justify-end">
-                {bay.trucks_in_queue > 0 && (
-                  <p className="text-xs text-amber-600">
-                    {bay.trucks_in_queue} in queue
+              {/* Next Truck Section - Always show */}
+              <div className="px-3 py-2 bg-purple-50 border-t border-gray-100">
+                <div className="flex items-center gap-2">
+                  <Truck className="h-3 w-3 text-purple-600" />
+                  <p className="text-xs text-purple-600 font-medium">
+                    {bay.next_truck 
+                      ? `Next: ${bay.next_truck}` 
+                      : bay.trucks_in_queue > 0 
+                        ? `${bay.trucks_in_queue} truck(s) in queue`
+                        : "Nothing to schedule"
+                    }
                   </p>
-                )}
+                  {bay.next_do_number && (
+                    <span className="text-xs text-gray-500">({bay.next_do_number})</span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

@@ -100,6 +100,27 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
 
     console.log("🔍 Found loading tasks:", loadingTasks?.length || 0)
 
+    // Fetch unassigned DOs that could be next trucks
+    const { data: unassignedDOs, error: unassignedError } = await supabase
+      .from("do_master")
+      .select(`
+        id,
+        do_number,
+        vehicle_no,
+        client (name),
+        created_at
+      `)
+      .eq("is_assigned", true)
+      .is("loading_tasks.id", null) // DOs that don't have loading tasks yet
+      .order("created_at", { ascending: true })
+      .limit(20) // Limit to avoid too many results
+
+    if (unassignedError) {
+      console.error("Error fetching unassigned DOs:", unassignedError)
+    }
+
+    console.log("🚛 Found unassigned DOs for next trucks:", unassignedDOs?.length || 0)
+
     if (!loadingTasks?.length) {
       console.log("⚠️ No loading tasks found for date:", selectedDate)
       return []
@@ -286,6 +307,16 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
           nextDoNumber = doMaster?.do_number || null
         }
       })
+
+      // If no next truck found in pending tasks, check unassigned DOs
+      if (!nextTruck && unassignedDOs && unassignedDOs.length > 0) {
+        // For now, assign first unassigned DO to first bay that doesn't have a next truck
+        // In a real system, you might have more sophisticated bay assignment logic
+        const firstUnassigned = unassignedDOs[0]
+        nextTruck = firstUnassigned.vehicle_no || null
+        nextDoNumber = firstUnassigned.do_number || null
+        console.log(`🎯 Assigned next truck ${nextTruck} to bay ${bayNumber}`)
+      }
 
       // Calculate overall progress
       const overallProgress = totalTonnagePlanned > 0 ? Math.round((totalTonnageCompleted / totalTonnagePlanned) * 100) : 0
