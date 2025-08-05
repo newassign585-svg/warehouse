@@ -98,7 +98,8 @@ function SupervisorDetailsContent() {
         // Fetch pending tasks from notifications
         const { data: pendingNotifications, error: pendingError } = await supabase
           .from("notifications")
-          .select(`
+          .select(
+            `
             id,
             user_id,
             do_id,
@@ -114,7 +115,8 @@ function SupervisorDetailsContent() {
                 product:product_id (unit_weight)
               )
             )
-          `)
+          `,
+          )
           .eq("user_id", supervisorId)
           .eq("is_read", false)
           .gte("created_at", `${selectedDate}T00:00:00.000Z`)
@@ -127,7 +129,8 @@ function SupervisorDetailsContent() {
         // Fetch all loading tasks
         const { data: loadingTasks, error: tasksError } = await supabase
           .from("loading_tasks")
-          .select(`
+          .select(
+            `
             id,
             bay_number,
             planned_start_time,
@@ -170,7 +173,8 @@ function SupervisorDetailsContent() {
               product:product_id (unit_weight),
               loaders:loader_id (name)
             )
-          `)
+          `,
+          )
           .eq("supervisor_id", supervisorId)
           .eq("loading_date", selectedDate)
 
@@ -617,8 +621,8 @@ function SupervisorDetailsContent() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Responsive Header */}
-      <div className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3">
+      {/* Responsive Header - Made Sticky */}
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3 sticky top-0 z-20">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
             <Button
@@ -646,8 +650,8 @@ function SupervisorDetailsContent() {
         </div>
       </div>
 
-      {/* Tabs - Compact and responsive */}
-      <div className="bg-white border-b border-gray-200 px-2 sm:px-4">
+      {/* Tabs - Compact and responsive - Made Sticky */}
+      <div className="bg-white border-b border-gray-200 px-2 sm:px-4 sticky top-[64px] z-10">
         <div className="flex justify-between py-2 gap-1">
           {[
             { key: "all", label: "All", count: supervisorData.allTasks.length },
