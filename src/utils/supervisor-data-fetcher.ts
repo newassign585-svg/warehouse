@@ -38,6 +38,7 @@ export type SupervisorTaskData = {
     progress: number
     clientName: string
     eta: string | null
+    bayNo: string | null
   }>
 }
 
@@ -292,7 +293,8 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           status,
           progress,
           clientName: client?.name || "N/A",
-          eta: vehicleEta
+          eta: vehicleEta,
+          bayNo: task.bay_number || null
         }
       })
 

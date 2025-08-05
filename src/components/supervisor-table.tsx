@@ -3,12 +3,12 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
 import { 
   Users, 
   Truck, 
   Clock,
-  AlertCircle
+  AlertCircle,
+  MapPin
 } from "lucide-react"
 import { fetchSupervisorDashboardData, SupervisorTaskData } from "@/utils/supervisor-data-fetcher"
 
@@ -55,13 +55,26 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'active':
-        return 'text-blue-600 bg-blue-50'
+        return 'bg-orange-100 text-orange-700'
       case 'completed':
-        return 'text-green-600 bg-green-50'
+        return 'bg-green-100 text-green-700'
       case 'pending':
-        return 'text-amber-600 bg-amber-50'
+        return 'bg-amber-100 text-amber-700'
       default:
-        return 'text-gray-600 bg-gray-50'
+        return 'bg-blue-100 text-blue-700'
+    }
+  }
+
+  const getStatusDotColor = (status: string) => {
+    switch (status) {
+      case 'active':
+        return 'bg-orange-500'
+      case 'completed':
+        return 'bg-green-500'
+      case 'pending':
+        return 'bg-amber-500'
+      default:
+        return 'bg-blue-500'
     }
   }
 
@@ -101,107 +114,93 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   }
 
   return (
-    <div className="p-2 sm:p-3">
-      <div className="space-y-2">
-        {filteredData.map((supervisor) => (
-          <div 
-            key={supervisor.supervisorId} 
-            className="bg-white border border-gray-200 rounded-lg p-2.5 hover:shadow-md transition-all cursor-pointer hover:border-blue-300"
+    <div className="bg-white min-h-screen">
+      <div className="divide-y divide-gray-100">
+        {filteredData.map((supervisor) => {
+        // Handle multiple vehicles display
+        const vehicles = supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 
+          ? supervisor.allActiveVehicles 
+          : [{
+              vehicleNo: supervisor.currentVehicle,
+              doNumber: supervisor.currentDoNumber,
+              status: supervisor.status,
+              eta: supervisor.eta,
+              progress: supervisor.progress,
+              bayNo: supervisor.bay // Use supervisor's bay as fallback
+            }]
+
+        return (
+          <div
+            key={supervisor.supervisorId}
+            className="bg-white hover:bg-gray-50 transition-all cursor-pointer"
             onClick={() => handleCardClick(supervisor.supervisorId)}
           >
-            {/* Row 1: Supervisor Name | Bay | Status */}
-            <div className="grid grid-cols-12 gap-2 mb-1.5">
-              <div className="col-span-5 sm:col-span-4">
-                <p className="text-sm font-bold text-blue-800">{supervisor.supervisorName}</p>
-                <p className="text-xs text-gray-600">{supervisor.totalTasks} task{supervisor.totalTasks !== 1 ? 's' : ''}</p>
-              </div>
-              <div className="col-span-4 sm:col-span-4">
-                <p className="text-sm font-medium text-blue-700">Bay {supervisor.bay}</p>
-              </div>
-              <div className="col-span-3 sm:col-span-4 flex justify-end">
-                <Badge className={`${getStatusColor(supervisor.status)} border-0 text-xs px-1.5 py-0.5`}>
-                  {supervisor.status.toUpperCase()}
-                </Badge>
-              </div>
+            {/* Single Status Dot and Supervisor Name Header */}
+            <div className="flex items-center px-3 py-2 border-b border-gray-100">
+              <div className={`w-3 h-3 ${getStatusDotColor(supervisor.status)} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+              <p className="text-sm font-semibold text-gray-900 flex-1">{supervisor.supervisorName}</p>
+              <Badge className={`text-xs px-2 py-0.5 ${getStatusColor(supervisor.status)}`}>
+                {supervisor.status.toUpperCase()}
+              </Badge>
             </div>
 
-            {/* Row 2: Current Vehicle(s) | Progress | Status & ETA */}
-            {supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 ? (
-              supervisor.allActiveVehicles.map((vehicle, index) => (
-                <div key={index} className="grid grid-cols-12 gap-2 mb-1.5">
-                  <div className="col-span-4 sm:col-span-3">
+            {/* Vehicle entries */}
+            {vehicles.map((vehicle, vehicleIndex) => (
+              <div key={vehicleIndex} className="px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                {/* Main Content */}
+                <div className="space-y-2">
+                  {/* Row 1: Vehicle Number | Progress Bar | ETA */}
+                  <div className="grid grid-cols-3 gap-2 items-center">
                     <p className="text-sm font-semibold text-gray-900 truncate">{vehicle.vehicleNo}</p>
-                    <p className="text-xs text-gray-500 truncate">{vehicle.doNumber}</p>
-                  </div>
-                  <div className="col-span-3 sm:col-span-3">
-                    <div className="flex items-center space-x-1 mb-1">
-                      <span className="text-xs font-medium text-gray-700">{vehicle.progress}%</span>
+                    <div className="flex flex-col items-center gap-1">
+                      <div className="flex items-center gap-1 w-full">
+                        <div className="flex-1 bg-gray-200 rounded-full h-1.5">
+                          <div 
+                            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300" 
+                            style={{ width: `${vehicle.progress}%` }}
+                          ></div>
+                        </div>
+                        <span className="text-xs text-indigo-600 font-medium">{vehicle.progress}%</span>
+                      </div>
                     </div>
-                    <Progress value={vehicle.progress} className="h-1.5 w-full" />
+                    <p className="text-xs text-orange-600 truncate text-right">
+                      {vehicle.eta ? `ETA: ${vehicle.eta}` : "ETA: N/A"}
+                    </p>
                   </div>
-                  <div className="col-span-3 sm:col-span-3 flex items-center justify-center">
-                    <Badge className={`${getStatusColor(vehicle.status)} border-0 text-xs px-1.5 py-0.5`}>
-                      {vehicle.status.toUpperCase()}
-                    </Badge>
-                  </div>
-                  <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-1">
-                    <Clock className="h-3 w-3 text-amber-600" />
-                    <p className="text-xs font-medium text-amber-700 truncate">
-                      {vehicle.eta || "N/A"}
+                  
+                  {/* Row 2: Bay Number | DO Number | Empty */}
+                  <div className="grid grid-cols-3 gap-2 items-center">
+                    <p className="text-xs text-gray-500 truncate">
+                      {vehicle.bayNo ? `Bay: ${vehicle.bayNo}` : `Bay: ${supervisor.bay}`}
+                    </p>
+                    <p className="text-xs text-purple-600 truncate text-center">
+                      {vehicle.doNumber || "N/A"}
+                    </p>
+                    <p className="text-xs text-gray-400 truncate text-right">
+                      {/* Empty space */}
                     </p>
                   </div>
                 </div>
-              ))
-            ) : (
-              <div className="grid grid-cols-12 gap-2 mb-1.5">
-                <div className="col-span-4 sm:col-span-3">
-                  <p className="text-sm font-semibold text-gray-900 truncate">{supervisor.currentVehicle}</p>
-                  <p className="text-xs text-gray-500 truncate">{supervisor.currentDoNumber}</p>
-                </div>
-                <div className="col-span-4 sm:col-span-4">
-                  <div className="flex items-center space-x-1 mb-1">
-                    <span className="text-xs font-medium text-gray-700">{supervisor.progress}%</span>
-                  </div>
-                  <Progress value={supervisor.progress} className="h-1.5 w-full" />
-                </div>
-                <div className="col-span-4 sm:col-span-5 flex items-center justify-end gap-1">
-                  <Clock className="h-3 w-3 text-amber-600" />
-                  <p className="text-sm font-medium text-amber-700 truncate">
-                    {supervisor.eta || "N/A"}
+              </div>
+            ))}
+
+            {/* Next Truck Section - Only show once per supervisor */}
+            {supervisor.nextTruck && (
+              <div className="px-3 py-2 bg-purple-50 border-t border-gray-100">
+                <div className="flex items-center gap-2">
+                  <Truck className="h-3 w-3 text-purple-600" />
+                  <p className="text-xs text-purple-600 font-medium">
+                    Next: {supervisor.nextTruck}
                   </p>
+                  {supervisor.nextDoNumber && (
+                    <span className="text-xs text-gray-500">({supervisor.nextDoNumber})</span>
+                  )}
                 </div>
               </div>
             )}
-
-            {/* Overall ETA for multiple vehicles */}
-            {supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 && supervisor.eta && (
-              <div className="grid grid-cols-12 gap-2 mb-1.5 bg-amber-50 rounded px-2 py-1">
-                <div className="col-span-8 sm:col-span-8 flex items-center gap-1">
-                  <Clock className="h-3 w-3 text-amber-600" />
-                  <span className="text-xs font-medium text-amber-700">Overall ETC:</span>
-                </div>
-                <div className="col-span-4 sm:col-span-4 flex items-center justify-end">
-                  <p className="text-sm font-semibold text-amber-800">{supervisor.eta}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Row 3: Next Truck */}
-            <div className="grid grid-cols-12 gap-2">
-              <div className="col-span-1 flex items-center">
-                <Truck className="h-3 w-3 text-purple-600" />
-              </div>
-              <div className="col-span-11 flex items-center">
-                <p className="text-sm font-medium text-purple-700 truncate">
-                  {supervisor.nextTruck || "No truck scheduled"}
-                </p>
-                {supervisor.nextDoNumber && (
-                  <span className="text-xs text-gray-600 ml-2 truncate">({supervisor.nextDoNumber})</span>
-                )}
-              </div>
-            </div>
           </div>
-        ))}
+        )
+      })}
       </div>
     </div>
   )
