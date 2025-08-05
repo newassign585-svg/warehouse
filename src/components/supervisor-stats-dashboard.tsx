@@ -270,7 +270,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                       </div>
                       <div className="text-center">
                         <div className="text-orange-600 font-bold">{supervisor.not_picked_dos}</div>
-                        <div className="text-gray-500">Not Picked</div>
+                        <div className="text-gray-500">Pending</div>
                       </div>
                     </div>
                     <div className="mt-2 pt-2 border-t border-gray-200">
@@ -482,7 +482,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                                   ? "Completed"
                                   : doDetail.status === "in-progress"
                                     ? "In Progress"
-                                    : "Not Picked"}
+                                    : "Pending"}
                               </Badge>
                             </div>
                             <div className="grid grid-cols-2 gap-4 text-sm">

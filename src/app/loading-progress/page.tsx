@@ -767,7 +767,7 @@ function LoadingProgressPageContent() {
                     : "bg-gradient-to-r from-red-400 to-pink-500"
                 }`}
               >
-                {taskData?.supervisor ? "🚛 In Progress" : "📋 Not Picked"}
+                {taskData?.supervisor ? "🚛 In Progress" : "📋 Pending"}
               </div>
             </div>
           </div>
