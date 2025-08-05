@@ -300,7 +300,7 @@ function SupervisorDetailsContent() {
             }
           })
 
-          // Calculate ETA
+          // Calculate ETC
           let eta: string | null = null
           if (status === "active" && progress > 0 && progress < 100) {
             const startTime = task.planned_start_time ? new Date(task.planned_start_time) : new Date(task.created_at)
@@ -429,7 +429,7 @@ function SupervisorDetailsContent() {
             <p className="text-xs sm:text-sm font-medium text-green-700 truncate">
               {task.completedTonnage}T / {task.expectedTonnage}T
             </p>
-            <p className="text-xs text-gray-600 truncate">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
+            <p className="text-xs text-gray-600 truncate">{task.eta ? `ETC: ${task.eta}` : "No ETC"}</p>
           </div>
         </div>
 

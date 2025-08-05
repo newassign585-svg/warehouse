@@ -97,7 +97,7 @@ export default function LoadingTable({
                             : "Weight: N/A"}
                         </p>
 
-                        {/* Row 3: Bay No, Overdue, ETA */}
+                        {/* Row 3: Bay No, Overdue, ETC */}
                         <p className="text-xs text-gray-600 truncate">
                           {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
                         </p>
@@ -107,7 +107,7 @@ export default function LoadingTable({
                         <div className="flex flex-col items-end">
                           {row.task_status === "in-progress" && row.estimated_completion && (
                             <p className="text-xs text-orange-600 truncate">
-                              ETA: {row.estimated_completion}
+                              ETC: {row.estimated_completion}
                             </p>
                           )}
                           {row.task_status === "completed" && row.actual_duration && (
@@ -181,7 +181,7 @@ export default function LoadingTable({
                               : "Weight: N/A"}
                           </p>
 
-                          {/* Row 3: Bay No, Overdue, ETA */}
+                          {/* Row 3: Bay No, Overdue, ETC */}
                           <p className="text-xs text-gray-600 truncate">
                             {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
                           </p>
@@ -191,7 +191,7 @@ export default function LoadingTable({
                           <div className="flex flex-col items-end">
                             {row.task_status === "in-progress" && row.estimated_completion && (
                               <p className="text-xs text-orange-600 truncate">
-                                ETA: {row.estimated_completion}
+                                ETC: {row.estimated_completion}
                               </p>
                             )}
                             {row.task_status === "completed" && row.actual_duration && (

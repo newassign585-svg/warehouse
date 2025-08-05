@@ -101,7 +101,7 @@ function BayDetailsContent() {
               T
             </p>
             <p className="text-xs text-gray-600 truncate">
-              {doDetail.estimated_completion ? `ETA: ${doDetail.estimated_completion}` : "No ETA"}
+              {doDetail.estimated_completion ? `ETC: ${doDetail.estimated_completion}` : "No ETC"}
             </p>
           </div>
         </div>

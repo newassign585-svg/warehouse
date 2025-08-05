@@ -22,6 +22,7 @@ import {
   PlayCircle,
   Search,
   UserX,
+  UserPlus
 } from "lucide-react"
 import { useState, useEffect, Suspense } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -789,7 +790,7 @@ function LoadingDashboardContent() {
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
-            <Users className="h-4 w-4 mb-1" />
+            <UserPlus className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Supervisor</span>
           </button>
 

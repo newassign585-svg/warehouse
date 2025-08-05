@@ -835,7 +835,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
           if (remainingMinutes > 0) {
             timeRemaining = formatDuration(remainingMinutes) + " left"
           } else {
-            timeRemaining = "Overdue by " + formatDuration(Math.abs(remainingMinutes))
+            timeRemaining = "Late by " + formatDuration(Math.abs(remainingMinutes))
           }
         }
 

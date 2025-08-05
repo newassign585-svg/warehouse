@@ -214,7 +214,7 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
         // Calculate progress
         const progress = taskPlannedTonnage > 0 ? Math.round((taskCompletedTonnage / taskPlannedTonnage) * 100) : 0
 
-        // Calculate ETA
+        // Calculate ETC
         let eta: string | null = null
         if (taskStatus === "in_progress" && progress > 0 && progress < 100) {
           const startTime = task.planned_start_time ? new Date(task.planned_start_time) : new Date(task.created_at || Date.now())

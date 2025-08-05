@@ -397,7 +397,7 @@ export default function BayStatsDashboard() {
                           {selectedBay.current_task.eta && (
                             <div className="flex items-center gap-2">
                               <Clock className="h-4 w-4 text-gray-500" />
-                              <span>ETA: <strong>{selectedBay.current_task.eta}</strong></span>
+                              <span>ETC: <strong>{selectedBay.current_task.eta}</strong></span>
                             </div>
                           )}
                         </div>

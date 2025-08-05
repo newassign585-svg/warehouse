@@ -22,7 +22,6 @@ import {
 } from "../utils/loading-data-fetcher"
 import { dateUtils } from "@/lib/utils"
 
-
 export default function LoadingTable({
   filterStatus = "all",
   searchQuery = "",
@@ -352,7 +351,7 @@ export default function LoadingTable({
                                         </p>
                                       </div>
                                       
-                                      {/* Row 3: Bay No | Overdue/Time | ETA */}
+                                      {/* Row 3: Bay No | Overdue/Time | ETC */}
                                       <div className="grid grid-cols-3 gap-2 items-center">
                                         <p className="text-xs text-gray-500 truncate">
                                           {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
@@ -368,9 +367,9 @@ export default function LoadingTable({
                                         </p>
                                         <p className="text-xs truncate text-right">
                                           {row.task_status === "in-progress" && row.estimated_completion ? (
-                                            <span className="text-orange-600">ETA: {row.estimated_completion}</span>
+                                            <span className="text-orange-600">ETC: {row.estimated_completion}</span>
                                           ) : (
-                                            <span className="text-gray-400">ETA: N/A</span>
+                                            <span className="text-gray-400">ETC: N/A</span>
                                           )}
                                         </p>
                                       </div>
@@ -443,7 +442,7 @@ export default function LoadingTable({
                                           </p>
                                         </div>
                                         
-                                        {/* Row 3: Bay No | Overdue/Time | ETA */}
+                                        {/* Row 3: Bay No | Overdue/Time | ETC */}
                                         <div className="grid grid-cols-3 gap-2 items-center">
                                           <p className="text-xs text-gray-500 truncate">
                                             {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
@@ -459,9 +458,9 @@ export default function LoadingTable({
                                           </p>
                                           <p className="text-xs truncate text-right">
                                             {row.task_status === "in-progress" && row.estimated_completion ? (
-                                              <span className="text-orange-600">ETA: {row.estimated_completion}</span>
+                                              <span className="text-orange-600">ETC: {row.estimated_completion}</span>
                                             ) : (
-                                              <span className="text-gray-400">ETA: N/A</span>
+                                              <span className="text-gray-400">ETC: N/A</span>
                                             )}
                                           </p>
                                         </div>

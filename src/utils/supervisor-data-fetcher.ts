@@ -265,7 +265,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           status = "active"
         }
 
-        // Calculate individual ETA for this vehicle
+        // Calculate individual ETC for this vehicle
         let vehicleEta: string | null = null
         if (status === "active" && progress > 0 && progress < 100) {
           const startTime = task.planned_start_time
@@ -369,7 +369,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
         return count + taskAssignments.length
       }, 0)
 
-      // Calculate ETA based on overall progress
+      // Calculate ETC based on overall progress
       let eta: string | null = null
       if (overallStatus === "active" && overallProgress > 0 && overallProgress < 100) {
         const startTime = primaryTask.planned_start_time

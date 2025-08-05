@@ -145,7 +145,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
               </div>
               <div className="col-span-3 sm:col-span-4 flex justify-end">
                 <Badge className={`${getBayStatusColor(bay.is_active)} border-0 text-xs px-1.5 py-0.5`}>
-                  {bay.is_active ? "ACTIVE" : "IDLE"}
+                  {bay.is_active ? "ACTIVE" : "Completed"}
                 </Badge>
               </div>
             </div>
