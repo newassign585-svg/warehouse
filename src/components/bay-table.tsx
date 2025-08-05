@@ -150,11 +150,11 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
           const primaryTask = bay.current_task || (activeTasks.length > 0 ? activeTasks[0] : null)
           
           return (
-            <div 
-              key={bay.id} 
+          <div 
+            key={bay.id} 
               className="bg-white hover:bg-gray-50 transition-all cursor-pointer"
-              onClick={() => handleCardClick(bay.bay_number)}
-            >
+            onClick={() => handleCardClick(bay.bay_number)}
+          >
               {/* Bay Number Header with Status Dot */}
               <div className="flex items-center px-3 py-2 border-b border-gray-50">
                 <div className={`w-3 h-3 ${getStatusDotColor(primaryTask?.status || 'pending')} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
@@ -187,8 +187,8 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                         <p className="text-xs text-orange-600 truncate text-right">
                           {task.eta ? `ETA: ${task.eta}` : "ETA: N/A"}
                         </p>
-                      </div>
-                      
+            </div>
+
                       {/* Row 2: DO Number | Supervisor Name | Loader Names */}
                       <div className="grid grid-cols-3 gap-2 items-center">
                         <p className="text-xs text-purple-600 truncate">
@@ -201,16 +201,16 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                           {task.assigned_loaders?.slice(0, 2).map(loader => loader.name).join(", ") || "No loaders"}
                           {task.assigned_loaders && task.assigned_loaders.length > 2 && ` +${task.assigned_loaders.length - 2}`}
                         </p>
-                      </div>
-                    </div>
                   </div>
-                ))
-              ) : (
+                  </div>
+                </div>
+              ))
+            ) : (
                 <div className="px-3 py-2">
                   <div className="space-y-2">
                     {/* Row 1: Vehicle Number | Progress Bar | ETA */}
                     <div className="grid grid-cols-3 gap-2 items-center">
-                      <p className="text-sm font-semibold text-gray-900 truncate">
+                  <p className="text-sm font-semibold text-gray-900 truncate">
                         {primaryTask?.vehicle_no || "No vehicle"}
                       </p>
                       <div className="flex flex-col items-center gap-0.5">
@@ -224,8 +224,8 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                       </div>
                       <p className="text-xs text-gray-400 truncate text-right">
                         ETA: N/A
-                      </p>
-                    </div>
+                  </p>
+                </div>
                     
                     {/* Row 2: DO Number | Supervisor Name | Loader Names */}
                     <div className="grid grid-cols-3 gap-2 items-center">
@@ -237,16 +237,16 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                       </p>
                       <p className="text-xs text-gray-400 truncate text-right">
                         No loaders
-                      </p>
-                    </div>
-                  </div>
+                  </p>
                 </div>
-              )}
+                </div>
+              </div>
+            )}
 
               {/* Next Truck Section - Always show */}
               <div className="px-3 py-2 bg-purple-50 border-t border-gray-100">
                 <div className="flex items-center gap-2">
-                  <Truck className="h-3 w-3 text-purple-600" />
+                <Truck className="h-3 w-3 text-purple-600" />
                   <p className="text-xs text-purple-600 font-medium">
                     {bay.next_truck 
                       ? `Next: ${bay.next_truck}` 
@@ -254,11 +254,11 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                         ? `${bay.trucks_in_queue} truck(s) in queue`
                         : "Nothing to schedule"
                     }
-                  </p>
-                  {bay.next_do_number && (
+                </p>
+                {bay.next_do_number && (
                     <span className="text-xs text-gray-500">({bay.next_do_number})</span>
-                  )}
-                </div>
+                )}
+              </div>
               </div>
             </div>
           )

@@ -21,6 +21,9 @@ import {
   // Users,
   // MapPin,
   // Calendar
+  UserPlus,
+  UserX,
+  FileText,
 } from "lucide-react"
 import { fetchLoaderDetails } from "@/utils/loader-data-fetcher"
 import type { LoaderDetailedInfo, LoaderContribution, LoaderTaskHistory } from "@/types/loader-types"
@@ -392,6 +395,66 @@ function LoaderDetailsContent() {
 
       {/* Content */}
       <div className="pb-20">{renderTabContent()}</div>
+
+      {/* Mobile Bottom Navigation */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
+        <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">DO</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <UserPlus className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Supervisor</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Bay</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+          >
+            <UserX className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Loader</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <FileText className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Stats</span>
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

@@ -165,7 +165,7 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile hamburger menu button */}
-      <div className="md:hidden fixed top-4 left-4 z-30">
+      <div className="md:hidden fixed top-4 left-4 z-[60]">
         <Button
           variant="ghost"
           size="sm"
@@ -178,12 +178,12 @@ export default function Sidebar() {
 
       {/* Overlay for mobile */}
       {isMobileOpen && (
-        <div className="md:hidden fixed inset-0 bg-black/50 z-20" onClick={() => setIsMobileOpen(false)} />
+        <div className="md:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setIsMobileOpen(false)} />
       )}
 
       {/* Sidebar */}
       <div
-        className={`fixed md:static inset-y-0 left-0 z-20 w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out min-h-screen ${
+        className={`fixed md:static inset-y-0 left-0 z-[56] w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out min-h-screen ${
           isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         }`}
       >
