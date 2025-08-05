@@ -6,16 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import {
-  ArrowLeft,
-  Users,
-  Package,
-  Clock,
-  CheckCircle,
-  PlayCircle,
-  AlertCircle,
-  BarChart3,
-} from "lucide-react"
+import { ArrowLeft, Users, Package, Clock, CheckCircle, PlayCircle, AlertCircle, BarChart3 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { dateUtils } from "@/lib/utils"
 import { format } from "date-fns"
@@ -192,6 +183,7 @@ function SupervisorDetailsContent() {
         const pendingTasks: TaskDetail[] = (pendingNotifications || []).map((notification) => {
           const doMaster = Array.isArray(notification.do_master) ? notification.do_master[0] : notification.do_master
           const doProducts = Array.isArray(doMaster?.do_master_products) ? doMaster.do_master_products : []
+
           const expectedTonnage = doProducts.reduce((total: number, product: DatabaseRecord) => {
             const productData = Array.isArray(product.product) ? product.product[0] : product.product
             const unitWeight = (productData?.unit_weight as number) || 0
@@ -275,6 +267,7 @@ function SupervisorDetailsContent() {
           const loaders: LoaderDetail[] = assignments.map((assignment: DatabaseRecord) => {
             const loaderData = Array.isArray(assignment.loaders) ? assignment.loaders[0] : assignment.loaders
             const loaderId = (loaderData?.id as number) || 0
+
             const loaderContributions = contributions.filter(
               (c: DatabaseRecord) => (c.loader_id as number) === loaderId,
             )
@@ -412,42 +405,49 @@ function SupervisorDetailsContent() {
       className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2"
     >
       <CardContent className="p-0">
-        <div className="grid grid-cols-4 gap-2 mb-2">
-            <div>
-              <p className="text-sm font-medium text-gray-900">{task.doNumber}</p>
-              <p className="text-xs text-gray-600">{task.vehicle}</p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-blue-700">Bay {task.bay}</p>
-              <p className="text-xs text-gray-600">{task.client}</p>
-            </div>
-            <div>
-              <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1.5 py-0.5 mb-1`}>
-                {task.status.toUpperCase()}
-              </Badge>
-              <p className="text-xs text-gray-600">{task.progress}%</p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-green-700">
-                {task.completedTonnage}T / {task.expectedTonnage}T
-              </p>
-              <p className="text-xs text-gray-600">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
+        {/* Row 1: DO Number | Bay | Status | Tonnage */}
+        <div className="grid grid-cols-12 gap-1 sm:gap-2 mb-2">
+          <div className="col-span-4 sm:col-span-3">
+            <p className="text-xs sm:text-sm font-medium text-gray-900 truncate">{task.doNumber}</p>
+            <p className="text-xs text-gray-600 truncate">{task.vehicle}</p>
+          </div>
+          <div className="col-span-3 sm:col-span-3">
+            <p className="text-xs sm:text-sm font-medium text-blue-700">Bay {task.bay}</p>
+            <p className="text-xs text-gray-600 truncate">{task.client}</p>
+          </div>
+          <div className="col-span-2 sm:col-span-3">
+            <Badge className={`${getStatusColor(task.status)} border-0 text-xs px-1 sm:px-2 py-1`}>
+              {task.status.toUpperCase()}
+            </Badge>
+            <p className="text-xs text-gray-600 mt-1">{task.progress}%</p>
+          </div>
+          <div className="col-span-3 sm:col-span-3">
+            <p className="text-xs sm:text-sm font-medium text-green-700 truncate">
+              {task.completedTonnage}T / {task.expectedTonnage}T
+            </p>
+            <p className="text-xs text-gray-600 truncate">{task.eta ? `ETA: ${task.eta}` : "No ETA"}</p>
           </div>
         </div>
 
-        <Progress value={task.progress} className="h-1 mb-2" />
+        {/* Row 2: Progress Bar */}
+        <div className="mb-2">
+          <Progress value={task.progress} className="h-1.5 w-full" />
+        </div>
 
+        {/* Row 3: Loaders */}
         {task.loaders.length > 0 && (
           <div className="bg-gray-50 rounded p-2">
             <p className="text-xs text-gray-500 mb-1">Loaders ({task.loaders.length})</p>
-            <div className="grid grid-cols-2 gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
               {task.loaders.map((loader) => (
                 <div key={loader.id} className="flex items-center justify-between">
-                  <span className="text-xs text-gray-700">{loader.name}</span>
-                  <div className="flex items-center space-x-1">
+                  <span className="text-xs text-gray-700 truncate flex-1 mr-2">{loader.name}</span>
+                  <div className="flex items-center space-x-1 flex-shrink-0">
                     <span className="text-xs text-green-600">{loader.contributedTonnage}T</span>
                     <Badge
-                      className={`${loader.status === "active" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"} text-xs px-1 py-0`}
+                      className={`${
+                        loader.status === "active" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"
+                      } text-xs px-1 py-0`}
                     >
                       {loader.status}
                     </Badge>
@@ -463,67 +463,67 @@ function SupervisorDetailsContent() {
 
   const renderStatsTab = () => {
     if (!supervisorData) return null
-
     const { stats } = supervisorData
 
     return (
       <div className="p-3">
-        <div className="grid grid-cols-2 gap-3 mb-4">
-          <Card className="p-3">
-            <div className="flex items-center space-x-2">
-              <BarChart3 className="h-5 w-5 text-blue-600" />
-              <div>
+        {/* Stats Cards - Keep 2x2 grid but responsive */}
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 mb-4">
+          <Card className="p-2 sm:p-3">
+            <div className="flex items-center space-x-1 sm:space-x-2">
+              <BarChart3 className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600 flex-shrink-0" />
+              <div className="min-w-0">
                 <p className="text-xs text-gray-500">Total Tasks</p>
-                <p className="text-lg font-bold text-gray-900">{stats.totalTasks}</p>
+                <p className="text-sm sm:text-lg font-bold text-gray-900">{stats.totalTasks}</p>
               </div>
             </div>
           </Card>
-
-          <Card className="p-3">
-            <div className="flex items-center space-x-2">
-              <Package className="h-5 w-5 text-green-600" />
-              <div>
-                <p className="text-xs text-gray-500">Total Tonnage</p>
-                <p className="text-lg font-bold text-green-700">
-                  {stats.totalCompletedTonnage}T / {stats.totalExpectedTonnage}T
+          <Card className="p-2 sm:p-3">
+            <div className="flex items-center space-x-1 sm:space-x-2">
+              <Package className="h-4 w-4 sm:h-5 sm:w-5 text-green-600 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-gray-500">Tonnage</p>
+                <p className="text-xs sm:text-sm font-bold text-green-700 truncate">
+                  {stats.totalCompletedTonnage}T/{stats.totalExpectedTonnage}T
                 </p>
               </div>
             </div>
           </Card>
-
-          <Card className="p-3">
-            <div className="flex items-center space-x-2">
-              <CheckCircle className="h-5 w-5 text-emerald-600" />
-              <div>
+          <Card className="p-2 sm:p-3">
+            <div className="flex items-center space-x-1 sm:space-x-2">
+              <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600 flex-shrink-0" />
+              <div className="min-w-0">
                 <p className="text-xs text-gray-500">Efficiency</p>
-                <p className="text-lg font-bold text-emerald-700">{stats.averageEfficiency}%</p>
+                <p className="text-sm sm:text-lg font-bold text-emerald-700">{stats.averageEfficiency}%</p>
               </div>
             </div>
           </Card>
-
-          <Card className="p-3">
-            <div className="flex items-center space-x-2">
-              <Clock className="h-5 w-5 text-amber-600" />
-              <div>
-                <p className="text-xs text-gray-500">Day Started</p>
-                <p className="text-lg font-bold text-amber-700">{formatTime(stats.todayStartTime)}</p>
+          <Card className="p-2 sm:p-3">
+            <div className="flex items-center space-x-1 sm:space-x-2">
+              <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-amber-600 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-gray-500">Started</p>
+                <p className="text-xs sm:text-sm font-bold text-amber-700 truncate">
+                  {formatTime(stats.todayStartTime)}
+                </p>
               </div>
             </div>
           </Card>
         </div>
 
+        {/* Status Summary */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="bg-amber-50 p-3 rounded-lg">
+          <div className="bg-amber-50 p-2 sm:p-3 rounded-lg">
             <p className="text-xs text-amber-600 mb-1">Pending</p>
-            <p className="text-xl font-bold text-amber-700">{stats.pendingTasks}</p>
+            <p className="text-lg sm:text-xl font-bold text-amber-700">{stats.pendingTasks}</p>
           </div>
-          <div className="bg-blue-50 p-3 rounded-lg">
+          <div className="bg-blue-50 p-2 sm:p-3 rounded-lg">
             <p className="text-xs text-blue-600 mb-1">Active</p>
-            <p className="text-xl font-bold text-blue-700">{stats.activeTasks}</p>
+            <p className="text-lg sm:text-xl font-bold text-blue-700">{stats.activeTasks}</p>
           </div>
-          <div className="bg-green-50 p-3 rounded-lg">
+          <div className="bg-green-50 p-2 sm:p-3 rounded-lg">
             <p className="text-xs text-green-600 mb-1">Completed</p>
-            <p className="text-xl font-bold text-green-700">{stats.completedTasks}</p>
+            <p className="text-lg sm:text-xl font-bold text-green-700">{stats.completedTasks}</p>
           </div>
         </div>
       </div>
@@ -597,7 +597,7 @@ function SupervisorDetailsContent() {
 
   if (!supervisorData) {
     return (
-      <div className="text-center py-16">
+      <div className="text-center py-16 px-4">
         <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
         <h3 className="text-lg font-semibold text-gray-800 mb-2">Supervisor Not Found</h3>
         <p className="text-gray-500 text-sm mb-4">Could not load supervisor details</p>
@@ -618,9 +618,9 @@ function SupervisorDetailsContent() {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Responsive Header */}
-      <div className="bg-white border-b border-gray-200 px-4 py-3">
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3">
         <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
             <Button
               onClick={() => {
                 const currentDate = selectedDate || new Date().toISOString().split("T")[0]
@@ -628,24 +628,27 @@ function SupervisorDetailsContent() {
               }}
               variant="ghost"
               size="sm"
-              className="p-2"
+              className="p-2 flex-shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <div className="flex items-center space-x-2">
-              <Users className="h-5 w-5 text-blue-600" />
-              <h1 className="text-lg font-bold text-gray-900">{supervisorData.supervisorName}</h1>
+            <div className="flex items-center space-x-2 min-w-0">
+              <Users className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600 flex-shrink-0" />
+              <h1 className="text-sm sm:text-lg font-bold text-gray-900 truncate">{supervisorData.supervisorName}</h1>
             </div>
           </div>
-          <Badge variant="secondary" className="bg-blue-100 text-blue-800">
-            {supervisorData.stats.totalTasks} Tasks ({format(new Date(selectedDate), "MMM dd, yyyy")})
+          <Badge variant="secondary" className="bg-blue-100 text-blue-800 text-xs flex-shrink-0 ml-2">
+            <span className="hidden sm:inline">
+              {supervisorData.stats.totalTasks} Tasks ({format(new Date(selectedDate), "MMM dd, yyyy")})
+            </span>
+            <span className="sm:hidden">{supervisorData.stats.totalTasks} Tasks</span>
           </Badge>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="bg-white border-b border-gray-200 px-4">
-        <div className="flex space-x-1 py-2">
+      {/* Tabs - Compact and responsive */}
+      <div className="bg-white border-b border-gray-200 px-2 sm:px-4">
+        <div className="flex justify-between py-2 gap-1">
           {[
             { key: "all", label: "All", count: supervisorData.allTasks.length },
             { key: "pending", label: "Pending", count: supervisorData.pendingTasks.length },
@@ -656,14 +659,16 @@ function SupervisorDetailsContent() {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+              className={`flex-1 px-1 sm:px-2 py-1 text-xs font-medium rounded transition-all text-center ${
                 activeTab === tab.key
                   ? "bg-blue-100 text-blue-700 shadow-sm"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
               }`}
             >
-              {tab.label}
-              {tab.count !== null && <span className="ml-1 text-xs">({tab.count})</span>}
+              <span className="block truncate">
+                {tab.label}
+                {tab.count !== null && <span className="ml-0.5 text-xs">({tab.count})</span>}
+              </span>
             </button>
           ))}
         </div>

@@ -2,7 +2,7 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import type {
   SupabaseLoadingTaskResponse,
   SupabaseNotificationResponse,
-  SupabaseDoMasterResponse,
+  // SupabaseDoMasterResponse,
 } from "../types/database-schema"
 import { normalizeSupabaseRelation, normalizeSupabaseArray } from "../types/database-schema"
 
@@ -30,6 +30,15 @@ export type SupervisorTaskData = {
   activeTasks: number
   completedTasks: number
   pendingTasks: number
+  // Multiple vehicles data
+  allActiveVehicles: Array<{
+    vehicleNo: string
+    doNumber: string
+    status: "active" | "completed" | "pending"
+    progress: number
+    clientName: string
+    eta: string | null
+  }>
 }
 
 export async function fetchSupervisorDashboardData(selectedDate: string): Promise<SupervisorTaskData[]> {
@@ -138,7 +147,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
     const typedPendingNotifications = pendingNotifications as SupabaseNotificationResponse[] | null
 
     // Get next pending DOs for each supervisor
-    const { data: nextDOs, error: nextDOsError } = await supabase
+    const { error: nextDOsError } = await supabase
       .from("do_master")
       .select(`
         id,
@@ -160,7 +169,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
       console.error("Error fetching next DOs:", nextDOsError)
     }
 
-    const typedNextDOs = nextDOs as SupabaseDoMasterResponse[] | null
+    // const typedNextDOs = nextDOs as SupabaseDoMasterResponse[] | null
 
     // Group tasks by supervisor
     const supervisorGroups = new Map<number, SupabaseLoadingTaskResponse[]>()
@@ -175,24 +184,11 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
       supervisorGroups.get(supervisorId)!.push(task)
     })
 
-    // Process grouped data
+    // Process grouped data - One card per supervisor with all active vehicles
     const supervisorData: SupervisorTaskData[] = Array.from(supervisorGroups.entries()).map(([supervisorId, tasks]) => {
       const supervisor = normalizeSupabaseRelation(tasks[0]?.users)
 
-      // Get the most recent active task for display
-      const activeTask =
-        tasks.find((task) => {
-          const assignments = normalizeSupabaseArray(task.loading_task_assignments)
-          const submissions = normalizeSupabaseArray(task.loading_task_submissions)
-          return submissions.length === 0 && assignments.some((a) => a?.status === "active")
-        }) || tasks[0]
-
-      const doMaster = normalizeSupabaseRelation(activeTask?.do_master)
-      const assignments = normalizeSupabaseArray(activeTask?.loading_task_assignments)
-      const submissions = normalizeSupabaseArray(activeTask?.loading_task_submissions)
-      const contributions = normalizeSupabaseArray(activeTask?.loader_contributions)
-
-      // Calculate aggregated statistics across all tasks
+      // Calculate aggregated statistics across all tasks for this supervisor
       let activeTasks = 0
       let completedTasks = 0
 
@@ -208,67 +204,183 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
         }
       })
 
-      // Calculate expected tonnage from DO products
-      const doMasterProducts = normalizeSupabaseArray(doMaster?.do_master_products)
-      const expectedTonnage = doMasterProducts.reduce((total, product) => {
-        const productData = normalizeSupabaseRelation(product?.product)
-        const quantity = product?.quantity || 0
-        const unitWeight = productData?.unit_weight || 0
-        return total + quantity * unitWeight
+      // Get all active tasks (assigned to loaders and in progress)
+      const activeTasks_list = tasks.filter((task) => {
+        const assignments = normalizeSupabaseArray(task.loading_task_assignments)
+        const submissions = normalizeSupabaseArray(task.loading_task_submissions)
+        return submissions.length === 0 && assignments.some((a) => a?.status === "active")
+      })
+
+      // Get the primary task (most recent active or first task)
+      const primaryTask = activeTasks_list.length > 0 ? activeTasks_list[0] : tasks[0]
+
+      // Collect all active vehicles data
+      const allActiveVehicles = activeTasks_list.map((task) => {
+        const doMaster = normalizeSupabaseRelation(task?.do_master)
+        const assignments = normalizeSupabaseArray(task?.loading_task_assignments)
+        const submissions = normalizeSupabaseArray(task?.loading_task_submissions)
+        const contributions = normalizeSupabaseArray(task?.loader_contributions)
+        const client = normalizeSupabaseRelation(doMaster?.client)
+
+        // Calculate expected tonnage for this task
+        const doMasterProducts = normalizeSupabaseArray(doMaster?.do_master_products)
+        const expectedTonnage = doMasterProducts.reduce((total, product) => {
+          const productData = normalizeSupabaseRelation(product?.product)
+          const quantity = product?.quantity || 0
+          const unitWeight = productData?.unit_weight || 0
+          return total + quantity * unitWeight
+        }, 0)
+
+        // Calculate completed tonnage for this task
+        let completedTonnage = 0
+        if (submissions.length > 0) {
+          completedTonnage = submissions.reduce((total, submission) => {
+            const submissionProducts = normalizeSupabaseArray(submission?.loading_task_submission_products)
+            return (
+              total +
+              submissionProducts.reduce((subTotal, product) => {
+                const productData = normalizeSupabaseRelation(product?.product)
+                const quantity = product?.quantity || 0
+                const unitWeight = productData?.unit_weight || 0
+                return subTotal + quantity * unitWeight
+              }, 0)
+            )
+          }, 0)
+        } else {
+          completedTonnage = contributions.reduce((total, contribution) => {
+            const productData = normalizeSupabaseRelation(contribution?.product)
+            const quantityLoaded = contribution?.quantity_loaded || 0
+            const unitWeight = productData?.unit_weight || 0
+            return total + quantityLoaded * unitWeight
+          }, 0)
+        }
+
+        const progress = expectedTonnage > 0 ? Math.round((completedTonnage / expectedTonnage) * 100) : 0
+
+        // Determine status for this specific task
+        let status: "active" | "completed" | "pending" = "pending"
+        if (submissions.length > 0) {
+          status = "completed"
+        } else if (assignments.some((a) => a?.status === "active")) {
+          status = "active"
+        }
+
+        // Calculate individual ETA for this vehicle
+        let vehicleEta: string | null = null
+        if (status === "active" && progress > 0 && progress < 100) {
+          const startTime = task.planned_start_time
+            ? new Date(task.planned_start_time)
+            : new Date(task.created_at || Date.now())
+          const currentTime = new Date()
+          const elapsedHours = (currentTime.getTime() - startTime.getTime()) / (1000 * 60 * 60)
+
+          if (elapsedHours > 0) {
+            const remainingProgress = 100 - progress
+            const estimatedRemainingHours = (elapsedHours * remainingProgress) / progress
+            const etaTime = new Date(currentTime.getTime() + estimatedRemainingHours * 60 * 60 * 1000)
+            vehicleEta = etaTime.toLocaleTimeString("en-US", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            })
+          }
+        }
+
+        return {
+          vehicleNo: doMaster?.vehicle_no || "N/A",
+          doNumber: doMaster?.do_number || "N/A",
+          status,
+          progress,
+          clientName: client?.name || "N/A",
+          eta: vehicleEta
+        }
+      })
+
+      // Use primary task for main card data
+      const doMaster = normalizeSupabaseRelation(primaryTask?.do_master)
+      // const assignments = normalizeSupabaseArray(primaryTask?.loading_task_assignments)
+      // const submissions = normalizeSupabaseArray(primaryTask?.loading_task_submissions)
+      // const contributions = normalizeSupabaseArray(primaryTask?.loader_contributions)
+
+      // Calculate aggregated expected and completed tonnage across all tasks
+      let totalExpectedTonnage = 0
+      let totalCompletedTonnage = 0
+
+      tasks.forEach((task) => {
+        const taskDoMaster = normalizeSupabaseRelation(task?.do_master)
+        const taskSubmissions = normalizeSupabaseArray(task?.loading_task_submissions)
+        const taskContributions = normalizeSupabaseArray(task?.loader_contributions)
+
+        const taskDoMasterProducts = normalizeSupabaseArray(taskDoMaster?.do_master_products)
+        const taskExpectedTonnage = taskDoMasterProducts.reduce((total, product) => {
+          const productData = normalizeSupabaseRelation(product?.product)
+          const quantity = product?.quantity || 0
+          const unitWeight = productData?.unit_weight || 0
+          return total + quantity * unitWeight
+        }, 0)
+
+        totalExpectedTonnage += taskExpectedTonnage
+
+        // Calculate completed tonnage for this task
+        if (taskSubmissions.length > 0) {
+          totalCompletedTonnage += taskSubmissions.reduce((total, submission) => {
+            const submissionProducts = normalizeSupabaseArray(submission?.loading_task_submission_products)
+            return (
+              total +
+              submissionProducts.reduce((subTotal, product) => {
+                const productData = normalizeSupabaseRelation(product?.product)
+                const quantity = product?.quantity || 0
+                const unitWeight = productData?.unit_weight || 0
+                return subTotal + quantity * unitWeight
+              }, 0)
+            )
+          }, 0)
+        } else {
+          totalCompletedTonnage += taskContributions.reduce((total, contribution) => {
+            const productData = normalizeSupabaseRelation(contribution?.product)
+            const quantityLoaded = contribution?.quantity_loaded || 0
+            const unitWeight = productData?.unit_weight || 0
+            return total + quantityLoaded * unitWeight
+          }, 0)
+        }
+      })
+
+      const overallProgress = totalExpectedTonnage > 0 ? Math.round((totalCompletedTonnage / totalExpectedTonnage) * 100) : 0
+
+      // Determine overall status
+      let overallStatus: "active" | "completed" | "pending" = "pending"
+      if (activeTasks > 0) {
+        overallStatus = "active"
+      } else if (completedTasks > 0) {
+        overallStatus = "completed"
+      }
+
+      // Count active loaders across all tasks
+      const allActiveLoaders = tasks.reduce((count, task) => {
+        const taskAssignments = normalizeSupabaseArray(task.loading_task_assignments)
+        return count + taskAssignments.filter((a) => {
+          const loaderData = normalizeSupabaseRelation(a?.loaders)
+          return a?.status === "active" && loaderData?.status === "busy"
+        }).length
       }, 0)
 
-      // Calculate completed tonnage
-      let completedTonnage = 0
-      if (submissions.length > 0) {
-        completedTonnage = submissions.reduce((total, submission) => {
-          const submissionProducts = normalizeSupabaseArray(submission?.loading_task_submission_products)
-          return (
-            total +
-            submissionProducts.reduce((subTotal, product) => {
-              const productData = normalizeSupabaseRelation(product?.product)
-              const quantity = product?.quantity || 0
-              const unitWeight = productData?.unit_weight || 0
-              return subTotal + quantity * unitWeight
-            }, 0)
-          )
-        }, 0)
-      } else {
-        completedTonnage = contributions.reduce((total, contribution) => {
-          const productData = normalizeSupabaseRelation(contribution?.product)
-          const quantityLoaded = contribution?.quantity_loaded || 0
-          const unitWeight = productData?.unit_weight || 0
-          return total + quantityLoaded * unitWeight
-        }, 0)
-      }
+      const allTotalLoaders = tasks.reduce((count, task) => {
+        const taskAssignments = normalizeSupabaseArray(task.loading_task_assignments)
+        return count + taskAssignments.length
+      }, 0)
 
-      const progress = expectedTonnage > 0 ? Math.round((completedTonnage / expectedTonnage) * 100) : 0
-
-      // Determine current status based on the active task
-      let status: "active" | "completed" | "pending" = "pending"
-      if (submissions.length > 0) {
-        status = "completed"
-      } else if (assignments.some((a) => a?.status === "active")) {
-        status = "active"
-      }
-
-      // Count active loaders for current task
-      const activeLoaders = assignments.filter((a) => {
-        const loaderData = normalizeSupabaseRelation(a?.loaders)
-        return a?.status === "active" && loaderData?.status === "busy"
-      }).length
-
-      // Calculate ETA (rough estimate based on current progress rate)
+      // Calculate ETA based on overall progress
       let eta: string | null = null
-      if (status === "active" && progress > 0 && progress < 100) {
-        const startTime = activeTask.planned_start_time
-          ? new Date(activeTask.planned_start_time)
-          : new Date(activeTask.created_at || Date.now())
+      if (overallStatus === "active" && overallProgress > 0 && overallProgress < 100) {
+        const startTime = primaryTask.planned_start_time
+          ? new Date(primaryTask.planned_start_time)
+          : new Date(primaryTask.created_at || Date.now())
         const currentTime = new Date()
         const elapsedHours = (currentTime.getTime() - startTime.getTime()) / (1000 * 60 * 60)
 
         if (elapsedHours > 0) {
-          const remainingProgress = 100 - progress
-          const estimatedRemainingHours = (elapsedHours * remainingProgress) / progress
+          const remainingProgress = 100 - overallProgress
+          const estimatedRemainingHours = (elapsedHours * remainingProgress) / overallProgress
           const etaTime = new Date(currentTime.getTime() + estimatedRemainingHours * 60 * 60 * 1000)
           eta = etaTime.toLocaleTimeString("en-US", {
             hour: "2-digit",
@@ -278,18 +390,17 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
         }
       }
 
-      // Find next truck for this supervisor
+      // Find next truck for this supervisor - vehicles that are assigned but not picked (from notifications)
       let nextTruck: string | null = null
       let nextDoNumber: string | null = null
-      if (typedNextDOs && supervisor?.id) {
-        const nextDO = typedNextDOs.find((ndo) => {
-          const loadingTasks = normalizeSupabaseArray(ndo.loading_tasks)
-          return loadingTasks.some((lt) => lt?.supervisor_id === supervisor.id) || loadingTasks.length === 0
-        })
-
-        if (nextDO) {
-          nextTruck = nextDO.vehicle_no
-          nextDoNumber = nextDO.do_number
+      
+      if (typedPendingNotifications && supervisor?.id) {
+        // Get the first pending notification for this supervisor
+        const pendingNotif = typedPendingNotifications.find((notif) => notif.user_id === supervisorId)
+        if (pendingNotif?.do_master) {
+          const doMaster = normalizeSupabaseRelation(pendingNotif.do_master)
+          nextTruck = doMaster?.vehicle_no || null
+          nextDoNumber = doMaster?.do_number || null
         }
       }
 
@@ -315,29 +426,31 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
       const client = normalizeSupabaseRelation(doMaster?.client)
 
       return {
-        id: activeTask.id || 0,
+        id: primaryTask.id || 0,
         supervisorName: supervisor?.name || "Unknown Supervisor",
         supervisorId: supervisor?.id || 0,
-        bay: activeTask.bay_number || "N/A",
-        expectedTonnage: Math.round(expectedTonnage * 100) / 100,
-        completedTonnage: Math.round(completedTonnage * 100) / 100,
+        bay: primaryTask.bay_number || "N/A",
+        expectedTonnage: Math.round(totalExpectedTonnage * 100) / 100,
+        completedTonnage: Math.round(totalCompletedTonnage * 100) / 100,
         currentVehicle: doMaster?.vehicle_no || "N/A",
         currentDoNumber: doMaster?.do_number || "N/A",
         clientName: client?.name || "N/A",
-        status,
+        status: overallStatus,
         eta,
         nextTruck,
         nextDoNumber,
-        progress,
-        activeLoaders,
-        totalLoaders: assignments.length,
-        loadingStartTime: activeTask.planned_start_time || activeTask.created_at,
+        progress: overallProgress,
+        activeLoaders: allActiveLoaders,
+        totalLoaders: allTotalLoaders,
+        loadingStartTime: primaryTask.planned_start_time || primaryTask.created_at,
         lastActivity,
-        // New grouped fields
+        // Aggregated fields for this supervisor
         totalTasks: tasks.length,
         activeTasks,
         completedTasks,
         pendingTasks: pendingCount,
+        // All active vehicles
+        allActiveVehicles
       }
     })
 

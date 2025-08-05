@@ -101,8 +101,8 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   }
 
   return (
-    <div className="p-3">
-      <div className="grid gap-1.5">
+    <div className="p-2 sm:p-3">
+      <div className="space-y-2">
         {filteredData.map((supervisor) => (
           <div 
             key={supervisor.supervisorId} 
@@ -110,50 +110,95 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
             onClick={() => handleCardClick(supervisor.supervisorId)}
           >
             {/* Row 1: Supervisor Name | Bay | Status */}
-            <div className="grid grid-cols-3 gap-2 mb-1.5">
-              <div>
-                <p className="text-sm font-medium text-gray-900">{supervisor.supervisorName}</p>
+            <div className="grid grid-cols-12 gap-2 mb-1.5">
+              <div className="col-span-5 sm:col-span-4">
+                <p className="text-sm font-bold text-blue-800">{supervisor.supervisorName}</p>
                 <p className="text-xs text-gray-600">{supervisor.totalTasks} task{supervisor.totalTasks !== 1 ? 's' : ''}</p>
               </div>
-              <div>
+              <div className="col-span-4 sm:col-span-4">
                 <p className="text-sm font-medium text-blue-700">Bay {supervisor.bay}</p>
               </div>
-              <div>
+              <div className="col-span-3 sm:col-span-4 flex justify-end">
                 <Badge className={`${getStatusColor(supervisor.status)} border-0 text-xs px-1.5 py-0.5`}>
                   {supervisor.status.toUpperCase()}
                 </Badge>
               </div>
             </div>
 
-            {/* Row 2: Current Vehicle | Progress | ETA */}
-            <div className="grid grid-cols-3 gap-2 mb-1.5">
-              <div>
-                <p className="text-sm font-medium text-gray-900">{supervisor.currentVehicle}</p>
-                <p className="text-xs text-gray-600">{supervisor.currentDoNumber}</p>
-              </div>
-              <div>
-                <div className="flex items-center space-x-1 mb-1">
-                  <span className="text-xs font-medium text-gray-700">{supervisor.progress}%</span>
+            {/* Row 2: Current Vehicle(s) | Progress | Status & ETA */}
+            {supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 ? (
+              supervisor.allActiveVehicles.map((vehicle, index) => (
+                <div key={index} className="grid grid-cols-12 gap-2 mb-1.5">
+                  <div className="col-span-4 sm:col-span-3">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{vehicle.vehicleNo}</p>
+                    <p className="text-xs text-gray-500 truncate">{vehicle.doNumber}</p>
+                  </div>
+                  <div className="col-span-3 sm:col-span-3">
+                    <div className="flex items-center space-x-1 mb-1">
+                      <span className="text-xs font-medium text-gray-700">{vehicle.progress}%</span>
+                    </div>
+                    <Progress value={vehicle.progress} className="h-1.5 w-full" />
+                  </div>
+                  <div className="col-span-3 sm:col-span-3 flex items-center justify-center">
+                    <Badge className={`${getStatusColor(vehicle.status)} border-0 text-xs px-1.5 py-0.5`}>
+                      {vehicle.status.toUpperCase()}
+                    </Badge>
+                  </div>
+                  <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-1">
+                    <Clock className="h-3 w-3 text-amber-600" />
+                    <p className="text-xs font-medium text-amber-700 truncate">
+                      {vehicle.eta || "N/A"}
+                    </p>
+                  </div>
                 </div>
-                <Progress value={supervisor.progress} className="h-1" />
+              ))
+            ) : (
+              <div className="grid grid-cols-12 gap-2 mb-1.5">
+                <div className="col-span-4 sm:col-span-3">
+                  <p className="text-sm font-semibold text-gray-900 truncate">{supervisor.currentVehicle}</p>
+                  <p className="text-xs text-gray-500 truncate">{supervisor.currentDoNumber}</p>
+                </div>
+                <div className="col-span-4 sm:col-span-4">
+                  <div className="flex items-center space-x-1 mb-1">
+                    <span className="text-xs font-medium text-gray-700">{supervisor.progress}%</span>
+                  </div>
+                  <Progress value={supervisor.progress} className="h-1.5 w-full" />
+                </div>
+                <div className="col-span-4 sm:col-span-5 flex items-center justify-end gap-1">
+                  <Clock className="h-3 w-3 text-amber-600" />
+                  <p className="text-sm font-medium text-amber-700 truncate">
+                    {supervisor.eta || "N/A"}
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center space-x-1">
-                <Clock className="h-3 w-3 text-amber-600" />
-                <p className="text-sm font-medium text-amber-700">
-                  {supervisor.eta || "N/A"}
-                </p>
+            )}
+
+            {/* Overall ETA for multiple vehicles */}
+            {supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 && supervisor.eta && (
+              <div className="grid grid-cols-12 gap-2 mb-1.5 bg-amber-50 rounded px-2 py-1">
+                <div className="col-span-8 sm:col-span-8 flex items-center gap-1">
+                  <Clock className="h-3 w-3 text-amber-600" />
+                  <span className="text-xs font-medium text-amber-700">Overall ETC:</span>
+                </div>
+                <div className="col-span-4 sm:col-span-4 flex items-center justify-end">
+                  <p className="text-sm font-semibold text-amber-800">{supervisor.eta}</p>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Row 3: Next Truck */}
-            <div className="flex items-center space-x-1">
-              <Truck className="h-3 w-3 text-purple-600" />
-              <p className="text-sm font-medium text-purple-700">
-                {supervisor.nextTruck || "No truck scheduled"}
-              </p>
-              {supervisor.nextDoNumber && (
-                <span className="text-xs text-gray-600">({supervisor.nextDoNumber})</span>
-              )}
+            <div className="grid grid-cols-12 gap-2">
+              <div className="col-span-1 flex items-center">
+                <Truck className="h-3 w-3 text-purple-600" />
+              </div>
+              <div className="col-span-11 flex items-center">
+                <p className="text-sm font-medium text-purple-700 truncate">
+                  {supervisor.nextTruck || "No truck scheduled"}
+                </p>
+                {supervisor.nextDoNumber && (
+                  <span className="text-xs text-gray-600 ml-2 truncate">({supervisor.nextDoNumber})</span>
+                )}
+              </div>
             </div>
           </div>
         ))}
