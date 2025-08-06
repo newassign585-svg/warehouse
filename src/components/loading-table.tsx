@@ -312,10 +312,10 @@ export default function LoadingTable({
                             <div key={row.id}>
                               {!row.is_assigned && isWareHouseIncharge ? (
                                 // For unassigned DOs, show assignable card
-                                <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
-                                  {/* Enhanced Status Dot */}
-                                  <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
-
+                                <div className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                  {/* Status Dot at the very start */}
+                                  <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 mt-1 shadow-sm`}></div>
+                                  
                                   {/* Main Content */}
                                   <div className="flex-1 min-w-0">
                                     <div className="space-y-2">
@@ -342,7 +342,7 @@ export default function LoadingTable({
                                       <div className="grid grid-cols-3 gap-2 items-center">
                                         <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
                                         <p className="text-xs text-purple-600 truncate text-center">
-                                          {row.supervisor_name || "Not assigned"}
+                                          Not assigned
                                         </p>
                                         <p className="text-xs text-indigo-600 truncate text-right">
                                           {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight 
@@ -403,10 +403,10 @@ export default function LoadingTable({
                                         : `/loading-progress?id=${row.loading_task_id || row.id}`
                                   }
                                 >
-                                  <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
-                                    {/* Enhanced Status Dot */}
-                                    <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
-
+                                  <div className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                    {/* Status Dot at the very start */}
+                                    <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 mt-1 shadow-sm`}></div>
+                                    
                                     {/* Main Content */}
                                     <div className="flex-1 min-w-0">
                                       <div className="space-y-2">
@@ -433,7 +433,7 @@ export default function LoadingTable({
                                         <div className="grid grid-cols-3 gap-2 items-center">
                                           <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
                                           <p className="text-xs text-purple-600 truncate text-center">
-                                            {row.supervisor_name || "Not assigned"}
+                                            {row.supervisor_name || "Supervisor TBD"}
                                           </p>
                                           <p className="text-xs text-indigo-600 truncate text-right">
                                             {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight 

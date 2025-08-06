@@ -662,7 +662,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
   // If no date provided, use today's date in local timezone
   const filterDate = targetDate || dateUtils.getCurrentLocalDate()
 
-  console.log('Fetching DO data for date:', filterDate)
+
 
   let query = supabase.from("do_master").select(`
     id,
@@ -672,6 +672,13 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
     is_assigned,
     created_at,
     client (name),
+    notifications (
+      user_id,
+      users:user_id (
+        id,
+        name
+      )
+    ),
     loading_tasks (
       id,
       supervisor_id,
@@ -700,7 +707,10 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         ),
         snapshot_time
       ),
-      users:supervisor_id (name)
+      users:supervisor_id (
+        id,
+        name
+      )
     )
   `)
 
@@ -716,7 +726,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
   if (!data) return []
 
-  console.log(`Found ${data.length} DOs for date ${filterDate}`)
+
 
   // Process the data without strict casting first
   return data.map((item) => {
@@ -727,6 +737,10 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
       vehicle_no: string
       is_assigned: boolean
       client: { name: string } | { name: string }[] | null
+      notifications?: {
+        user_id: number
+        users?: { id: number; name: string } | { id: number; name: string }[]
+      }[]
       loading_tasks?: {
         id: number
         supervisor_id: number
@@ -754,7 +768,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
       }[]
     }
 
-    console.log("Processing DO:", item.do_number, "Loading tasks:", item.loading_tasks?.length || 0)
+
 
     let taskStatus: "not-picked" | "in-progress" | "completed" = "not-picked"
     let supervisorName = ""
@@ -769,7 +783,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
     // Check if there's a loading task
     if (typedItem.loading_tasks && typedItem.loading_tasks.length > 0) {
       const task = typedItem.loading_tasks[0]
-      console.log("Task found:", task.id, "Assignments:", task.loading_task_assignments?.length || 0, "Submissions:", task.loading_task_submissions?.length || 0)
+
       
       loadingTaskId = task.id
       supervisorId = task.supervisor_id
@@ -787,7 +801,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
       // Determine task status and calculate additional data
       if (task.loading_task_submissions && task.loading_task_submissions.length > 0) {
         taskStatus = "completed"
-        console.log("Task status set to completed")
+
         const submission = task.loading_task_submissions[0]
         
         // Calculate actual weight from submission
@@ -813,7 +827,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         task.loading_task_assignments.some((assignment) => assignment.status === "active")
       ) {
         taskStatus = "in-progress"
-        console.log("Task status set to in-progress")
+
         
         // Calculate current loaded weight from snapshots
         let currentWeight = 0
@@ -841,11 +855,24 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
       } else {
         taskStatus = "not-picked"
-        console.log("Task status set to not-picked")
+
       }
     }
 
-    console.log("Final task status for", item.do_number, ":", taskStatus, "loading_task_id:", loadingTaskId)
+    // If no supervisor name found from loading_tasks but DO is assigned, check notifications
+    if (!supervisorName && typedItem.is_assigned && typedItem.notifications && typedItem.notifications.length > 0) {
+      const notification = typedItem.notifications[0]
+      if (notification.users) {
+        if (Array.isArray(notification.users)) {
+          supervisorName = notification.users.length > 0 ? notification.users[0].name : ""
+          supervisorId = notification.users.length > 0 ? notification.users[0].id : undefined
+        } else {
+          supervisorName = notification.users.name
+          supervisorId = notification.users.id
+        }
+
+      }
+    }
 
     return {
       id: typedItem.id,
