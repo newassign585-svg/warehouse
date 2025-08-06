@@ -6,23 +6,11 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Button } from "@/components/ui/button"
-import {
-  ArrowLeft,
-  MapPin,
-  TrendingUp,
-  Activity,
-  Package,
-  BarChart3,
-  CheckCircle,
-  PlayCircle,
-  AlertCircle,
-  UserPlus,
-  UserX,
-  FileText,
-} from "lucide-react"
+import { ArrowLeft, MapPin, TrendingUp, Activity, Package, BarChart3, CheckCircle, PlayCircle, AlertCircle, UserPlus, UserX, FileText } from 'lucide-react'
 import { fetchBayDetails, fetchBayStatsOverview } from "@/utils/bay-data-fetcher"
-import type { BayDODetails, BayStatsOverview } from "@/types/bay-types"
-import { format } from "date-fns"
+import type { BayDODetails, BayStatsOverview, TaskStatus } from "@/types/bay-types"
+import { format, intervalToDuration, formatDuration } from "date-fns"
+import { cn } from "@/lib/utils" // Assuming cn utility is available
 
 function BayDetailsContent() {
   const params = useParams()
@@ -59,73 +47,114 @@ function BayDetailsContent() {
         setLoading(false)
       }
     }
-
     fetchBayData()
   }, [bayNumber, selectedDate])
 
-  const getStatusColor = (status: string) => {
+  const getStatusColor = (status: TaskStatus) => {
     switch (status) {
       case "in_progress":
-        return "text-blue-600 bg-blue-50"
+        return "text-orange-700 bg-orange-100" // Active (orange/yellow in image)
       case "completed":
-        return "text-green-600 bg-green-50"
+        return "text-green-700 bg-green-100" // Done (green in image)
       case "pending":
-        return "text-amber-600 bg-amber-50"
+        return "text-blue-700 bg-blue-100" // Pending/Assigned (light blue/purple in image)
       default:
         return "text-gray-600 bg-gray-50"
     }
   }
 
-  const renderTaskCard = (doDetail: BayDODetails) => (
-    <Card
-      key={doDetail.id}
-      className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2"
-    >
-      <CardContent className="p-0">
-        {/* Row 1: DO Number | Bay | Status | Tonnage */}
-        <div className="grid grid-cols-12 gap-1 sm:gap-2 mb-2">
-          <div className="col-span-4 sm:col-span-3">
-            <p className="text-xs sm:text-sm font-medium text-gray-900 truncate">{doDetail.do_number}</p>
-            <p className="text-xs text-gray-600 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
-          </div>
-          <div className="col-span-3 sm:col-span-3">
-            <p className="text-xs sm:text-sm font-medium text-blue-700">Bay {bayNumber}</p>
-            <p className="text-xs text-gray-600 truncate">{doDetail.client_name || "No client"}</p>
-          </div>
-          <div className="col-span-2 sm:col-span-3">
-            <Badge className={`${getStatusColor(doDetail.status)} border-0 text-xs px-1 sm:px-2 py-1`}>
-              {doDetail.status === "in_progress" ? "ACTIVE" : doDetail.status.toUpperCase()}
-            </Badge>
-            <p className="text-xs text-gray-600 mt-1">{doDetail.progress}%</p>
-          </div>
-          <div className="col-span-3 sm:col-span-3">
-            <p className="text-xs sm:text-sm font-medium text-green-700 truncate">
-              {Math.round(doDetail.tonnage_completed * 100) / 100}T / {Math.round(doDetail.tonnage_planned * 100) / 100}
-              T
-            </p>
-            <p className="text-xs text-gray-600 truncate">
-              {doDetail.estimated_completion ? `ETC: ${doDetail.estimated_completion}` : "No ETC"}
-            </p>
-          </div>
-        </div>
+  const getDotColorClass = (status: TaskStatus) => {
+    switch (status) {
+      case "in_progress":
+      case "pending": // As per image for pending/active
+        return "bg-orange-500"
+      case "completed":
+        return "bg-green-500"
+      default:
+        return "bg-gray-400"
+    }
+  }
 
-        {/* Row 2: Progress Bar */}
-        <div className="mb-2">
-          <Progress value={doDetail.progress} className="h-1.5 w-full" />
-        </div>
+  const renderTaskCard = (doDetail: BayDODetails) => {
+    // Calculate late/on-time status
+    let lateByDuration: string | null = null;
+    let onTimeStatus: "On time" | "Late" | "N/A" = "N/A";
+    if (doDetail.status === "in_progress" && doDetail.estimated_completion) {
+      const plannedEndTime = new Date(doDetail.estimated_completion); // Assuming estimated_completion is a full date string
+      const currentTime = new Date();
+      if (currentTime > plannedEndTime) {
+        onTimeStatus = "Late";
+        const duration = intervalToDuration({ start: plannedEndTime, end: currentTime });
+        lateByDuration = formatDuration(duration, { format: ['hours', 'minutes'] });
+      } else {
+        onTimeStatus = "On time";
+      }
+    } else if (doDetail.status === "completed") {
+      onTimeStatus = "On time"; // Assuming completed tasks are "on time" for this display
+    }
 
-        {/* Row 3: Loaders Info */}
-        {(doDetail.assigned_loaders > 0 || doDetail.active_loaders > 0) && (
-          <div className="bg-gray-50 rounded p-2">
+    return (
+      <Card key={doDetail.id} className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2">
+        <CardContent className="p-0">
+          <div className="flex items-start gap-2 sm:gap-3 mb-2">
+            {/* Colored Dot */}
+            <div className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0 mt-1", getDotColorClass(doDetail.status))}></div>
+            {/* Main Content Grid (3 columns) */}
+            <div className="grid grid-cols-3 flex-1 gap-x-2">
+              {/* Column 1: DO Number / Vehicle */}
+              <div className="col-span-1 min-w-0">
+                <p className="text-sm font-bold text-gray-900 truncate">{doDetail.do_number}</p>
+                <p className="text-xs text-gray-600 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
+              </div>
+              {/* Column 2: Client / Supervisor / Time Status */}
+              <div className="col-span-1 min-w-0">
+                <p className="text-sm font-medium text-gray-900 truncate">{doDetail.client_name || "No client"}</p>
+                <p className="text-xs text-purple-700 truncate">
+                  {doDetail.supervisor_name || "Not assigned"}
+                </p>
+                <p className={cn("text-xs truncate", {
+                  "text-purple-700": onTimeStatus === "Late",
+                  "text-gray-500": onTimeStatus === "On time",
+                })}>
+                  {onTimeStatus === "Late" ? `Late by ${lateByDuration}` : onTimeStatus}
+                </p>
+              </div>
+              {/* Column 3: Status Badge / Tonnage / ETC */}
+              <div className="col-span-1 flex flex-col items-end text-right min-w-0">
+                <Badge className={cn("border-0 text-xs px-2 py-1 mb-1", getStatusColor(doDetail.status))}>
+                  {doDetail.status === "in_progress" ? "ACTIVE" : doDetail.status.toUpperCase()}
+                </Badge>
+                <p className="text-xs sm:text-sm font-bold text-green-700 truncate">
+                  {Math.round(doDetail.tonnage_completed * 100) / 100}T / {Math.round(doDetail.tonnage_planned * 100) / 100}T
+                </p>
+                <p className="text-xs text-gray-600 truncate">
+                  {doDetail.estimated_completion ? `ETC: ${doDetail.estimated_completion}` : "ETC: N/A"}
+                </p>
+              </div>
+            </div>
+          </div>
+          {/* Loaders Info */}
+          <div className="mb-2">
             <p className="text-xs text-gray-500 mb-1">
               Loaders ({doDetail.active_loaders} active / {doDetail.assigned_loaders} total)
             </p>
-            <div className="text-xs text-gray-600">Supervisor: {doDetail.supervisor_name || "Not assigned"}</div>
+            {doDetail.loader_names && doDetail.loader_names.length > 0 ? (
+              <p className="text-xs text-gray-600 truncate">
+                {doDetail.loader_names.slice(0, 2).join(", ")}
+                {doDetail.loader_names.length > 2 ? ` +${doDetail.loader_names.length - 2} more` : ""}
+              </p>
+            ) : (
+              <p className="text-xs text-gray-600">No loaders assigned</p>
+            )}
           </div>
-        )}
-      </CardContent>
-    </Card>
-  )
+          {/* Progress Bar */}
+          <div className="mb-2">
+            <Progress value={doDetail.progress} className="h-1.5 w-full" />
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
 
   const renderStatsTab = () => {
     if (!bayStats)
@@ -135,7 +164,6 @@ function BayDetailsContent() {
           <p className="text-sm text-gray-600">No bay statistics available</p>
         </div>
       )
-
     return (
       <div className="p-3">
         {/* Stats Cards - 2x2 grid responsive */}
@@ -155,8 +183,7 @@ function BayDetailsContent() {
               <div className="min-w-0">
                 <p className="text-xs text-gray-500">Tonnage</p>
                 <p className="text-xs sm:text-sm font-bold text-green-700 truncate">
-                  {Math.round(bayStats.total_tonnage_completed * 100) / 100}T/
-                  {Math.round(bayStats.total_tonnage_planned * 100) / 100}T
+                  {Math.round(bayStats.total_tonnage_completed * 100) / 100}T/{Math.round(bayStats.total_tonnage_planned * 100) / 100}T
                 </p>
               </div>
             </div>
@@ -180,7 +207,6 @@ function BayDetailsContent() {
             </div>
           </Card>
         </div>
-
         {/* Status Summary */}
         <div className="grid grid-cols-3 gap-2">
           <div className="bg-amber-50 p-2 sm:p-3 rounded-lg">
@@ -209,15 +235,14 @@ function BayDetailsContent() {
       activeTasks: bayDODetails.filter((d) => d.status === "in_progress"),
       completedTasks: bayDODetails.filter((d) => d.status === "completed"),
     }
-
     switch (activeTab) {
       case "all":
-        return <div className="p-3">{allTasks.map(renderTaskCard)}</div>
+        return <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">{allTasks.map(renderTaskCard)}</div>
       case "pending":
         return (
-          <div className="p-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
             {pendingTasks.length === 0 ? (
-              <div className="text-center py-8">
+              <div className="col-span-full text-center py-8">
                 <AlertCircle className="h-8 w-8 text-amber-600 mx-auto mb-2" />
                 <p className="text-sm text-gray-600">No pending tasks</p>
               </div>
@@ -228,9 +253,9 @@ function BayDetailsContent() {
         )
       case "active":
         return (
-          <div className="p-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
             {activeTasks.length === 0 ? (
-              <div className="text-center py-8">
+              <div className="col-span-full text-center py-8">
                 <PlayCircle className="h-8 w-8 text-blue-600 mx-auto mb-2" />
                 <p className="text-sm text-gray-600">No active tasks</p>
               </div>
@@ -241,9 +266,9 @@ function BayDetailsContent() {
         )
       case "completed":
         return (
-          <div className="p-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
             {completedTasks.length === 0 ? (
-              <div className="text-center py-8">
+              <div className="col-span-full text-center py-8">
                 <CheckCircle className="h-8 w-8 text-green-600 mx-auto mb-2" />
                 <p className="text-sm text-gray-600">No completed tasks</p>
               </div>
@@ -281,19 +306,17 @@ function BayDetailsContent() {
             </Button>
             <div className="flex items-center space-x-2 min-w-0">
               <MapPin className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600 flex-shrink-0" />
-              <h1 className="text-sm sm:text-lg font-bold text-gray-900">Bay {bayNumber}</h1>
+              <h1 className="text-sm sm:text-lg font-bold text-gray-900 truncate">Bay {bayNumber}</h1>
             </div>
           </div>
           <Badge variant="secondary" className="bg-blue-100 text-blue-800 text-xs flex-shrink-0 ml-2">
             <span className="hidden sm:inline">
-              {bayDODetails.length} Task{bayDODetails.length !== 1 ? "s" : ""} (
-              {format(new Date(selectedDate), "MMM dd, yyyy")})
+              {bayDODetails.length} Task{bayDODetails.length !== 1 ? "s" : ""} ({format(new Date(selectedDate), "MMM dd, yyyy")})
             </span>
             <span className="sm:hidden">{bayDODetails.length} Tasks</span>
           </Badge>
         </div>
       </div>
-
       {/* Tabs - Compact and responsive - Made Sticky */}
       <div className="bg-white border-b border-gray-200 px-2 sm:px-4 sticky top-[64px] z-10">
         <div className="flex justify-between py-2 gap-1">
@@ -311,11 +334,9 @@ function BayDetailsContent() {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`flex-1 px-1 sm:px-2 py-1 text-xs font-medium rounded transition-all text-center ${
-                activeTab === tab.key
-                  ? "bg-blue-100 text-blue-700 shadow-sm"
-                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-              }`}
+              className={`flex-1 px-1 sm:px-2 py-1 text-xs font-medium rounded transition-all text-center ${activeTab === tab.key
+                ? "bg-blue-100 text-blue-700 shadow-sm"
+                : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"}`}
             >
               <span className="block truncate">
                 {tab.label}
@@ -325,10 +346,8 @@ function BayDetailsContent() {
           ))}
         </div>
       </div>
-
       {/* Content */}
       <div className="pb-20">{renderTabContent()}</div>
-
       {/* Mobile Bottom Navigation */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
         <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
@@ -342,7 +361,6 @@ function BayDetailsContent() {
             <Package className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">DO</span>
           </button>
-
           <button
             onClick={() => {
               const currentDate = selectedDate || new Date().toISOString().split("T")[0]
@@ -353,7 +371,6 @@ function BayDetailsContent() {
             <UserPlus className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Supervisor</span>
           </button>
-
           <button
             onClick={() => {
               const currentDate = selectedDate || new Date().toISOString().split("T")[0]
@@ -364,7 +381,6 @@ function BayDetailsContent() {
             <MapPin className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Bay</span>
           </button>
-
           <button
             onClick={() => {
               const currentDate = selectedDate || new Date().toISOString().split("T")[0]
@@ -375,7 +391,6 @@ function BayDetailsContent() {
             <UserX className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Loader</span>
           </button>
-
           <button
             onClick={() => {
               const currentDate = selectedDate || new Date().toISOString().split("T")[0]

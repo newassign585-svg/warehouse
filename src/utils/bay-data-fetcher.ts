@@ -325,10 +325,7 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
       const utilizationRate = tasks.length > 0 ? Math.round((activeTasks / tasks.length) * 100) : 0
 
       // Calculate average loading time
-      const completedTasksWithTimes = allTasksInfo.filter((task) => 
-        task.status === "completed" && task.planned_start_time && task.last_activity
-      )
-      
+      const completedTasksWithTimes = allTasksInfo.filter((task) => task.status === "completed" && task.planned_start_time && task.last_activity)
       let avgLoadingTime: number | null = null
       if (completedTasksWithTimes.length > 0) {
         const totalLoadingTime = completedTasksWithTimes.reduce((total, task) => {
@@ -523,12 +520,16 @@ export async function fetchBayDetails(bayNumber: string, selectedDate: string): 
         }
       })
 
-      // Count loaders
-      const assignedLoaders = assignments.filter((a) => a?.status === "active").length
-      const activeLoaders = assignments.filter((a) => {
+      // Count loaders and extract names
+      const assignedLoadersCount = assignments.filter((a) => a?.status === "active").length
+      const activeLoadersCount = assignments.filter((a) => {
         const loader = normalizeSupabaseRelation(a?.loaders)
         return a?.status === "active" && loader?.status === "busy"
       }).length
+      const loaderNames: string[] = assignments
+        .filter((a) => a?.status === "active")
+        .map((a) => normalizeSupabaseRelation(a?.loaders)?.name || "Unknown Loader")
+        .filter(name => name !== "Unknown Loader") // Filter out unknown names
 
       // Calculate estimated completion
       let estimatedCompletion: string | null = null
@@ -568,8 +569,9 @@ export async function fetchBayDetails(bayNumber: string, selectedDate: string): 
         tonnage_planned: Math.round(tonnagePlanned * 100) / 100,
         tonnage_completed: Math.round(tonnageCompleted * 100) / 100,
         progress,
-        assigned_loaders: assignedLoaders,
-        active_loaders: activeLoaders,
+        assigned_loaders: assignedLoadersCount,
+        active_loaders: activeLoadersCount,
+        loader_names: loaderNames.length > 0 ? loaderNames : null, // Populate loader names
         loading_start_time: task.planned_start_time,
         estimated_completion: estimatedCompletion,
         last_activity: lastActivity,
@@ -646,18 +648,11 @@ export async function fetchBayStatsOverview(bayNumber: string, selectedDate: str
           }
         })
       })
-
-      const peakHour = Object.entries(hourlyActivity).reduce((max, [hour, count]) => 
-        count > max.count ? { hour, count } : max
-      , { hour: "", count: 0 })
-
+      const peakHour = Object.entries(hourlyActivity).reduce((max, [hour, count]) => count > max.count ? { hour, count } : max, { hour: "", count: 0 })
       peakUtilizationTime = peakHour.hour || null
     }
 
-    const efficiency = bayInfo.total_tonnage_planned > 0 
-      ? Math.round((bayInfo.total_tonnage_completed / bayInfo.total_tonnage_planned) * 100) 
-      : 0
-
+    const efficiency = bayInfo.total_tonnage_planned > 0 ? Math.round((bayInfo.total_tonnage_completed / bayInfo.total_tonnage_planned) * 100) : 0
     const currentUtilization = bayInfo.active_tasks > 0 ? 100 : 0
 
     return {
