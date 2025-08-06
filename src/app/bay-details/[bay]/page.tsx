@@ -361,7 +361,7 @@ function BayDetailsContent() {
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
           >
-            <Package className="h-4 w-4 mb-1" />
+            <MapPin className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Bay</span>
           </button>
 

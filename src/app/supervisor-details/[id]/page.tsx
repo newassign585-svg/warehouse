@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { ArrowLeft, Users, Package, Clock, CheckCircle, PlayCircle, AlertCircle, BarChart3, UserPlus, UserX, FileText } from "lucide-react"
+import { ArrowLeft, Users, Package, Clock, CheckCircle, PlayCircle, AlertCircle,MapPin, BarChart3, UserPlus, UserX, FileText } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { dateUtils } from "@/lib/utils"
 import { format } from "date-fns"
@@ -713,7 +713,7 @@ function SupervisorDetailsContent() {
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
           >
-            <Package className="h-4 w-4 mb-1" />
+            <MapPin className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Bay</span>
           </button>
 

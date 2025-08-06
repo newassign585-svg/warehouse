@@ -11,6 +11,7 @@ import {
   User, 
   Truck, 
   // Clock, 
+  MapPin,
   TrendingUp, 
   Activity, 
   Package,
@@ -428,7 +429,7 @@ function LoaderDetailsContent() {
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
           >
-            <Package className="h-4 w-4 mb-1" />
+            <MapPin className="h-4 w-4 mb-1" />
             <span className="text-[10px] font-medium">Bay</span>
           </button>
 

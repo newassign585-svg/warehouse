@@ -173,6 +173,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                       <div className="grid grid-cols-3 gap-2 items-center">
                         <p className="text-sm font-semibold text-gray-900 truncate">{task.vehicle_no || "N/A"}</p>
                         <div className="flex flex-col items-center gap-0.5">
+                          <span className="text-xs text-gray-500">{task.completed_tonnage}t</span>
                           <div className="flex items-center gap-1 w-full">
                             <div className="flex-1 bg-gray-200 rounded-full h-1.5">
                               <div 
@@ -182,10 +183,9 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                             </div>
                             <span className="text-xs text-indigo-600 font-medium">{task.progress}%</span>
                           </div>
-                          <span className="text-xs text-gray-500">{task.completed_tonnage}t</span>
                         </div>
                         <p className="text-xs text-orange-600 truncate text-right">
-                          {task.eta ? `ETA: ${task.eta}` : "ETA: N/A"}
+                          {task.eta ? `ETC: ${task.eta}` : "ETC: N/A"}
                         </p>
             </div>
 
@@ -214,13 +214,13 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                         {primaryTask?.vehicle_no || "No vehicle"}
                       </p>
                       <div className="flex flex-col items-center gap-0.5">
-                        <div className="flex items-center gap-1 w-full">
+                        {/* <div className="flex items-center gap-1 w-full">
                           <div className="flex-1 bg-gray-200 rounded-full h-1.5">
                             <div className="bg-gray-400 h-1.5 rounded-full w-0"></div>
                           </div>
                           <span className="text-xs text-gray-400 font-medium">0%</span>
                         </div>
-                        <span className="text-xs text-gray-400">0t</span>
+                        <span className="text-xs text-gray-400">0t</span> */}
                       </div>
                       <p className="text-xs text-gray-400 truncate text-right">
                         ETA: N/A

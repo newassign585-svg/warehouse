@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import { Users, ArrowLeft, History, Package, Building2, User, UserPlus, UserX, FileText } from "lucide-react"
+import { Users, ArrowLeft, History, Package, Building2, User, UserPlus, UserX,MapPin, FileText } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -332,6 +332,10 @@ function LoadingProgressPageContent() {
           vehicle_no,
           is_assigned,
           client:client_id (name),
+          notifications (
+            user_id,
+            users:user_id (id, name, phone_number)
+          ),
           loading_tasks!do_id (
             id,
             supervisor_id,
@@ -404,21 +408,37 @@ function LoadingProgressPageContent() {
           console.log("Found existing loading task ID", task.id, "for DO master ID", taskId)
           
         } else {
-          // No loading task exists - create a minimal task data structure
+          // No loading task exists - check notifications for supervisor info
+          let supervisorInfo = null
+          if ((doMasterCheck as any).notifications && (doMasterCheck as any).notifications.length > 0) {
+            const notification = (doMasterCheck as any).notifications[0]
+            if (notification.users) {
+              const supervisorData = Array.isArray(notification.users) 
+                ? notification.users[0] 
+                : notification.users
+              supervisorInfo = {
+                id: supervisorData.id,
+                name: supervisorData.name,
+                phone_number: supervisorData.phone_number
+              }
+            }
+          }
+
+          // Create a minimal task data structure
           setTaskData({
             id: doMasterCheck.id,
             loading_date: doMasterCheck.do_date || new Date().toISOString(),
             planned_start_time: new Date().toISOString(),
             planned_end_time: new Date().toISOString(),
             is_active: false,
-            supervisor_id: 0,
+            supervisor_id: supervisorInfo?.id || 0,
             do_master: {
               id: doMasterCheck.id,
               do_number: doMasterCheck.do_number,
               vehicle_no: doMasterCheck.vehicle_no,
               client: client,
             },
-            supervisor: null,
+            supervisor: supervisorInfo,
           } as TaskData)
         }
 
@@ -768,7 +788,7 @@ function LoadingProgressPageContent() {
                     : "bg-gradient-to-r from-red-400 to-pink-500"
                 }`}
               >
-                {taskData?.supervisor ? "🚛 In Progress" : "📋 Pending"}
+                {assignedLoaders.length>0 ? "🚛 In Progress" : "📋 Pending"}
               </div>
             </div>
           </div>
@@ -1435,7 +1455,7 @@ function LoadingProgressPageContent() {
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             >
-              <Package className="h-4 w-4 mb-1" />
+              <MapPin className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Bay</span>
             </button>
 
