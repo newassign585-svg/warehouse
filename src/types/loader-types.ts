@@ -61,6 +61,22 @@ export interface LoaderCardData {
   last_activity: string | null
 }
 
+// Compact loader data for grid view
+export interface CompactLoaderData {
+  loader_id: number
+  loader_name: string
+  bay_number: string | null
+  status: LoaderStatus
+  supervisor_name: string | null
+  vehicle_no: string | null
+  do_number: string | null
+  client_name: string | null
+  assigned_at: string | null
+  is_active: boolean
+  planned_end_time: string | null
+  task_id: number | null
+}
+
 export interface LoaderCurrentTask {
   task_id: number
   bay_number: string | null
@@ -141,6 +157,11 @@ export type TaskStatus = "pending" | "in_progress" | "completed" | "cancelled"
 
 // Component Props
 export interface LoaderTableProps {
+  searchQuery?: string
+  dateFilter?: string
+}
+
+export interface CompactLoaderTableProps {
   searchQuery?: string
   dateFilter?: string
 }

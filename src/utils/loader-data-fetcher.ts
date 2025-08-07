@@ -16,6 +16,22 @@ import type {
 import { PERFORMANCE_THRESHOLDS } from "../types/loader-types"
 import { normalizeSupabaseRelation, normalizeSupabaseArray } from "../types/database-schema"
 
+// Compact loader data for grid view
+export interface CompactLoaderData {
+  loader_id: number
+  loader_name: string
+  bay_number: string | null
+  status: LoaderStatus
+  supervisor_name: string | null
+  vehicle_no: string | null
+  do_number: string | null
+  client_name: string | null
+  assigned_at: string | null
+  is_active: boolean
+  planned_end_time: string | null
+  task_id: number | null
+}
+
 // Complete Supabase response interfaces for type safety
 interface LoaderResponse {
   id: number
@@ -87,16 +103,49 @@ interface SupabaseTaskHistoryResponse {
   }[]
 }
 
-export async function fetchLoaderDashboardData(selectedDate: string): Promise<LoaderCardData[]> {
+// New compact data fetcher for grid view
+export async function fetchCompactLoaderData(selectedDate: string): Promise<CompactLoaderData[]> {
   const supabase = createClientComponentClient()
 
   try {
-    console.log("🔍 Fetching loader data for date:", selectedDate)
+    console.log("🔍 Fetching compact loader data for date:", selectedDate)
 
-    // Fetch loader basic info first (simple query)
+    // Get all active loaders with their current task assignments for the selected date
     const { data: loadersData, error: loadersError } = await supabase
       .from("loaders")
-      .select("id, name, status, current_task_id, is_active")
+      .select(`
+        id,
+        name,
+        status,
+        is_active,
+        loading_task_assignments (
+          id,
+          loading_task_id,
+          assigned_at,
+          unassigned_at,
+          status,
+          loading_tasks (
+            id,
+            bay_number,
+            loading_date,
+            supervisor_id,
+            do_id,
+            planned_end_time,
+            users!loading_tasks_supervisor_id_fkey (
+              id,
+              name
+            ),
+            do_master (
+              id,
+              do_number,
+              vehicle_no,
+              client (
+                name
+              )
+            )
+          )
+        )
+      `)
       .eq("is_active", true)
       .order("name")
 
@@ -105,7 +154,107 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
       return []
     }
 
-    console.log("📋 Found loaders:", loadersData?.length || 0)
+    console.log("📋 Raw loaders data:", loadersData?.length || 0)
+
+    const compactData: CompactLoaderData[] = []
+
+    for (const loader of loadersData || []) {
+      // Find active assignment for the selected date
+      const activeAssignment = loader.loading_task_assignments?.find((assignment: any) => {
+        return assignment.status === 'active' && 
+               assignment.loading_tasks?.loading_date === selectedDate
+      })
+
+      const taskInfo = normalizeSupabaseRelation(activeAssignment?.loading_tasks)
+      const supervisor = normalizeSupabaseRelation(taskInfo?.users)
+      const doMaster = normalizeSupabaseRelation(taskInfo?.do_master)
+      const client = normalizeSupabaseRelation(doMaster?.client)
+
+      compactData.push({
+        loader_id: loader.id,
+        loader_name: loader.name,
+        bay_number: taskInfo?.bay_number || null,
+        status: loader.status as LoaderStatus,
+        supervisor_name: supervisor?.name || null,
+        vehicle_no: doMaster?.vehicle_no || null,
+        do_number: doMaster?.do_number || null,
+        client_name: client?.name || null,
+        assigned_at: activeAssignment?.assigned_at || null,
+        is_active: activeAssignment ? true : false,
+        planned_end_time: taskInfo?.planned_end_time || null,
+        task_id: taskInfo?.id || null
+      })
+    }
+
+    console.log("✅ Processed compact loader data:", compactData.length)
+    return compactData
+
+  } catch (error) {
+    console.error("❌ Error in fetchCompactLoaderData:", error)
+    return []
+  }
+}
+
+export async function fetchLoaderDashboardData(selectedDate: string): Promise<LoaderCardData[]> {
+  const supabase = createClientComponentClient()
+
+  try {
+    console.log("🔍 Fetching loader data for date:", selectedDate)
+
+    // Fetch loaders with their current task assignments for the selected date
+    const { data: loadersWithTasks, error: loadersError } = await supabase
+      .from("loaders")
+      .select(`
+        id,
+        name,
+        status,
+        current_task_id,
+        is_active,
+        loading_task_assignments!inner (
+          id,
+          loading_task_id,
+          assigned_at,
+          unassigned_at,
+          status,
+          loading_tasks!inner (
+            id,
+            bay_number,
+            loading_date,
+            supervisor_id,
+            do_id,
+            users!loading_tasks_supervisor_id_fkey (
+              id,
+              name
+            ),
+            do_master (
+              id,
+              do_number,
+              vehicle_no,
+              client (
+                name
+              )
+            )
+          )
+        )
+      `)
+      .eq("is_active", true)
+      .eq("loading_task_assignments.status", "active")
+      .eq("loading_task_assignments.loading_tasks.loading_date", selectedDate)
+      .order("name")
+
+    console.log("📋 Found loaders with tasks:", loadersWithTasks?.length || 0)
+
+    // Also fetch loaders without current tasks for the date
+    const { data: allLoaders, error: allLoadersError } = await supabase
+      .from("loaders")
+      .select("id, name, status, current_task_id, is_active")
+      .eq("is_active", true)
+      .order("name")
+
+    if (allLoadersError) {
+      console.error("Error fetching all loaders:", allLoadersError)
+      return []
+    }
 
     // Fetch contributions for selected date and recent period
     const dateStart = `${selectedDate}T00:00:00`
@@ -185,7 +334,7 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
     console.log(`📋 Found active assignments (filtered for ${selectedDate}):`, activeAssignments?.length || 0)
 
     // Process loader data
-    const loaderCards: LoaderCardData[] = (loadersData || []).map((loader: LoaderResponse) => {
+    const loaderCards: LoaderCardData[] = (allLoaders || []).map((loader: LoaderResponse) => {
       const loaderId = loader.id
       const loaderName = loader.name || `Loader ${loader.id}`
 

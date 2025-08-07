@@ -5,6 +5,7 @@ import LoadingTable from "@/components/loading-table"
 import SupervisorTable from "@/components/supervisor-table"
 import BayTable from "@/components/bay-table"
 import LoaderTable from "@/components/loader-table"
+import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
@@ -474,7 +475,7 @@ function LoadingDashboardContent() {
     } else if (activeBottomTab === "bay") {
       return <BayTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "loader") {
-      return <LoaderTable searchQuery={searchQuery} dateFilter={selectedDate} />
+      return <CompactLoaderTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "stats") {
       return <ComprehensiveStatsDashboard selectedDate={selectedDate} />
     }
