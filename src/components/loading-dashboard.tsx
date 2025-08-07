@@ -699,30 +699,30 @@ function LoadingDashboardContent() {
     // For Loading Supervisors, show main task tabs instead of bottom tabs
     if (!isWareHouseIncharge) {
       return (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
+          <div className="flex justify-around items-center max-w-full mx-auto gap-1">
             <button
               onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
                 activeTab === "all"
                   ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
               <Package className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">All</span>
+              <span className="text-[9px] font-medium leading-tight">All</span>
             </button>
 
             <button
               onClick={() => setActiveTabWithUrl("pending")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
                 activeTab === "pending"
                   ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
               <Clock className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Pending</span>
+              <span className="text-[9px] font-medium leading-tight">Pending</span>
               {notifications.length > 0 && (
                 <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
                   <span className="text-[8px] font-bold text-white">
@@ -734,26 +734,26 @@ function LoadingDashboardContent() {
 
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
                 activeTab === "active"
                   ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Active</span>
+              <span className="text-[9px] font-medium leading-tight">Active</span>
             </button>
 
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
                 activeTab === "completed"
                   ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
               }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Completed</span>
+              <span className="text-[9px] font-medium leading-tight">Completed</span>
             </button>
           </div>
         </div>
@@ -762,18 +762,18 @@ function LoadingDashboardContent() {
 
     // For Warehouse Incharge, show the original bottom navigation
     return (
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
-        <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
+        <div className="flex justify-around items-center max-w-full mx-auto gap-1">
           <button
             onClick={() => setActiveBottomTabWithUrl("do")}
-            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
               activeBottomTab === "do"
                 ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
             <Package className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">DO</span>
+            <span className="text-[9px] font-medium leading-tight">DO</span>
             {dashboardStats.totalDOs > 0 && (
               <div className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-r from-red-500 to-pink-600 rounded-full flex items-center justify-center shadow-lg">
                 <span className="text-[8px] font-bold text-white">
@@ -785,50 +785,50 @@ function LoadingDashboardContent() {
 
           <button
             onClick={() => setActiveBottomTabWithUrl("supervisor")}
-            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
               activeBottomTab === "supervisor"
                 ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
             <UserPlus className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Supervisor</span>
+            <span className="text-[9px] font-medium leading-tight text-center">Supervisor</span>
           </button>
 
           <button
             onClick={() => setActiveBottomTabWithUrl("bay")}
-            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
               activeBottomTab === "bay"
                 ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
             <MapPin className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Bay</span>
+            <span className="text-[9px] font-medium leading-tight">Bay</span>
           </button>
 
           <button
             onClick={() => setActiveBottomTabWithUrl("loader")}
-            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
               activeBottomTab === "loader"
                 ? "bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
             <Users className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Loader</span>
+            <span className="text-[9px] font-medium leading-tight">Loader</span>
           </button>
 
           <button
             onClick={() => setActiveBottomTabWithUrl("stats")}
-            className={`flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative ${
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
               activeBottomTab === "stats"
                 ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
                 : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
             }`}
           >
             <FileText className="h-4 w-4 mb-1" />
-            <span className="text-[10px] font-medium">Stats</span>
+            <span className="text-[9px] font-medium leading-tight">Stats</span>
           </button>
         </div>
       </div>
