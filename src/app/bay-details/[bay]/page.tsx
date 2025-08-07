@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from "react"
 import { useParams, useSearchParams, useRouter } from "next/navigation"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
+// import { Progress } from "@/components/ui/progress"
 import { Button } from "@/components/ui/button"
-import { ArrowLeft, MapPin, TrendingUp, Activity, Package, BarChart3, CheckCircle, PlayCircle, AlertCircle, UserPlus, UserX, FileText } from 'lucide-react'
+import { ArrowLeft, MapPin, TrendingUp, Activity, Package, BarChart3, UserPlus, UserX, FileText } from 'lucide-react'
 import { fetchBayDetails, fetchBayStatsOverview } from "@/utils/bay-data-fetcher"
 import type { BayDODetails, BayStatsOverview, TaskStatus } from "@/types/bay-types"
 import { format, intervalToDuration, formatDuration } from "date-fns"
@@ -94,65 +94,74 @@ function BayDetailsContent() {
     }
 
     return (
-      <Card key={doDetail.id} className="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-shadow mb-2">
-        <CardContent className="p-0">
-          <div className="flex items-start gap-2 sm:gap-3 mb-2">
-            {/* Colored Dot */}
-            <div className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0 mt-1", getDotColorClass(doDetail.status))}></div>
-            {/* Main Content Grid (3 columns) */}
-            <div className="grid grid-cols-3 flex-1 gap-x-2">
-              {/* Column 1: DO Number / Vehicle */}
-              <div className="col-span-1 min-w-0">
-                <p className="text-sm font-bold text-gray-900 truncate">{doDetail.do_number}</p>
-                <p className="text-xs text-gray-600 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
+      <div key={doDetail.id} className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+        {/* Status Dot at the very start */}
+        <div className={cn("w-3 h-3 rounded-full flex-shrink-0 mr-3 mt-1 shadow-sm", getDotColorClass(doDetail.status))}></div>
+        
+        {/* Main Content */}
+        <div className="flex-1 min-w-0">
+          <div className="space-y-2">
+            {/* Row 1: DO Number | Vehicle Number | Status */}
+            <div className="grid grid-cols-3 gap-2 items-center">
+              <div className="min-w-0">
+                <button
+                  onClick={() => router.push(`/loading-progress?id=${doDetail.id}`)}
+                  className="text-blue-600 hover:text-blue-800 font-semibold text-sm truncate block w-full text-left hover:underline"
+                >
+                  {doDetail.do_number}
+                </button>
               </div>
-              {/* Column 2: Client / Supervisor / Time Status */}
-              <div className="col-span-1 min-w-0">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
+              </div>
+              <div className="flex justify-end">
+                <Badge className={cn("text-xs px-2 py-1", getStatusColor(doDetail.status))}>
+                  {doDetail.status === "in_progress" ? "Active" : doDetail.status === "completed" ? "Done" : "Assigned"}
+                </Badge>
+              </div>
+            </div>
+
+            {/* Row 2: Client | Supervisor | Tonnage */}
+            <div className="grid grid-cols-3 gap-2 items-center text-sm">
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-gray-900 truncate">{doDetail.client_name || "No client"}</p>
+              </div>
+              <div className="min-w-0">
                 <p className="text-xs text-purple-700 truncate">
                   {doDetail.supervisor_name || "Not assigned"}
                 </p>
-                <p className={cn("text-xs truncate", {
-                  "text-purple-700": onTimeStatus === "Late",
-                  "text-gray-500": onTimeStatus === "On time",
-                })}>
-                  {onTimeStatus === "Late" ? `Late by ${lateByDuration}` : onTimeStatus}
-                </p>
               </div>
-              {/* Column 3: Status Badge / Tonnage / ETC */}
-              <div className="col-span-1 flex flex-col items-end text-right min-w-0">
-                <Badge className={cn("border-0 text-xs px-2 py-1 mb-1", getStatusColor(doDetail.status))}>
-                  {doDetail.status === "in_progress" ? "ACTIVE" : doDetail.status.toUpperCase()}
-                </Badge>
-                <p className="text-xs sm:text-sm font-bold text-green-700 truncate">
+              <div className="text-right">
+                <p className="text-sm font-bold text-blue-700">
                   {Math.round(doDetail.tonnage_completed * 100) / 100}T / {Math.round(doDetail.tonnage_planned * 100) / 100}T
                 </p>
+              </div>
+            </div>
+
+            {/* Row 3: Loaders | Time Status | ETC */}
+            <div className="grid grid-cols-3 gap-2 items-start text-sm">
+              <div className="min-w-0">
                 <p className="text-xs text-gray-600 truncate">
-                  {doDetail.estimated_completion ? `ETC: ${doDetail.estimated_completion}` : "ETC: N/A"}
+                  Loaders={doDetail.loader_names ? doDetail.loader_names.length : 0}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className={cn("text-xs truncate", {
+                  "text-red-600": onTimeStatus === "Late",
+                  "text-gray-500": onTimeStatus === "On time" || onTimeStatus === "N/A",
+                })}>
+                  {onTimeStatus === "Late" ? `Late by ${lateByDuration?.replace(/hours?/, 'h').replace(/minutes?/, 'm')}` : onTimeStatus}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-gray-600">
+                  ETC: {doDetail.estimated_completion ? new Date(doDetail.estimated_completion).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true }) : "N/A"}
                 </p>
               </div>
             </div>
           </div>
-          {/* Loaders Info */}
-          <div className="mb-2">
-            <p className="text-xs text-gray-500 mb-1">
-              Loaders ({doDetail.active_loaders} active / {doDetail.assigned_loaders} total)
-            </p>
-            {doDetail.loader_names && doDetail.loader_names.length > 0 ? (
-              <p className="text-xs text-gray-600 truncate">
-                {doDetail.loader_names.slice(0, 2).join(", ")}
-                {doDetail.loader_names.length > 2 ? ` +${doDetail.loader_names.length - 2} more` : ""}
-              </p>
-            ) : (
-              <p className="text-xs text-gray-600">No loaders assigned</p>
-            )}
-          </div>
-          {/* Progress Bar */}
-          <div className="mb-2">
-            <Progress value={doDetail.progress} className="h-1.5 w-full" />
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     )
   }
 
@@ -235,17 +244,39 @@ function BayDetailsContent() {
       activeTasks: bayDODetails.filter((d) => d.status === "in_progress"),
       completedTasks: bayDODetails.filter((d) => d.status === "completed"),
     }
+
+    const renderEmptyState = (icon: React.ReactNode, title: string, subtitle: string) => (
+      <div className="text-center py-12 text-gray-500 border border-gray-200 rounded-xl bg-gray-50">
+        {icon}
+        <p className="text-lg font-medium mb-2">{title}</p>
+        <p className="text-sm text-gray-400">{subtitle}</p>
+      </div>
+    )
+
     switch (activeTab) {
       case "all":
-        return <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">{allTasks.map(renderTaskCard)}</div>
+        return (
+          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
+            {allTasks.length === 0 ? (
+              renderEmptyState(
+                <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
+                "No all orders",
+                "All DOs will be shown here"
+              )
+            ) : (
+              allTasks.map(renderTaskCard)
+            )}
+          </div>
+        )
       case "pending":
         return (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
+          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
             {pendingTasks.length === 0 ? (
-              <div className="col-span-full text-center py-8">
-                <AlertCircle className="h-8 w-8 text-amber-600 mx-auto mb-2" />
-                <p className="text-sm text-gray-600">No pending tasks</p>
-              </div>
+              renderEmptyState(
+                <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
+                "No pending orders",
+                "New DOs will appear here when created"
+              )
             ) : (
               pendingTasks.map(renderTaskCard)
             )}
@@ -253,12 +284,13 @@ function BayDetailsContent() {
         )
       case "active":
         return (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
+          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
             {activeTasks.length === 0 ? (
-              <div className="col-span-full text-center py-8">
-                <PlayCircle className="h-8 w-8 text-blue-600 mx-auto mb-2" />
-                <p className="text-sm text-gray-600">No active tasks</p>
-              </div>
+              renderEmptyState(
+                <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
+                "No in-progress orders",
+                "Active loading operations will be shown here"
+              )
             ) : (
               activeTasks.map(renderTaskCard)
             )}
@@ -266,12 +298,13 @@ function BayDetailsContent() {
         )
       case "completed":
         return (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
+          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
             {completedTasks.length === 0 ? (
-              <div className="col-span-full text-center py-8">
-                <CheckCircle className="h-8 w-8 text-green-600 mx-auto mb-2" />
-                <p className="text-sm text-gray-600">No completed tasks</p>
-              </div>
+              renderEmptyState(
+                <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
+                "No completed orders",
+                "Finished loading operations will be listed here"
+              )
             ) : (
               completedTasks.map(renderTaskCard)
             )}
