@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { supabase } from "@/lib/supabaseClient"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
+// import { SupabaseDoMasterResponse, SupabaseNotificationResponse, User as DatabaseUser } from "@/types/database-schema"
 
 // Database interfaces with proper typing
 
@@ -409,17 +410,19 @@ function LoadingProgressPageContent() {
           
         } else {
           // No loading task exists - check notifications for supervisor info
-          let supervisorInfo = null
-          if ((doMasterCheck as any).notifications && (doMasterCheck as any).notifications.length > 0) {
-            const notification = (doMasterCheck as any).notifications[0]
-            if (notification.users) {
-              const supervisorData = Array.isArray(notification.users) 
-                ? notification.users[0] 
-                : notification.users
-              supervisorInfo = {
-                id: supervisorData.id,
-                name: supervisorData.name,
-                phone_number: supervisorData.phone_number
+          let supervisorInfo: { id: number; name: string | null; phone_number: string | null } | null = null
+          // Check if notifications exist and extract supervisor info safely
+          if ('notifications' in doMasterCheck && Array.isArray(doMasterCheck.notifications) && doMasterCheck.notifications.length > 0) {
+            const notification = doMasterCheck.notifications[0]
+            if ('users' in notification && notification.users) {
+              const users = notification.users
+              const supervisorData = Array.isArray(users) ? users[0] : users
+              if (supervisorData && 'id' in supervisorData && 'name' in supervisorData && 'phone_number' in supervisorData) {
+                supervisorInfo = {
+                  id: supervisorData.id as number,
+                  name: supervisorData.name as string | null,
+                  phone_number: supervisorData.phone_number as string | null
+                }
               }
             }
           }

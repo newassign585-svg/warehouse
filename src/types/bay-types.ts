@@ -63,6 +63,7 @@ export interface BayDODetails {
   tonnage_planned: number
   tonnage_completed: number
   progress: number
+  loader_names: string[] | null
   assigned_loaders: number
   active_loaders: number
   loading_start_time: string | null
