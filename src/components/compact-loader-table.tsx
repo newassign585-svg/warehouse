@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useEffect } from "react"
-import { useRouter } from "next/navigation"
+// import { useRouter } from "next/navigation"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { User, AlertCircle } from "lucide-react"
@@ -30,7 +30,7 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
   const [loaderData, setLoaderData] = useState<CompactLoaderData[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const router = useRouter()
+  // const router = useRouter()
 
   useEffect(() => {
     const loadLoaderData = async () => {
@@ -80,10 +80,10 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
 
 
 
-  const handleRowClick = (loaderId: number) => {
-    const currentDate = dateFilter || new Date().toISOString().split('T')[0]
-    router.push(`/loader-details/${loaderId}?date=${currentDate}`)
-  }
+  // const handleRowClick = (loaderId: number) => {
+  //   const currentDate = dateFilter || new Date().toISOString().split('T')[0]
+  //   router.push(`/loader-details/${loaderId}?date=${currentDate}`)
+  // }
 
   if (loading) {
     return (
@@ -122,8 +122,9 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
   }
 
   return (
-    <div className="divide-y divide-gray-100">
-      {filteredData.map((loader) => (
+    <div className="bg-white min-h-screen">
+      <div className="divide-y divide-gray-100">
+        {filteredData.map((loader) => (
         <Link
           key={loader.loader_id}
           href={`/loader-details/${loader.loader_id}?date=${dateFilter || new Date().toISOString().split('T')[0]}`}
@@ -176,7 +177,8 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
             </div>
           </div>
         </Link>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
