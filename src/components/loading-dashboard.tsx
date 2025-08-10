@@ -7,6 +7,7 @@ import BayTable from "@/components/bay-table"
 // import LoaderTable from "@/components/loader-table"
 import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
+import PWAInstallPrompt from "@/components/pwa-install-prompt"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
@@ -1302,6 +1303,9 @@ function LoadingDashboardContent() {
 
           {/* Mobile Bottom Navigation */}
           {renderMobileBottomNav()}
+          
+          {/* PWA Install Prompt */}
+          <PWAInstallPrompt />
         </div>
       </main>
     </div>
