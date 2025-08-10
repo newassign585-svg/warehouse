@@ -4,7 +4,7 @@ import DashboardHeader from "@/components/dashboard-header"
 import LoadingTable from "@/components/loading-table"
 import SupervisorTable from "@/components/supervisor-table"
 import BayTable from "@/components/bay-table"
-import LoaderTable from "@/components/loader-table"
+// import LoaderTable from "@/components/loader-table"
 import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import Sidebar from "@/components/sidebar"
@@ -845,7 +845,7 @@ function LoadingDashboardContent() {
         <div className="relative h-full">
           <div className="h-full overflow-auto">
             <div className="max-w-full mx-auto">
-              <div className="bg-white border-b border-gray-200 shadow-sm">
+              <div className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
                 <DashboardHeader
                   title={isWareHouseIncharge ? "Warehouse Dashboard" : "Loading Dashboard"}
                   notificationCount={notifications.length}
@@ -857,7 +857,7 @@ function LoadingDashboardContent() {
                 {/* Top Level Tabs */}
                 {renderTopLevelTabs()}
 
-                <div className="bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden">
+                <div className="bg-white border border-gray-200 rounded-2xl shadow-lg">
                   <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
                     <h2 className="text-2xl font-bold mb-2">
                       {isWareHouseIncharge ? "Warehouse Overview" : "Dashboard Overview"}
@@ -868,10 +868,108 @@ function LoadingDashboardContent() {
                         : "Manage your loading operations efficiently"}
                     </p>
                   </div>
-                  <div className="p-6">
-                    <div className="space-y-6">
+                   <div className="p-0">
+                     <div className="space-y-6">
+                       {/* Sticky Controls for each bottomTab, matching bay behavior */}
+                       <div className="sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 p-6">
+                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                           <div className="flex items-center gap-3">
+                             <div className="relative">
+                               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                               <Input
+                                 placeholder="Search by vehicle number or supervisor..."
+                                 value={searchQuery}
+                                 onChange={(e) => setSearchQuery(e.target.value)}
+                                 className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
+                               />
+                             </div>
+                             {isWareHouseIncharge && (
+                               <Popover>
+                                 <PopoverTrigger asChild>
+                                   <Button
+                                     variant="outline"
+                                     size="sm"
+                                     className={cn(
+                                       "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
+                                       !selectedDate && "text-muted-foreground"
+                                     )}
+                                   >
+                                     <CalendarIcon className="mr-1 h-3 w-3" />
+                                     <span className="text-xs">
+                                       {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                                     </span>
+                                   </Button>
+                                 </PopoverTrigger>
+                                 <PopoverContent className="w-auto p-0" align="start">
+                                   <CalendarComponent
+                                     mode="single"
+                                     selected={selectedDate ? new Date(selectedDate) : undefined}
+                                     onSelect={(date) => {
+                                       if (date) {
+                                         const dateStr = dateUtils.dateToLocalString(date)
+                                         setSelectedDateWithUrl(dateStr)
+                                       }
+                                     }}
+                                     disabled={(date) => 
+                                       date > new Date() || date < new Date("1900-01-01")
+                                     }
+                                     initialFocus
+                                   />
+                                 </PopoverContent>
+                               </Popover>
+                             )}
+                           </div>
+                           {/* Subfilters only on DO/all */}
+                           {isWareHouseIncharge && activeBottomTab === "do" && activeTab === "all" && (
+                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
+                               <button
+                                 onClick={() => setAssignedSubFilterWithUrl("all")}
+                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                   assignedSubFilter === "all"
+                                     ? "bg-white text-gray-900 shadow-sm"
+                                     : "text-gray-600 hover:text-gray-900"
+                                 }`}
+                               >
+                                 All
+                               </button>
+                               <button
+                                 onClick={() => setAssignedSubFilterWithUrl("not-picked")}
+                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                   assignedSubFilter === "not-picked"
+                                     ? "bg-red-100 text-red-700 shadow-sm"
+                                     : "text-gray-600 hover:text-gray-900"
+                                 }`}
+                               >
+                                 New ({dashboardStats.newTasks})
+                               </button>
+                               <button
+                                 onClick={() => setAssignedSubFilterWithUrl("progress")}
+                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                   assignedSubFilter === "progress"
+                                     ? "bg-blue-100 text-blue-700 shadow-sm"
+                                     : "text-gray-600 hover:text-gray-900"
+                                 }`}
+                               >
+                                 Active ({dashboardStats.inProgressLoading})
+                               </button>
+                               <button
+                                 onClick={() => setAssignedSubFilterWithUrl("completed")}
+                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
+                                   assignedSubFilter === "completed"
+                                     ? "bg-green-100 text-green-700 shadow-sm"
+                                     : "text-gray-600 hover:text-gray-900"
+                                 }`}
+                               >
+                                 Completed ({dashboardStats.completedLoading})
+                               </button>
+                             </div>
+                           )}
+                         </div>
+                       </div>
                       {renderStatsCards()}
-                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                      {/* Duplicate sticky controls removed - unified controls are rendered above */}
+                      {false && (
+                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 py-3 px-4 -mx-4">
                         <div className="flex items-center gap-3">
                           {/* Search Bar */}
                           <div className="relative">
@@ -998,6 +1096,7 @@ function LoadingDashboardContent() {
                           </Popover>
                         </div>
                       </div>
+                      )}
                       {renderTabContent()}
                     </div>
                   </div>

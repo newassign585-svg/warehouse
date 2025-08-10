@@ -158,11 +158,22 @@ export async function fetchCompactLoaderData(selectedDate: string): Promise<Comp
 
     const compactData: CompactLoaderData[] = []
 
+    // Minimal type to safely inspect assignment shape without using `any`
+    type AssignmentForSelectedDate = {
+      status: string
+      assigned_at?: string | null
+      loading_tasks?: { loading_date: string | null } | { loading_date: string | null }[] | null
+    }
+
     for (const loader of loadersData || []) {
       // Find active assignment for the selected date
-      const activeAssignment = loader.loading_task_assignments?.find((assignment: any) => {
-        return assignment.status === 'active' && 
-               assignment.loading_tasks?.loading_date === selectedDate
+      const activeAssignment = loader.loading_task_assignments?.find((assignment: AssignmentForSelectedDate) => {
+        const loadingTasks = assignment.loading_tasks
+        const loadingDate = Array.isArray(loadingTasks)
+          ? loadingTasks[0]?.loading_date
+          : loadingTasks?.loading_date
+
+        return assignment.status === "active" && loadingDate === selectedDate
       })
 
       const taskInfo = normalizeSupabaseRelation(activeAssignment?.loading_tasks)
@@ -202,7 +213,7 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
     console.log("🔍 Fetching loader data for date:", selectedDate)
 
     // Fetch loaders with their current task assignments for the selected date
-    const { data: loadersWithTasks, error: loadersError } = await supabase
+    const { data: loadersWithTasks } = await supabase
       .from("loaders")
       .select(`
         id,
