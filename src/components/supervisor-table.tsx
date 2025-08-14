@@ -115,16 +115,19 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
     <div className="bg-white min-h-screen">
       <div className="divide-y divide-gray-100">
         {filteredData.map((supervisor) => {
-        // Handle multiple vehicles display
-        const vehicles = supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 
+        // Handle multiple vehicles display with strict typing
+        type VehicleItem = SupervisorTaskData["allActiveVehicles"][number]
+        const vehicles: VehicleItem[] = supervisor.allActiveVehicles && supervisor.allActiveVehicles.length > 0 
           ? supervisor.allActiveVehicles 
           : [{
               vehicleNo: supervisor.currentVehicle,
               doNumber: supervisor.currentDoNumber,
               status: supervisor.status,
-              eta: supervisor.eta,
               progress: supervisor.progress,
-              bayNo: supervisor.bay // Use supervisor's bay as fallback
+              clientName: supervisor.clientName,
+              eta: supervisor.eta,
+              bayNo: supervisor.bay,
+              loaderNames: [] as string[],
             }]
 
         return (
@@ -166,7 +169,7 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
                     </p>
                   </div>
                   
-                  {/* Row 2: Bay Number | DO Number | Empty */}
+                  {/* Row 2: Bay Number | DO Number | Loader count */}
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <p className="text-xs text-gray-500 truncate">
                       {vehicle.bayNo ? `Bay: ${vehicle.bayNo}` : `Bay: ${supervisor.bay}`}
@@ -174,8 +177,10 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
                     <p className="text-xs text-purple-600 truncate text-center">
                       {vehicle.doNumber || "N/A"}
                     </p>
-                    <p className="text-xs text-gray-400 truncate text-right">
-                      {/* Empty space */}
+                    <p className="text-xs text-gray-500 truncate text-right">
+                      {vehicle.loaderNames && vehicle.loaderNames.length > 0
+                        ? `Loaders=${vehicle.loaderNames.length}`
+                        : "Loaders=0"}
                     </p>
                   </div>
                 </div>

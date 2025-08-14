@@ -198,8 +198,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                           {task.supervisor_name || "N/A"}
                         </p>
                         <p className="text-xs text-gray-500 truncate text-right">
-                          {task.assigned_loaders?.slice(0, 2).map(loader => loader.name).join(", ") || "No loaders"}
-                          {task.assigned_loaders && task.assigned_loaders.length > 2 && ` +${task.assigned_loaders.length - 2}`}
+                         Loaders= {task.assigned_loaders?.length|| "No loaders"}
                         </p>
                   </div>
                   </div>
@@ -252,7 +251,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                       ? `Next: ${bay.next_truck}` 
                       : bay.trucks_in_queue > 0 
                         ? `${bay.trucks_in_queue} truck(s) in queue`
-                        : "Nothing to schedule"
+                        : "Nothing Assigned"
                     }
                 </p>
                 {bay.next_do_number && (

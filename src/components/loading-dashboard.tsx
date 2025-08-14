@@ -875,10 +875,10 @@ function LoadingDashboardContent() {
                        <div className="sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 p-6">
                          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
                            <div className="flex items-center gap-3">
-                             <div className="relative">
+                              <div className="relative">
                                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                               <Input
-                                 placeholder="Search by vehicle number or supervisor..."
+                                <Input
+                                  placeholder={activeBottomTab === "loader" ? "Search by loader..." : "Search by vehicle number or supervisor..."}
                                  value={searchQuery}
                                  onChange={(e) => setSearchQuery(e.target.value)}
                                  className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
@@ -1112,7 +1112,7 @@ function LoadingDashboardContent() {
                     <div className="relative flex-1">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
                       <Input
-                        placeholder="Search by vehicle or supervisor..."
+                        placeholder={activeBottomTab === "loader" ? "Search by loader..." : "Search by vehicle or supervisor..."}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="pl-10 rounded-xl border-2 border-gray-200 bg-white"

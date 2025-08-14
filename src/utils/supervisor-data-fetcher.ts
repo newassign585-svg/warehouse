@@ -39,6 +39,7 @@ export type SupervisorTaskData = {
     clientName: string
     eta: string | null
     bayNo: string | null
+    loaderNames: string[]
   }>
 }
 
@@ -287,6 +288,13 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           }
         }
 
+        const loaderNames: string[] = assignments
+          .map((a) => {
+            const loader = normalizeSupabaseRelation(a?.loaders)
+            return loader?.name as string | undefined
+          })
+          .filter((n): n is string => Boolean(n))
+
         return {
           vehicleNo: doMaster?.vehicle_no || "N/A",
           doNumber: doMaster?.do_number || "N/A",
@@ -294,7 +302,8 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           progress,
           clientName: client?.name || "N/A",
           eta: vehicleEta,
-          bayNo: task.bay_number || null
+          bayNo: task.bay_number || null,
+          loaderNames
         }
       })
 

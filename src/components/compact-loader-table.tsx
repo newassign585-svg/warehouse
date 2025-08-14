@@ -58,15 +58,14 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
     loadLoaderData()
   }, [dateFilter])
 
-  // Filter data based on search query
-  const filteredData = loaderData.filter(loader => 
-    loader.loader_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    loader.vehicle_no?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    loader.do_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    loader.client_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    loader.supervisor_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    loader.bay_number?.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+  // Filter ONLY by loader name and vehicle number (per dashboard loader tab requirement)
+  const filteredData = loaderData.filter(loader => {
+    const q = searchQuery.toLowerCase()
+    return (
+      loader.loader_name.toLowerCase().includes(q) ||
+      (loader.vehicle_no || "").toLowerCase().includes(q)
+    )
+  })
 
   const getStatusColor = (status: string, isActive: boolean) => {
     // Simple active/inactive color scheme
