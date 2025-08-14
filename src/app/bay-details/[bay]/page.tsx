@@ -112,19 +112,19 @@ function BayDetailsContent() {
                 </button>
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-900 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
+                <p className="text-xs text-gray-600 truncate">{doDetail.vehicle_no || "No vehicle"}</p>
               </div>
               <div className="flex justify-end">
-                <Badge className={cn("text-xs px-2 py-1", getStatusColor(doDetail.status))}>
+                <Badge className={cn("text-xs px-2 py-0.5", getStatusColor(doDetail.status))}>
                   {doDetail.status === "in_progress" ? "Active" : doDetail.status === "completed" ? "Done" : "Assigned"}
                 </Badge>
               </div>
             </div>
 
             {/* Row 2: Client | Supervisor | Tonnage */}
-            <div className="grid grid-cols-3 gap-2 items-center text-sm">
+            <div className="grid grid-cols-3 gap-2 items-center">
               <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-900 truncate">{doDetail.client_name || "No client"}</p>
+                <p className="text-xs text-gray-600 truncate">{doDetail.client_name || "No client"}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-xs text-purple-700 truncate">
@@ -132,14 +132,14 @@ function BayDetailsContent() {
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-sm font-bold text-blue-700">
+                <p className="text-xs text-indigo-600 truncate">
                   {Math.round(doDetail.tonnage_completed * 100) / 100}T / {Math.round(doDetail.tonnage_planned * 100) / 100}T
                 </p>
               </div>
             </div>
 
             {/* Row 3: Loaders | Time Status | ETC */}
-            <div className="grid grid-cols-3 gap-2 items-start text-sm">
+            <div className="grid grid-cols-3 gap-2 items-start">
               <div className="min-w-0">
                 <p className="text-xs text-gray-600 truncate">
                   Loaders={doDetail.loader_names ? doDetail.loader_names.length : 0}
@@ -154,8 +154,12 @@ function BayDetailsContent() {
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs text-gray-600">
-                  ETC: {doDetail.estimated_completion ? new Date(doDetail.estimated_completion).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true }) : "N/A"}
+                <p className="text-xs">
+                  {doDetail.status === "in_progress" && doDetail.estimated_completion ? (
+                    <span className="text-orange-600">ETC: {new Date(doDetail.estimated_completion).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })}</span>
+                  ) : (
+                    <span className="text-gray-400">ETC: N/A</span>
+                  )}
                 </p>
               </div>
             </div>
@@ -256,7 +260,7 @@ function BayDetailsContent() {
     switch (activeTab) {
       case "all":
         return (
-          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
+          <div className="block lg:hidden divide-y divide-gray-100 px-0">
             {allTasks.length === 0 ? (
               renderEmptyState(
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
@@ -270,7 +274,7 @@ function BayDetailsContent() {
         )
       case "pending":
         return (
-          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
+          <div className="block lg:hidden divide-y divide-gray-100 px-0">
             {pendingTasks.length === 0 ? (
               renderEmptyState(
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
@@ -284,7 +288,7 @@ function BayDetailsContent() {
         )
       case "active":
         return (
-          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
+          <div className="block lg:hidden divide-y divide-gray-100 px-0">
             {activeTasks.length === 0 ? (
               renderEmptyState(
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
@@ -298,7 +302,7 @@ function BayDetailsContent() {
         )
       case "completed":
         return (
-          <div className="block lg:hidden space-y-4 px-2 sm:px-0">
+          <div className="block lg:hidden divide-y divide-gray-100 px-0">
             {completedTasks.length === 0 ? (
               renderEmptyState(
                 <Package className="h-16 w-16 mx-auto mb-4 text-gray-300" />,
@@ -380,7 +384,7 @@ function BayDetailsContent() {
         </div>
       </div>
       {/* Content */}
-      <div className="pb-20">{renderTabContent()}</div>
+      <div className="pt-2 pb-20">{renderTabContent()}</div>
       {/* Mobile Bottom Navigation */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
         <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
