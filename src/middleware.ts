@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server"
 // Define protected routes and their required roles
 const protectedRoutes: { [key: string]: string[] } = {
   "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
+  "/spectator": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
   "/create-do": ["do_supervisor", "admin"],
   "/do-management": ["do_supervisor", "admin"],
   "/loading-form": ["loading_supervisor", "admin"],

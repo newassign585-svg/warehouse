@@ -49,26 +49,26 @@ vehiclesWorkedOn: string[]
 }
 
 function LoaderDetailsContent() {
-const params = useParams()
-const router = useRouter()
-const searchParams = useSearchParams()
-const loaderId = params.loaderId as string
-const [activeTab, setActiveTab] = useState("all")
+  const params = useParams()
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const loaderId = params.loaderId as string
+  const [activeTab, setActiveTab] = useState("all")
 const [loaderData, setLoaderData] = useState<LoaderDetailData | null>(null)
-const [loading, setLoading] = useState(true)
-const [selectedDate] = useState<string>(() => {
-const urlDate = searchParams.get("date")
-if (urlDate) return urlDate
+  const [loading, setLoading] = useState(true)
+  const [selectedDate] = useState<string>(() => {
+    const urlDate = searchParams.get("date")
+    if (urlDate) return urlDate
 return dateUtils.getCurrentLocalDate()
-})
+  })
 const supabase = createClientComponentClient()
 
-useEffect(() => {
-if (!loaderId) return
+  useEffect(() => {
+    if (!loaderId) return
 
 const fetchLoaderDetails = async () => {
-  setLoading(true)
-  try {
+      setLoading(true)
+      try {
     console.log("🔍 Fetching loader details for ID:", loaderId, "Date:", selectedDate)
     // Fetch loader basic info
     const { data: loader, error: loaderError } = await supabase
@@ -275,12 +275,12 @@ const fetchLoaderDetails = async () => {
       completedTasks,
       stats,
     })
-  } catch (error) {
+      } catch (error) {
     console.error("Error fetching loader details:", error)
-  } finally {
-    setLoading(false)
-  }
-}
+      } finally {
+        setLoading(false)
+      }
+    }
 fetchLoaderDetails()
 }, [loaderId, selectedDate, supabase])
 
@@ -415,14 +415,14 @@ return (
       </div>
     </div>
   </div>
-)
+  )
 }
 
-const renderStatsTab = () => {
+  const renderStatsTab = () => {
 if (!loaderData) return null
 const { stats } = loaderData
-return (
-  <div className="p-3">
+    return (
+      <div className="p-3">
     {/* Stats Cards - Keep 2x2 grid but responsive */}
     <div className="grid grid-cols-2 gap-2 sm:gap-3 mb-4">
       <Card className="p-2 sm:p-3">
@@ -431,9 +431,9 @@ return (
           <div className="min-w-0">
             <p className="text-xs text-gray-500">Total Tasks</p>
             <p className="text-sm sm:text-lg font-bold text-gray-900">{stats.totalTasks}</p>
-          </div>
-        </div>
-      </Card>
+              </div>
+            </div>
+          </Card>
       <Card className="p-2 sm:p-3">
         <div className="flex items-center space-x-1 sm:space-x-2">
           <Package className="h-4 w-4 sm:h-5 sm:w-5 text-green-600 flex-shrink-0" />
@@ -441,29 +441,29 @@ return (
             <p className="text-xs text-gray-500">Output</p>
             <p className="text-xs sm:text-sm font-bold text-green-700 truncate">
               {stats.totalCompletedTonnage}T
-            </p>
-          </div>
-        </div>
-      </Card>
+                </p>
+              </div>
+            </div>
+          </Card>
       <Card className="p-2 sm:p-3">
         <div className="flex items-center space-x-1 sm:space-x-2">
           <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600 flex-shrink-0" />
           <div className="min-w-0">
             <p className="text-xs text-gray-500">Efficiency</p>
             <p className="text-sm sm:text-lg font-bold text-emerald-700">{stats.averageEfficiency}%</p>
-          </div>
-        </div>
-      </Card>
+              </div>
+            </div>
+          </Card>
       <Card className="p-2 sm:p-3">
         <div className="flex items-center space-x-1 sm:space-x-2">
           <Truck className="h-4 w-4 sm:h-5 sm:w-5 text-amber-600 flex-shrink-0" />
           <div className="min-w-0">
             <p className="text-xs text-gray-500">Vehicles</p>
             <p className="text-xs sm:text-sm font-bold text-amber-700 truncate">{stats.vehiclesWorkedOn.length}</p>
-          </div>
+              </div>
+            </div>
+          </Card>
         </div>
-      </Card>
-    </div>
 
     {/* Vehicle List */}
     {stats.vehiclesWorkedOn.length > 0 && (
@@ -476,7 +476,7 @@ return (
             </Badge>
           ))}
         </div>
-      </div>
+          </div>
     )}
 
     {/* Status Summary */}
@@ -484,17 +484,17 @@ return (
       <div className="bg-blue-50 p-2 sm:p-3 rounded-lg">
         <p className="text-xs text-blue-600 mb-1">Active</p>
         <p className="text-lg sm:text-xl font-bold text-blue-700">{stats.activeTasks}</p>
-      </div>
+          </div>
       <div className="bg-green-50 p-2 sm:p-3 rounded-lg">
         <p className="text-xs text-green-600 mb-1">Completed</p>
         <p className="text-lg sm:text-xl font-bold text-green-700">{stats.completedTasks}</p>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
-)
-}
+    )
+  }
 
-const renderTabContent = () => {
+  const renderTabContent = () => {
 if (!loaderData) return null
 const { allTasks, activeTasks, completedTasks } = loaderData
 
@@ -506,8 +506,8 @@ const renderEmptyState = (icon: React.ReactNode, title: string, subtitle: string
   </div>
 )
 
-switch (activeTab) {
-  case "all":
+    switch (activeTab) {
+      case "all":
     return (
       <div className="block lg:hidden divide-y divide-gray-100 px-0">
         {allTasks.length === 0 ? (
@@ -522,7 +522,7 @@ switch (activeTab) {
       </div>
     )
   case "active":
-    return (
+        return (
       <div className="block lg:hidden divide-y divide-gray-100 px-0">
         {activeTasks.length === 0 ? (
           renderEmptyState(
@@ -532,11 +532,11 @@ switch (activeTab) {
           )
         ) : (
           activeTasks.map(renderTaskCard)
-        )}
-      </div>
-    )
+            )}
+          </div>
+        )
   case "completed":
-    return (
+        return (
       <div className="block lg:hidden divide-y divide-gray-100 px-0">
         {completedTasks.length === 0 ? (
           renderEmptyState(
@@ -546,64 +546,64 @@ switch (activeTab) {
           )
         ) : (
           completedTasks.map(renderTaskCard)
-        )}
+            )}
+          </div>
+        )
+      case "stats":
+        return renderStatsTab()
+      default:
+        return null
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-500">Loading loader details...</p>
+        </div>
       </div>
     )
-  case "stats":
-    return renderStatsTab()
-  default:
-    return null
-}
-}
-
-if (loading) {
-return (
-  <div className="flex justify-center items-center min-h-screen">
-    <div className="text-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-      <p className="text-gray-500">Loading loader details...</p>
-    </div>
-  </div>
-)
-}
+  }
 
 if (!loaderData) {
-return (
+    return (
   <div className="text-center py-16 px-4">
-    <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
-    <h3 className="text-lg font-semibold text-gray-800 mb-2">Loader Not Found</h3>
-    <p className="text-gray-500 text-sm mb-4">Could not load loader details</p>
-    <Button
+        <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
+        <h3 className="text-lg font-semibold text-gray-800 mb-2">Loader Not Found</h3>
+        <p className="text-gray-500 text-sm mb-4">Could not load loader details</p>
+        <Button
       onClick={() => {
         const currentDate = selectedDate || new Date().toISOString().split("T")[0]
         router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
       }}
-      variant="outline"
-    >
-      <ArrowLeft className="h-4 w-4 mr-2" />
-      Go Back
-    </Button>
-  </div>
-)
-}
+          variant="outline"
+        >
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          Go Back
+        </Button>
+      </div>
+    )
+  }
 
-return (
-<div className="min-h-screen bg-gray-50">
+  return (
+    <div className="min-h-screen bg-gray-50">
   {/* Responsive Header - Made Sticky */}
   <div className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3 sticky top-0 z-20">
-    <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between">
       <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
-        <Button
+            <Button
           onClick={() => {
             const currentDate = selectedDate || new Date().toISOString().split("T")[0]
             router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
           }}
-          variant="ghost"
-          size="sm"
+              variant="ghost"
+              size="sm"
           className="p-2 flex-shrink-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
         <div className="flex items-center space-x-2 min-w-0">
           <User className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600 flex-shrink-0" />
           <h1 className="text-sm sm:text-lg font-bold text-gray-900 truncate">{loaderData.loaderName}</h1>
@@ -612,11 +612,11 @@ return (
       <Badge variant="secondary" className="bg-blue-100 text-blue-800 text-xs flex-shrink-0 ml-2">
         <span className="hidden sm:inline">
           {loaderData.stats.totalTasks} Tasks ({format(new Date(selectedDate), "MMM dd, yyyy")})
-        </span>
+                </span>
         <span className="sm:hidden">{loaderData.stats.totalTasks} Tasks</span>
       </Badge>
-    </div>
-  </div>
+              </div>
+            </div>
   {/* Tabs - Compact and responsive - Made Sticky */}
   <div className="bg-white border-b border-gray-200 px-2 sm:px-4 sticky top-[64px] z-10">
     <div className="flex justify-between py-2 gap-1">
@@ -624,82 +624,82 @@ return (
         { key: "all", label: "All", count: loaderData.allTasks.length },
         { key: "active", label: "Active", count: loaderData.activeTasks.length },
         { key: "completed", label: "Completed", count: loaderData.completedTasks.length },
-        { key: "stats", label: "Stats", count: null },
-      ].map((tab) => (
-        <button
-          key={tab.key}
-          onClick={() => setActiveTab(tab.key)}
+            { key: "stats", label: "Stats", count: null },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
           className={`flex-1 px-1 sm:px-2 py-1 text-xs font-medium rounded transition-all text-center ${activeTab === tab.key
-            ? "bg-blue-100 text-blue-700 shadow-sm"
+                  ? "bg-blue-100 text-blue-700 shadow-sm"
             : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"}`}
-        >
+            >
           <span className="block truncate">
-            {tab.label}
+              {tab.label}
             {tab.count !== null && <span className="ml-0.5 text-xs">({tab.count})</span>}
           </span>
-        </button>
-      ))}
-    </div>
-  </div>
-  {/* Content */}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* Content */}
   <div className="pt-2 pb-20">{renderTabContent()}</div>
-  {/* Mobile Bottom Navigation */}
-  <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
-    <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
-      <button
-        onClick={() => {
-          const currentDate = selectedDate || new Date().toISOString().split("T")[0]
-          router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
-        }}
-        className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-      >
-        <Package className="h-4 w-4 mb-1" />
-        <span className="text-[10px] font-medium">DO</span>
-      </button>
-      <button
-        onClick={() => {
-          const currentDate = selectedDate || new Date().toISOString().split("T")[0]
-          router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
-        }}
-        className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-      >
-        <UserPlus className="h-4 w-4 mb-1" />
-        <span className="text-[10px] font-medium">Supervisor</span>
-      </button>
-      <button
-        onClick={() => {
-          const currentDate = selectedDate || new Date().toISOString().split("T")[0]
-          router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
-        }}
-        className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-      >
-        <MapPin className="h-4 w-4 mb-1" />
-        <span className="text-[10px] font-medium">Bay</span>
-      </button>
-      <button
-        onClick={() => {
-          const currentDate = selectedDate || new Date().toISOString().split("T")[0]
-          router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
-        }}
+      {/* Mobile Bottom Navigation */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
+        <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">DO</span>
+          </button>
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <UserPlus className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Supervisor</span>
+          </button>
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <MapPin className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Bay</span>
+          </button>
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
+            }}
         className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
-      >
+          >
         <Users className="h-4 w-4 mb-1" />
-        <span className="text-[10px] font-medium">Loader</span>
-      </button>
-      <button
-        onClick={() => {
-          const currentDate = selectedDate || new Date().toISOString().split("T")[0]
-          router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
-        }}
-        className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-      >
-        <FileText className="h-4 w-4 mb-1" />
-        <span className="text-[10px] font-medium">Stats</span>
-      </button>
+            <span className="text-[10px] font-medium">Loader</span>
+          </button>
+          <button
+            onClick={() => {
+              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
+            }}
+            className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <FileText className="h-4 w-4 mb-1" />
+            <span className="text-[10px] font-medium">Stats</span>
+          </button>
+        </div>
+      </div>
     </div>
-  </div>
-</div>
-)
+  )
 }
 
 export default function LoaderDetailsPage() {

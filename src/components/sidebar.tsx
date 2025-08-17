@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
@@ -14,6 +14,7 @@ export default function Sidebar() {
 
   const getActiveItem = () => {
     if (pathname === "/dashboard" || pathname.startsWith("/dashboard")) return "dashboard"
+    if (pathname === "/spectator" || pathname.startsWith("/spectator")) return "spectator"
     if (pathname.includes("/loader-performance-page")) return "loader-performance-page"
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile")) return "profile"
@@ -77,6 +78,13 @@ export default function Sidebar() {
       isLink: true,
     },
     {
+      id: "spectator",
+      label: "Spectator View",
+      icon: Eye,
+      href: `/spectator?date=${getTodayDateParam()}`,
+      isLink: true,
+    },
+    {
       id: "loader-performance-page",
       label: "Loader Performance",
       icon: TrendingUp, 
@@ -120,6 +128,13 @@ export default function Sidebar() {
       label: "DO Dashboard",
       icon: LayoutDashboard,
       href: getDashboardUrl(),
+      isLink: true,
+    },
+    {
+      id: "spectator",
+      label: "Spectator View",
+      icon: Eye,
+      href: `/spectator?date=${getTodayDateParam()}`,
       isLink: true,
     },
     {
