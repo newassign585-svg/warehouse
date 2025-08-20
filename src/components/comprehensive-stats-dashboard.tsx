@@ -42,12 +42,23 @@ interface DOStatsData {
   total_tonnage: number
   completed_tonnage: number
   avg_completion_rate: number
+  do_details: DODetails[]
+}
+
+interface DODetails {
+  id: number
+  do_number: string
+  is_assigned: boolean
+  created_at: string
+  do_date: string
 }
 
 interface DOStatsResponse {
   id: number
+  do_number: string
   is_assigned: boolean
   do_date: string
+  created_at: string
   loading_tasks: LoadingTaskResponse[]
   do_master_products: DOProductResponse[]
 }
@@ -131,12 +142,16 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
     const dateStart = `${selectedDate}T00:00:00`
     const dateEnd = `${selectedDate}T23:59:59`
 
+    console.log("🔍 Fetching DOs created between:", dateStart, "and", dateEnd)
+
     const { data: doData, error } = await supabase
       .from("do_master")
       .select(`
         id,
+        do_number,
         is_assigned,
         do_date,
+        created_at,
         loading_tasks (
           id,
           is_active,
@@ -155,8 +170,8 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
           product:product_id (unit_weight)
         )
       `)
-      .gte("do_date", dateStart)
-      .lte("do_date", dateEnd)
+      .gte("created_at", dateStart)
+      .lte("created_at", dateEnd)
 
     if (error) {
       console.error("Error fetching DO stats:", error)
@@ -164,6 +179,12 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
     }
 
     const dos = (doData as unknown as DOStatsResponse[]) || []
+    
+    console.log(`📋 Found ${dos.length} DOs created on ${selectedDate}:`, dos.map(d => ({ 
+      do_number: d.do_number, 
+      created_at: d.created_at,
+      is_assigned: d.is_assigned 
+    })))
     
     let totalTonnage = 0
     let completedTonnage = 0
@@ -216,6 +237,15 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
 
     const avgCompletionRate = totalTonnage > 0 ? (completedTonnage / totalTonnage) * 100 : 0
 
+    // Prepare DO details for display
+    const doDetails: DODetails[] = dos.map((doItem: DOStatsResponse) => ({
+      id: doItem.id,
+      do_number: doItem.do_number,
+      is_assigned: doItem.is_assigned,
+      created_at: doItem.created_at,
+      do_date: doItem.do_date
+    }))
+
     return {
       total_dos: dos.length,
       assigned_dos: assignedDOs,
@@ -226,6 +256,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
       total_tonnage: Math.round(totalTonnage * 100) / 100,
       completed_tonnage: Math.round(completedTonnage * 100) / 100,
       avg_completion_rate: Math.round(avgCompletionRate * 100) / 100,
+      do_details: doDetails,
     }
   }
 
@@ -234,7 +265,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
 
     const overviewStats = [
       {
-        title: "Total DOs",
+        title: "DOs Created Today",
         value: doStats.total_dos,
         subtitle: `${doStats.assigned_dos} assigned`,
         icon: FileText,
@@ -337,7 +368,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
     if (!doStats) return null
 
     const doStatItems = [
-      { label: "Total DOs", value: doStats.total_dos, icon: FileText, color: "text-blue-600" },
+      { label: "Total DOs Created", value: doStats.total_dos, icon: FileText, color: "text-blue-600" },
       { label: "Assigned", value: doStats.assigned_dos, icon: CheckCircle, color: "text-green-600" },
       { label: "Unassigned", value: doStats.unassigned_dos, icon: AlertCircle, color: "text-amber-600" },
       { label: "Completed", value: doStats.completed_dos, icon: CheckCircle, color: "text-emerald-600" },
@@ -347,6 +378,16 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
 
     return (
       <div className="p-3">
+        {/* Header showing the date context */}
+        <div className="mb-3 p-2 bg-blue-50 rounded-lg">
+          <p className="text-xs text-blue-800 font-medium">
+            DOs Created on {format(new Date(selectedDate), "MMM dd, yyyy")}
+          </p>
+          <p className="text-xs text-blue-600">
+            Showing delivery orders that were created on this date
+          </p>
+        </div>
+
         <div className="grid grid-cols-2 gap-2 mb-4">
           {doStatItems.map((item, index) => (
             <Card key={index} className="p-2">
@@ -382,6 +423,38 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
             </div>
           </CardContent>
         </Card>
+
+        {/* List of DOs created on this date */}
+        {doStats.do_details && doStats.do_details.length > 0 && (
+          <Card className="p-3 mt-3">
+            <CardContent className="p-0">
+              <h4 className="text-sm font-medium text-gray-900 mb-2">
+                DOs Created ({doStats.do_details.length})
+              </h4>
+              <div className="space-y-2 max-h-40 overflow-y-auto">
+                {doStats.do_details.map((doItem) => (
+                  <div key={doItem.id} className="flex items-center justify-between py-1 px-2 bg-gray-50 rounded">
+                    <div className="flex items-center space-x-2">
+                      <FileText className="h-3 w-3 text-gray-500" />
+                      <span className="text-xs font-medium text-gray-900">{doItem.do_number}</span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      <Badge 
+                        variant={doItem.is_assigned ? "default" : "secondary"}
+                        className="text-xs"
+                      >
+                        {doItem.is_assigned ? "Assigned" : "Unassigned"}
+                      </Badge>
+                      <span className="text-xs text-gray-500">
+                        {format(new Date(doItem.created_at), "HH:mm")}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
     )
   }
