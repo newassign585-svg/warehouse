@@ -8,19 +8,19 @@ import {
   Truck, 
   Users, 
   User, 
-  Clock, 
+  // Clock, 
   Package, 
   Activity, 
   MapPin,
   AlertCircle,
-  CheckCircle,
-  PlayCircle,
+  // CheckCircle,
+  // PlayCircle,
   Timer,
   Target,
   TrendingUp,
   BarChart3,
   Gauge,
-  Calendar,
+  // Calendar,
   Weight
 } from "lucide-react"
 import { fetchBayDashboardData } from "@/utils/bay-data-fetcher"
@@ -37,7 +37,7 @@ interface OverallStats {
   totalBays: number
   activeBays: number
   totalVehicles: number
-  activeLoaders: number
+  // activeLoaders: number
   totalTonnage: number
   completedTonnage: number
   efficiency: number
@@ -50,7 +50,7 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
     totalBays: 0,
     activeBays: 0,
     totalVehicles: 0,
-    activeLoaders: 0,
+    // activeLoaders: 0,
     totalTonnage: 0,
     completedTonnage: 0,
     efficiency: 0,
@@ -238,7 +238,7 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
         const totalBays = 10
         const activeBays = finalBayData.filter(bay => bay.is_active && bay.current_task).length
         const totalVehicles = finalBayData.reduce((sum, bay) => sum + (bay.current_task ? 1 : 0), 0)
-        const activeLoaders = loaderData.filter(loader => (loader as any).status === 'busy').length
+        // const activeLoaders = loaderData.filter(loader => (loader).status === 'busy').length
         const totalTonnage = finalBayData.reduce((sum, bay) => sum + (bay.total_tonnage_planned || 0), 0)
         const completedTonnage = finalBayData.reduce((sum, bay) => sum + (bay.total_tonnage_completed || 0), 0)
         const efficiency = totalTonnage > 0 ? (completedTonnage / totalTonnage) * 100 : 0
@@ -248,7 +248,7 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
           totalBays,
           activeBays,
           totalVehicles,
-          activeLoaders,
+          // activeLoaders,
           totalTonnage,
           completedTonnage,
           efficiency,
@@ -489,7 +489,7 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
                   </div>
                   <span className="text-xs lg:text-sm text-gray-500">Working</span>
                 </div>
-                <p className="text-2xl lg:text-3xl font-bold text-purple-900 mb-1">{overallStats.activeLoaders}</p>
+                {/* <p className="text-2xl lg:text-3xl font-bold text-purple-900 mb-1">{overallStats.activeLoaders}</p> */}
                 <p className="text-sm lg:text-base text-gray-600">Loaders</p>
                 <p className="text-xs text-gray-500">active now</p>
               </div>
@@ -573,12 +573,12 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
                     <TrendingUp className="h-4 w-4 text-gray-400" />
                     <span className="text-gray-600 text-sm lg:text-base">Loader Efficiency</span>
                   </div>
-                  <span className="font-medium text-gray-900">
+                  {/* <span className="font-medium text-gray-900">
                     {overallStats.totalVehicles > 0 
-                      ? (overallStats.activeLoaders / overallStats.totalVehicles).toFixed(1)
+                      // ? (overallStats.activeLoaders / overallStats.totalVehicles).toFixed(1)
                       : "0"
                     } avg/vehicle
-                  </span>
+                  </span> */}
                 </div>
               </div>
             </div>
