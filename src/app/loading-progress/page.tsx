@@ -96,7 +96,7 @@ interface Snapshot {
 }
 
 function LoadingProgressPageContent() {
-  const { isWareHouseIncharge } = useUser()
+  const { isWareHouseIncharge ,isViewer } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
@@ -1432,7 +1432,7 @@ function LoadingProgressPageContent() {
       </div>
 
       {/* Mobile Bottom Navigation - Only for Warehouse Incharge */}
-      {isWareHouseIncharge && (
+      {(isWareHouseIncharge || isViewer) && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
           <div className="flex justify-around items-center max-w-full mx-auto gap-1">
             <button

@@ -28,7 +28,7 @@ export default function LoadingTable({
   assignedSubFilter = "all",
   dateFilter,
 }: LoadingTableProps) {
-  const { user, isWareHouseIncharge } = useUser()
+  const { user, isWareHouseIncharge ,isViewer } = useUser()
   const supabase = createClientComponentClient<Database>()
   const [warehouseDOData, setWarehouseDOData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(false)
@@ -64,14 +64,14 @@ export default function LoadingTable({
       setLoadingData(data)
     }
 
-    if (dbUser && !isWareHouseIncharge) {
+    if (dbUser && !isWareHouseIncharge && !isViewer) {
       loadData()
     }
-  }, [dbUser, isWareHouseIncharge])
+  }, [dbUser, isWareHouseIncharge,isViewer])
 
   useEffect(() => {
     const loadAllLoadingTasks = async () => {
-      if (!isWareHouseIncharge) return
+      if (!isWareHouseIncharge && !isViewer) return
 
       try {
         const data = await fetchAllLoadingTasks()
@@ -81,14 +81,14 @@ export default function LoadingTable({
       }
     }
 
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer) {
       loadAllLoadingTasks()
     }
-  }, [isWareHouseIncharge])
+  }, [isWareHouseIncharge,isViewer])
 
   useEffect(() => {
     const loadDOs = async () => {
-      if (!isWareHouseIncharge) return
+      if (!isWareHouseIncharge && !isViewer) return
       setLoading(true)
       const targetDate = dateFilter || dateUtils.getCurrentLocalDate() // Use today if no date provided
       const data = await fetchDODataWithSupervisors(targetDate)
@@ -101,7 +101,7 @@ export default function LoadingTable({
     // Listen for data changes and refresh automatically
     const handleDataRefresh = (event: Event) => {
       console.log('Loading table data refresh event:', event.type, (event as CustomEvent).detail)
-      if (isWareHouseIncharge) {
+      if (isWareHouseIncharge || isViewer) {
         loadDOs() // Refresh warehouse DO data
       }
     }
@@ -117,7 +117,7 @@ export default function LoadingTable({
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
     }
-  }, [isWareHouseIncharge, dateFilter])
+  }, [isWareHouseIncharge, dateFilter,isViewer])
 
   const handleAssignClick = async (doEntry: DOEntry) => {
     setSelectedDO(doEntry)
@@ -149,7 +149,7 @@ export default function LoadingTable({
 
 
 
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer) {
       switch (filterStatus) {
         case "all":
           // Apply assigned sub-filter to all data for warehouse incharge
@@ -214,7 +214,7 @@ export default function LoadingTable({
     // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim()
-      if (isWareHouseIncharge) {
+      if (isWareHouseIncharge || isViewer) {
         baseData = (baseData as DOEntry[]).filter((item) => 
           item.do_number?.toLowerCase().includes(query) ||
           item.vehicle_no?.toLowerCase().includes(query) ||
@@ -230,7 +230,7 @@ export default function LoadingTable({
     }
     
     return baseData
-  }, [warehouseDOData, loadingData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge])
+  }, [warehouseDOData, loadingData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge,isViewer])
 
   if (!user) {
     return (
@@ -249,7 +249,7 @@ export default function LoadingTable({
         <CardContent className="p-0">
           {/* Mobile Layout */}
           <div className="block md:hidden">
-            {isWareHouseIncharge ? (
+            {isWareHouseIncharge || isViewer ? (
               <div className="bg-white min-h-screen">
                 {loading ? (
                   <div className="flex items-center justify-center p-8">
@@ -274,7 +274,7 @@ export default function LoadingTable({
                     {/* Ultra Compact WhatsApp-style List */}
                     <div className="divide-y divide-gray-100">
                       {/* Render DO entries for warehouse incharge (all tabs) */}
-                      {isWareHouseIncharge &&
+                      {isWareHouseIncharge  || isViewer &&
                         (filteredData as DOEntry[]).map((row) => {
                           // Enhanced color scheme for different statuses
                           let dotColor = "bg-blue-500" // default
@@ -474,7 +474,7 @@ export default function LoadingTable({
                         })}
 
                       {/* Render loading task entries for loading supervisors */}
-                      {!isWareHouseIncharge &&
+                      {!isWareHouseIncharge && !isViewer &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => {
 
                           const dotColor = row.status === "in-progress" ? "bg-orange-500" : "bg-green-500"
@@ -645,7 +645,7 @@ export default function LoadingTable({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-gradient-to-r from-blue-600 to-indigo-700 border-b border-blue-700 hover:bg-gradient-to-r hover:from-blue-600 hover:to-indigo-700">
-                    {isWareHouseIncharge ? (
+                    {isWareHouseIncharge || isViewer ? (
                       filterStatus === "all" || filterStatus === "unassigned" || filterStatus === "assigned" ? (
                         <>
                           <TableHead className="font-bold text-white py-4 whitespace-nowrap">
@@ -762,7 +762,7 @@ export default function LoadingTable({
                           </div>
                           <p className="text-gray-500 font-medium">No data found</p>
                           <p className="text-gray-400 text-sm">
-                            {isWareHouseIncharge
+                            {isWareHouseIncharge || isViewer
                               ? filterStatus === "in-progress" || filterStatus === "completed"
                                 ? "No loading tasks match your criteria"
                                 : "No delivery orders match your criteria"
@@ -774,7 +774,7 @@ export default function LoadingTable({
                   ) : (
                     <>
                       {/* Warehouse Incharge Desktop Table Rows */}
-                      {isWareHouseIncharge &&
+                      {isWareHouseIncharge || isViewer &&
                         (filterStatus === "all" || filterStatus === "unassigned" || filterStatus === "assigned") &&
                         (filteredData as DOEntry[]).map((row) => {
                           let rowColorClass = ""
@@ -872,7 +872,7 @@ export default function LoadingTable({
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center space-x-2">
-                                  {!row.is_assigned ? (
+                                  {!row.is_assigned && isWareHouseIncharge ? (
                                     <Button
                                       onClick={() => handleAssignClick(row)}
                                       variant="outline"
@@ -882,6 +882,10 @@ export default function LoadingTable({
                                       <User className="h-4 w-4 mr-1" />
                                       Assign
                                     </Button>
+                                  ) : !row.is_assigned && isViewer ? (
+                                    <Badge className="bg-amber-100 text-amber-800">
+                                      Pending Assignment
+                                    </Badge>
                                   ) : (
                                     <Link
                                                                               href={
@@ -916,7 +920,7 @@ export default function LoadingTable({
                         })}
 
                       {/* Loading Supervisor Desktop Table Rows */}
-                      {!isWareHouseIncharge &&
+                      {!isWareHouseIncharge && !isViewer &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => (
                           <TableRow key={index} className="hover:bg-gray-50 transition-all duration-200">
                             <TableCell className="font-semibold text-gray-900 py-4">

@@ -7,6 +7,7 @@ import BayTable from "@/components/bay-table"
 // import LoaderTable from "@/components/loader-table"
 import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
+import WarehouseLayoutSpectator from "@/components/warehouse-layout-spectator"
 import PWAInstallPrompt from "@/components/pwa-install-prompt"
 import Sidebar from "@/components/sidebar"
 import { useUser } from "@/lib/user-context"
@@ -82,7 +83,7 @@ const extractClientName = (client: { name: string } | { name: string }[] | null 
 }
 
 function LoadingDashboardContent() {
-  const { user, isWareHouseIncharge } = useUser()
+  const { user, isWareHouseIncharge,isViewer } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
   
@@ -225,7 +226,7 @@ function LoadingDashboardContent() {
 
   useEffect(() => {
     const fetchDashboardStats = async () => {
-      if (!isWareHouseIncharge) return
+      if (!isWareHouseIncharge && !isViewer) return
 
       try {
         // Fetch DO data with loading task information for the selected date
@@ -328,7 +329,7 @@ function LoadingDashboardContent() {
 
     // Add refresh listener for dashboard stats
     const handleStatsRefresh = (event: Event) => {
-      if (isWareHouseIncharge) {
+      if (isWareHouseIncharge || isViewer) {
         console.log('Dashboard stats refresh event:', event.type, (event as CustomEvent).detail)
         fetchDashboardStats()
       }
@@ -344,7 +345,7 @@ function LoadingDashboardContent() {
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleStatsRefresh)
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleStatsRefresh)
     }
-  }, [isWareHouseIncharge, supabase, selectedDate])
+  }, [isWareHouseIncharge,isViewer, supabase, selectedDate])
 
   const renderPendingContent = () => (
     <div className="space-y-4 p-4 bg-gradient-to-b from-amber-50/30 to-white min-h-screen">
@@ -440,7 +441,7 @@ function LoadingDashboardContent() {
     // Only show content when bottom tab is "do", otherwise show empty states
     if (activeBottomTab === "do") {
       // Original DO functionality with top tabs
-      if (isWareHouseIncharge) {
+      if (isWareHouseIncharge || isViewer) {
         switch (activeTab) {
           case "all":
             return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
@@ -478,11 +479,16 @@ function LoadingDashboardContent() {
     } else if (activeBottomTab === "loader") {
       return <CompactLoaderTable searchQuery={searchQuery} dateFilter={selectedDate} />
     } else if (activeBottomTab === "stats") {
-      return <ComprehensiveStatsDashboard selectedDate={selectedDate} />
+      // Show warehouse layout for spectators, regular stats for others
+      if (isViewer) {
+        return <WarehouseLayoutSpectator selectedDate={selectedDate} />
+      } else {
+        return <ComprehensiveStatsDashboard selectedDate={selectedDate} />
+      }
     }
     
     // Fallback to DO content
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer) {
       return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
     } else {
       return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
@@ -490,7 +496,7 @@ function LoadingDashboardContent() {
   }
 
   const renderStatsCards = () => {
-    if (!isWareHouseIncharge) return null
+    if (!isWareHouseIncharge && !isViewer) return null
 
     const statsData = [
       {
@@ -569,7 +575,7 @@ function LoadingDashboardContent() {
     // Only show top tabs when bottom tab is "do"
     if (activeBottomTab !== "do") return null
 
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer) {
       return (
         <div className="bg-gray-100 p-1 rounded-xl mb-6">
           <div className="flex items-center gap-1">
@@ -699,7 +705,7 @@ function LoadingDashboardContent() {
 
   const renderMobileBottomNav = () => {
     // For Loading Supervisors, show main task tabs instead of bottom tabs
-    if (!isWareHouseIncharge) {
+          if (!isWareHouseIncharge && !isViewer) {
       return (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
           <div className="flex justify-around items-center max-w-full mx-auto gap-1">
@@ -839,6 +845,42 @@ function LoadingDashboardContent() {
 
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false)
 
+  // Special layout for warehouse spectator view - DESKTOP ONLY
+  if (isViewer && activeBottomTab === "stats") {
+    return (
+      <>
+        {/* Desktop: Full warehouse layout */}
+        <div className="hidden md:flex min-h-screen bg-gray-50">
+          <main className="flex-1 min-w-0">
+            <WarehouseLayoutSpectator selectedDate={selectedDate} />
+          </main>
+        </div>
+        
+        {/* Mobile: Regular warehouse view */}
+        <div className="md:hidden flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
+          <Sidebar />
+          <main className="flex-1 min-w-0">
+            <div className="relative h-full">
+              <div className="h-full overflow-auto">
+                <div className="max-w-full mx-auto">
+                  <div className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
+                    <DashboardHeader
+                      title="Spectator Dashboard"
+                      notificationCount={notifications.length}
+                    />
+                  </div>
+                  <div className="p-4">
+                    <ComprehensiveStatsDashboard selectedDate={selectedDate} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </>
+    )
+  }
+
   return (
     <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
       <Sidebar />
@@ -861,10 +903,10 @@ function LoadingDashboardContent() {
                 <div className="bg-white border border-gray-200 rounded-2xl shadow-lg">
                   <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
                     <h2 className="text-2xl font-bold mb-2">
-                      {isWareHouseIncharge ? "Warehouse Overview" : "Dashboard Overview"}
+                      {isWareHouseIncharge || isViewer ? "Warehouse Overview" : "Dashboard Overview"}
                     </h2>
                     <p className="text-blue-100">
-                      {isWareHouseIncharge
+                      {isWareHouseIncharge || isViewer
                         ? "Manage delivery orders and loading operations"
                         : "Manage your loading operations efficiently"}
                     </p>
@@ -884,7 +926,7 @@ function LoadingDashboardContent() {
                                  className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
                                />
                              </div>
-                             {isWareHouseIncharge && (
+                             {isWareHouseIncharge || isViewer && (
                                <Popover>
                                  <PopoverTrigger asChild>
                                    <Button
@@ -921,7 +963,7 @@ function LoadingDashboardContent() {
                              )}
                            </div>
                            {/* Subfilters only on DO/all */}
-                           {isWareHouseIncharge && activeBottomTab === "do" && activeTab === "all" && (
+                           {isWareHouseIncharge || isViewer && activeBottomTab === "do" && activeTab === "all" && (
                              <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                                <button
                                  onClick={() => setAssignedSubFilterWithUrl("all")}
@@ -984,7 +1026,7 @@ function LoadingDashboardContent() {
                           </div>
 
                           {/* Compact Date Picker - Only for Warehouse Incharge */}
-                          {isWareHouseIncharge && (
+                          {isWareHouseIncharge || isViewer && (
                             <Popover>
                               <PopoverTrigger asChild>
                                 <Button
@@ -1022,7 +1064,7 @@ function LoadingDashboardContent() {
                           )}
 
                           {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
-                          {isWareHouseIncharge && activeBottomTab === "do" && activeTab === "all" && (
+                          {isWareHouseIncharge || isViewer && activeBottomTab === "do" && activeTab === "all" && (
                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("all")}
@@ -1120,7 +1162,7 @@ function LoadingDashboardContent() {
                     </div>
 
                     {/* Compact Mobile Date Picker - Only for Warehouse Incharge */}
-                    {isWareHouseIncharge && (
+                    {isWareHouseIncharge || isViewer && (
                       <div className="flex-shrink-0">
                         <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
                           <PopoverTrigger asChild>
@@ -1162,9 +1204,9 @@ function LoadingDashboardContent() {
                   </div>
 
                   {/* Mobile Main Tabs - Only show for Warehouse Incharge when bottom tab is DO */}
-                  {isWareHouseIncharge && activeBottomTab === "do" && (
+                  {isWareHouseIncharge || isViewer && activeBottomTab === "do" && (
                     <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
-                      {isWareHouseIncharge ? (
+                      {isWareHouseIncharge || isViewer ? (
                         <>
                           <button
                             onClick={() => setActiveTabWithUrl("all")}

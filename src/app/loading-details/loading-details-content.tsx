@@ -155,7 +155,7 @@ interface AssignedLoader {
 }
 
 export default function LoadingDetailsContent() {
-  const { isWareHouseIncharge } = useUser()
+  const { isWareHouseIncharge,isViewer } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
@@ -1103,7 +1103,7 @@ export default function LoadingDetailsContent() {
       </div>
 
       {/* Mobile Bottom Navigation - Only for Warehouse Incharge */}
-      {isWareHouseIncharge && (
+      {isWareHouseIncharge || isViewer && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-3 shadow-2xl z-50">
           <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
             <button

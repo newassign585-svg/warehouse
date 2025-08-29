@@ -31,7 +31,7 @@ type Notification = {
 }
 
 export default function DashboardHeader({}: DashboardHeaderProps) {
-  const { user, isWareHouseIncharge } = useUser()
+  const { user, isWareHouseIncharge,isViewer } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
   const supabase = createClientComponentClient()
@@ -105,7 +105,12 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
       {/* Center - Compact Title - now taking more space */}
       <div className="flex-1 text-center">
         <h1 className="text-base font-semibold text-gray-900">
-          {isWareHouseIncharge ? "Warehouse Control" : "Loading Dashboard"}
+          {isWareHouseIncharge 
+            ? "Warehouse Control"
+            : isViewer 
+              ? "Spectator Dashboard"
+              : "Loading Dashboard"
+          }
         </h1>
       </div>
 
