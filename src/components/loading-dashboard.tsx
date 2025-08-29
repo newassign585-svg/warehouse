@@ -903,10 +903,10 @@ function LoadingDashboardContent() {
                 <div className="bg-white border border-gray-200 rounded-2xl shadow-lg">
                   <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white">
                     <h2 className="text-2xl font-bold mb-2">
-                      {isWareHouseIncharge || isViewer ? "Warehouse Overview" : "Dashboard Overview"}
+                      {(isWareHouseIncharge || isViewer) ? "Warehouse Overview" : "Dashboard Overview"}
                     </h2>
                     <p className="text-blue-100">
-                      {isWareHouseIncharge || isViewer
+                      {(isWareHouseIncharge || isViewer)
                         ? "Manage delivery orders and loading operations"
                         : "Manage your loading operations efficiently"}
                     </p>
@@ -926,7 +926,7 @@ function LoadingDashboardContent() {
                                  className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
                                />
                              </div>
-                             {isWareHouseIncharge || isViewer && (
+                             {(isWareHouseIncharge || isViewer) && (
                                <Popover>
                                  <PopoverTrigger asChild>
                                    <Button
@@ -963,7 +963,7 @@ function LoadingDashboardContent() {
                              )}
                            </div>
                            {/* Subfilters only on DO/all */}
-                           {isWareHouseIncharge || isViewer && activeBottomTab === "do" && activeTab === "all" && (
+                           {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
                              <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                                <button
                                  onClick={() => setAssignedSubFilterWithUrl("all")}
@@ -1026,7 +1026,7 @@ function LoadingDashboardContent() {
                           </div>
 
                           {/* Compact Date Picker - Only for Warehouse Incharge */}
-                          {isWareHouseIncharge || isViewer && (
+                          {(isWareHouseIncharge || isViewer) && (
                             <Popover>
                               <PopoverTrigger asChild>
                                 <Button
@@ -1064,7 +1064,7 @@ function LoadingDashboardContent() {
                           )}
 
                           {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
-                          {isWareHouseIncharge || isViewer && activeBottomTab === "do" && activeTab === "all" && (
+                          {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("all")}
@@ -1162,7 +1162,7 @@ function LoadingDashboardContent() {
                     </div>
 
                     {/* Compact Mobile Date Picker - Only for Warehouse Incharge */}
-                    {isWareHouseIncharge || isViewer && (
+                    {(isWareHouseIncharge || isViewer) && (
                       <div className="flex-shrink-0">
                         <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
                           <PopoverTrigger asChild>
@@ -1204,9 +1204,9 @@ function LoadingDashboardContent() {
                   </div>
 
                   {/* Mobile Main Tabs - Only show for Warehouse Incharge when bottom tab is DO */}
-                  {isWareHouseIncharge || isViewer && activeBottomTab === "do" && (
+                  {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && (
                     <div className="flex items-center gap-1 mt-3 bg-gray-100 p-1 rounded-xl">
-                      {isWareHouseIncharge || isViewer ? (
+                      {(isWareHouseIncharge || isViewer) ? (
                         <>
                           <button
                             onClick={() => setActiveTabWithUrl("all")}

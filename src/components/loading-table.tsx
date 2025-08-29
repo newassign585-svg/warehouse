@@ -274,7 +274,7 @@ export default function LoadingTable({
                     {/* Ultra Compact WhatsApp-style List */}
                     <div className="divide-y divide-gray-100">
                       {/* Render DO entries for warehouse incharge (all tabs) */}
-                      {isWareHouseIncharge  || isViewer &&
+                      {(isWareHouseIncharge || isViewer) &&
                         (filteredData as DOEntry[]).map((row) => {
                           // Enhanced color scheme for different statuses
                           let dotColor = "bg-blue-500" // default
@@ -774,7 +774,7 @@ export default function LoadingTable({
                   ) : (
                     <>
                       {/* Warehouse Incharge Desktop Table Rows */}
-                      {isWareHouseIncharge || isViewer &&
+                      {(isWareHouseIncharge || isViewer) &&
                         (filterStatus === "all" || filterStatus === "unassigned" || filterStatus === "assigned") &&
                         (filteredData as DOEntry[]).map((row) => {
                           let rowColorClass = ""
