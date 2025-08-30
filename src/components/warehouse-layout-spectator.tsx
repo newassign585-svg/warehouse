@@ -26,6 +26,7 @@ import {
 import { fetchBayDashboardData } from "@/utils/bay-data-fetcher"
 import { fetchSupervisorDashboardData } from "@/utils/supervisor-data-fetcher"
 import { fetchLoaderDashboardData } from "@/utils/loader-data-fetcher"
+import { warehouseRealtimeFetcher } from "@/utils/warehouse-realtime-fetcher"
 import type { BayTaskData } from "@/types/bay-types"
 import { format } from "date-fns"
 
@@ -202,69 +203,44 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
   }
 
   useEffect(() => {
-    const loadWarehouseData = async () => {
-      setLoading(true)
-      setError(null)
+    setLoading(true)
+    setError(null)
+    
+    console.log("🔍 Setting up real-time warehouse data for date:", selectedDate)
+    
+    // Subscribe to real-time updates
+    const unsubscribe = warehouseRealtimeFetcher.addListener((realtimeData) => {
+      console.log("✅ Real-time warehouse data received:", realtimeData)
       
-      try {
-        console.log("🔍 Loading warehouse layout data for date:", selectedDate)
-        
-        // Load bay data and other statistics
-        const [bayStats, supervisorData, loaderData] = await Promise.all([
-          fetchBayDashboardData(selectedDate),
-          fetchSupervisorDashboardData(selectedDate),
-          fetchLoaderDashboardData(selectedDate)
-        ])
-        
-        console.log("✅ Warehouse data loaded:", { bayStats, supervisorData, loaderData })
-        console.log("🔍 Bay numbers found:", bayStats.map(bay => bay.bay_number))
-        
-        // Always show sample data for demonstration (set to false to use real data only)
-        const showSampleData = true
-        
-        let finalBayData = bayStats
-        if (bayStats.length === 0 || showSampleData) {
-          if (showSampleData) {
-            console.log("📝 Using sample data for demonstration")
-          } else {
-            console.log("📝 No real bay data found, creating sample data for demonstration")
-          }
-          finalBayData = createSampleBayData()
-        }
-        
-        setBayData(finalBayData)
-        
-        // Calculate overall statistics using final bay data
-        const totalBays = 10
-        const activeBays = finalBayData.filter(bay => bay.is_active && bay.current_task).length
-        const totalVehicles = finalBayData.reduce((sum, bay) => sum + (bay.current_task ? 1 : 0), 0)
-        // const activeLoaders = loaderData.filter(loader => (loader).status === 'busy').length
-        const totalTonnage = finalBayData.reduce((sum, bay) => sum + (bay.total_tonnage_planned || 0), 0)
-        const completedTonnage = finalBayData.reduce((sum, bay) => sum + (bay.total_tonnage_completed || 0), 0)
-        const efficiency = totalTonnage > 0 ? (completedTonnage / totalTonnage) * 100 : 0
-        const avgLoadingTime = finalBayData.reduce((sum, bay) => sum + (bay.avg_loading_time || 0), 0) / finalBayData.length || 0
-        
-        setOverallStats({
-          totalBays,
-          activeBays,
-          totalVehicles,
-          // activeLoaders,
-          totalTonnage,
-          completedTonnage,
-          efficiency,
-          avgLoadingTime
-        })
-        
-      } catch (err) {
-        console.error("❌ Error loading warehouse data:", err)
-        setError("Failed to load warehouse data")
-      } finally {
-        setLoading(false)
-      }
+      setBayData(realtimeData.activeBays)
+      
+      // Update overall statistics from real-time data
+      setOverallStats({
+        totalBays: realtimeData.totalBays,
+        activeBays: realtimeData.activeBays.filter(bay => bay.is_active).length,
+        totalVehicles: realtimeData.totalActiveVehicles,
+        totalTonnage: realtimeData.totalTonnagePlanned,
+        completedTonnage: realtimeData.totalTonnageCompleted,
+        efficiency: realtimeData.overallProgress,
+        avgLoadingTime: realtimeData.activeBays.reduce((sum, bay) => sum + (bay.avg_loading_time || 0), 0) / Math.max(realtimeData.activeBays.length, 1)
+      })
+      
+      setLoading(false)
+    })
+    
+    // Cleanup subscription on unmount or date change
+    return () => {
+      unsubscribe()
     }
-
-    loadWarehouseData()
   }, [selectedDate])
+
+  // Add cleanup on component unmount
+  useEffect(() => {
+    return () => {
+      // Cleanup the entire realtime fetcher if this is the last component using it
+      console.log("🧹 Cleaning up warehouse realtime subscriptions")
+    }
+  }, [])
 
   const getBayData = (bayNumber: string): BayTaskData | null => {
     // Try exact match first
