@@ -23,9 +23,9 @@ import {
   // Calendar,
   Weight
 } from "lucide-react"
-import { fetchBayDashboardData } from "@/utils/bay-data-fetcher"
-import { fetchSupervisorDashboardData } from "@/utils/supervisor-data-fetcher"
-import { fetchLoaderDashboardData } from "@/utils/loader-data-fetcher"
+// import { fetchBayDashboardData } from "@/utils/bay-data-fetcher"
+// import { fetchSupervisorDashboardData } from "@/utils/supervisor-data-fetcher"
+// import { fetchLoaderDashboardData } from "@/utils/loader-data-fetcher"
 import { warehouseRealtimeFetcher } from "@/utils/warehouse-realtime-fetcher"
 import type { BayTaskData } from "@/types/bay-types"
 import { format } from "date-fns"
@@ -64,143 +64,143 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
   const allBays = Array.from({ length: 10 }, (_, i) => `Bay ${i + 1}`)
 
   // Sample data creation function for demonstration
-  const createSampleBayData = (): BayTaskData[] => {
-    const sampleBays: BayTaskData[] = [
-      {
-        id: "Bay 1",
-        bay_number: "Bay 1",
-        is_active: true,
-        current_task: {
-          id: 1,
-          loading_date: selectedDate,
-          planned_start_time: "09:00:00",
-          planned_end_time: "15:00:00",
-          is_active: true,
-          supervisor_id: 1,
-          supervisor_name: "Rajesh Kumar",
-          do_id: 101,
-          do_number: "DO-2025-001",
-          vehicle_no: "MH-12-AB-1234",
-          client_name: "Tata Steel Ltd",
-          total_tonnage: 25.5,
-          completed_tonnage: 18.2,
-          progress: 71.4,
-          status: "in_progress" as const,
-          assigned_loaders: [
-            { id: 1, name: "Suresh Patil", status: "busy" as const, current_task_id: 1, is_active: true },
-            { id: 2, name: "Ramesh Singh", status: "busy" as const, current_task_id: 1, is_active: true }
-          ],
-          active_loaders_count: 2,
-          loading_start_time: "09:30:00",
-          last_activity: new Date().toISOString(),
-          eta: "14:30:00"
-        },
-        total_tasks: 1,
-        active_tasks: 1,
-        completed_tasks: 0,
-        pending_tasks: 0,
-        total_tonnage_planned: 25.5,
-        total_tonnage_completed: 18.2,
-        overall_progress: 71.4,
-        trucks_in_queue: 0,
-        next_truck: null,
-        next_do_number: null,
-        last_activity: new Date().toISOString(),
-        all_tasks: [],
-        utilization_rate: 85.3,
-        avg_loading_time: 5.5
-      },
-      {
-        id: "Bay 3",
-        bay_number: "Bay 3",
-        is_active: true,
-        current_task: {
-          id: 3,
-          loading_date: selectedDate,
-          planned_start_time: "10:00:00",
-          planned_end_time: "16:00:00",
-          is_active: true,
-          supervisor_id: 2,
-          supervisor_name: "Priya Sharma",
-          do_id: 103,
-          do_number: "DO-2025-003",
-          vehicle_no: "GJ-05-CD-5678",
-          client_name: "Reliance Industries",
-          total_tonnage: 32.0,
-          completed_tonnage: 8.5,
-          progress: 26.6,
-          status: "in_progress" as const,
-          assigned_loaders: [
-            { id: 3, name: "Vikash Yadav", status: "busy" as const, current_task_id: 3, is_active: true },
-            { id: 4, name: "Amit Kumar", status: "busy" as const, current_task_id: 3, is_active: true },
-            { id: 5, name: "Ravi Gupta", status: "busy" as const, current_task_id: 3, is_active: true }
-          ],
-          active_loaders_count: 3,
-          loading_start_time: "10:15:00",
-          last_activity: new Date().toISOString(),
-          eta: "15:45:00"
-        },
-        total_tasks: 1,
-        active_tasks: 1,
-        completed_tasks: 0,
-        pending_tasks: 0,
-        total_tonnage_planned: 32.0,
-        total_tonnage_completed: 8.5,
-        overall_progress: 26.6,
-        trucks_in_queue: 1,
-        next_truck: "MH-14-EF-9012",
-        next_do_number: "DO-2025-004",
-        last_activity: new Date().toISOString(),
-        all_tasks: [],
-        utilization_rate: 92.1,
-        avg_loading_time: 6.2
-      },
-      {
-        id: "Bay 7",
-        bay_number: "Bay 7",
-        is_active: true,
-        current_task: {
-          id: 7,
-          loading_date: selectedDate,
-          planned_start_time: "08:00:00",
-          planned_end_time: "14:00:00",
-          is_active: true,
-          supervisor_id: 3,
-          supervisor_name: "Mohan Lal",
-          do_id: 107,
-          do_number: "DO-2025-007",
-          vehicle_no: "UP-32-GH-3456",
-          client_name: "JSW Steel",
-          total_tonnage: 28.8,
-          completed_tonnage: 26.1,
-          progress: 90.6,
-          status: "in_progress" as const,
-          assigned_loaders: [
-            { id: 6, name: "Deepak Verma", status: "busy" as const, current_task_id: 7, is_active: true }
-          ],
-          active_loaders_count: 1,
-          loading_start_time: "08:20:00",
-          last_activity: new Date().toISOString(),
-          eta: "13:30:00"
-        },
-        total_tasks: 1,
-        active_tasks: 1,
-        completed_tasks: 0,
-        pending_tasks: 0,
-        total_tonnage_planned: 28.8,
-        total_tonnage_completed: 26.1,
-        overall_progress: 90.6,
-        trucks_in_queue: 0,
-        next_truck: null,
-        next_do_number: null,
-        last_activity: new Date().toISOString(),
-        all_tasks: [],
-        utilization_rate: 78.4,
-        avg_loading_time: 5.8
-      }
-    ]
-    return sampleBays
-  }
+  // const createSampleBayData = (): BayTaskData[] => {
+  //   const sampleBays: BayTaskData[] = [
+  //     {
+  //       id: "Bay 1",
+  //       bay_number: "Bay 1",
+  //       is_active: true,
+  //       current_task: {
+  //         id: 1,
+  //         loading_date: selectedDate,
+  //         planned_start_time: "09:00:00",
+  //         planned_end_time: "15:00:00",
+  //         is_active: true,
+  //         supervisor_id: 1,
+  //         supervisor_name: "Rajesh Kumar",
+  //         do_id: 101,
+  //         do_number: "DO-2025-001",
+  //         vehicle_no: "MH-12-AB-1234",
+  //         client_name: "Tata Steel Ltd",
+  //         total_tonnage: 25.5,
+  //         completed_tonnage: 18.2,
+  //         progress: 71.4,
+  //         status: "in_progress" as const,
+  //         assigned_loaders: [
+  //           { id: 1, name: "Suresh Patil", status: "busy" as const, current_task_id: 1, is_active: true },
+  //           { id: 2, name: "Ramesh Singh", status: "busy" as const, current_task_id: 1, is_active: true }
+  //         ],
+  //         active_loaders_count: 2,
+  //         loading_start_time: "09:30:00",
+  //         last_activity: new Date().toISOString(),
+  //         eta: "14:30:00"
+  //       },
+  //       total_tasks: 1,
+  //       active_tasks: 1,
+  //       completed_tasks: 0,
+  //       pending_tasks: 0,
+  //       total_tonnage_planned: 25.5,
+  //       total_tonnage_completed: 18.2,
+  //       overall_progress: 71.4,
+  //       trucks_in_queue: 0,
+  //       next_truck: null,
+  //       next_do_number: null,
+  //       last_activity: new Date().toISOString(),
+  //       all_tasks: [],
+  //       utilization_rate: 85.3,
+  //       avg_loading_time: 5.5
+  //     },
+  //     {
+  //       id: "Bay 3",
+  //       bay_number: "Bay 3",
+  //       is_active: true,
+  //       current_task: {
+  //         id: 3,
+  //         loading_date: selectedDate,
+  //         planned_start_time: "10:00:00",
+  //         planned_end_time: "16:00:00",
+  //         is_active: true,
+  //         supervisor_id: 2,
+  //         supervisor_name: "Priya Sharma",
+  //         do_id: 103,
+  //         do_number: "DO-2025-003",
+  //         vehicle_no: "GJ-05-CD-5678",
+  //         client_name: "Reliance Industries",
+  //         total_tonnage: 32.0,
+  //         completed_tonnage: 8.5,
+  //         progress: 26.6,
+  //         status: "in_progress" as const,
+  //         assigned_loaders: [
+  //           { id: 3, name: "Vikash Yadav", status: "busy" as const, current_task_id: 3, is_active: true },
+  //           { id: 4, name: "Amit Kumar", status: "busy" as const, current_task_id: 3, is_active: true },
+  //           { id: 5, name: "Ravi Gupta", status: "busy" as const, current_task_id: 3, is_active: true }
+  //         ],
+  //         active_loaders_count: 3,
+  //         loading_start_time: "10:15:00",
+  //         last_activity: new Date().toISOString(),
+  //         eta: "15:45:00"
+  //       },
+  //       total_tasks: 1,
+  //       active_tasks: 1,
+  //       completed_tasks: 0,
+  //       pending_tasks: 0,
+  //       total_tonnage_planned: 32.0,
+  //       total_tonnage_completed: 8.5,
+  //       overall_progress: 26.6,
+  //       trucks_in_queue: 1,
+  //       next_truck: "MH-14-EF-9012",
+  //       next_do_number: "DO-2025-004",
+  //       last_activity: new Date().toISOString(),
+  //       all_tasks: [],
+  //       utilization_rate: 92.1,
+  //       avg_loading_time: 6.2
+  //     },
+  //     {
+  //       id: "Bay 7",
+  //       bay_number: "Bay 7",
+  //       is_active: true,
+  //       current_task: {
+  //         id: 7,
+  //         loading_date: selectedDate,
+  //         planned_start_time: "08:00:00",
+  //         planned_end_time: "14:00:00",
+  //         is_active: true,
+  //         supervisor_id: 3,
+  //         supervisor_name: "Mohan Lal",
+  //         do_id: 107,
+  //         do_number: "DO-2025-007",
+  //         vehicle_no: "UP-32-GH-3456",
+  //         client_name: "JSW Steel",
+  //         total_tonnage: 28.8,
+  //         completed_tonnage: 26.1,
+  //         progress: 90.6,
+  //         status: "in_progress" as const,
+  //         assigned_loaders: [
+  //           { id: 6, name: "Deepak Verma", status: "busy" as const, current_task_id: 7, is_active: true }
+  //         ],
+  //         active_loaders_count: 1,
+  //         loading_start_time: "08:20:00",
+  //         last_activity: new Date().toISOString(),
+  //         eta: "13:30:00"
+  //       },
+  //       total_tasks: 1,
+  //       active_tasks: 1,
+  //       completed_tasks: 0,
+  //       pending_tasks: 0,
+  //       total_tonnage_planned: 28.8,
+  //       total_tonnage_completed: 26.1,
+  //       overall_progress: 90.6,
+  //       trucks_in_queue: 0,
+  //       next_truck: null,
+  //       next_do_number: null,
+  //       last_activity: new Date().toISOString(),
+  //       all_tasks: [],
+  //       utilization_rate: 78.4,
+  //       avg_loading_time: 5.8
+  //     }
+  //   ]
+  //   return sampleBays
+  // }
 
   useEffect(() => {
     setLoading(true)

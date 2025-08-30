@@ -1,6 +1,59 @@
-import { supabase } from '@/lib/supabaseClient'
-import { BayTaskData, BayLoadingTaskInfo } from '@/types/bay-types'
+import { supabase } from "@/lib/supabaseClient"
+import type { RealtimeChannel, RealtimePostgresChangesPayload } from "@supabase/supabase-js"
+import type { BayTaskData, BayLoadingTaskInfo, BayLoaderInfo, LoaderStatus } from "@/types/bay-types"
 
+/**
+ * Added explicit DB row types based on your SQL schema and removed all any/unknown usage.
+ * We also type the Supabase select via .returns<RawLoadingTaskRow[]>() and the map callback parameter.
+ */
+
+// Database row types (from your schema)
+type DBRowLoadingTasks = {
+  id: number
+  supervisor_id: number | null
+  loading_date: string | null // date -> string
+  do_id: number | null
+  slug: string | null
+  description: string | null
+  planned_start_time: string | null // timestamp -> string
+  planned_end_time: string | null // timestamp -> string
+  is_active: boolean | null
+  bay_number: string | null
+  invoice_number: string | null
+  created_at: string | null // timestamp -> string
+}
+
+type DBRowLoaderContributions = {
+  id: number
+  loading_task_id: number
+  loader_id: number
+  product_id: number
+  quantity_loaded: number
+  recorded_at: string | null
+  shift_id: number | null
+  notes: string | null
+}
+
+type DBRowLoadingTaskAssignments = {
+  id: number
+  loading_task_id: number
+  loader_id: number
+  assigned_at: string | null
+  unassigned_at: string | null
+  status: "active" | "paused" | "completed" | "removed" | null
+  notes: string | null
+}
+
+type DBRowLoaders = {
+  id: number
+  name: string
+  is_active: boolean | null
+  created_at: string | null
+  status: "available" | "busy" | "on_break" | "offline" | null
+  current_task_id: number | null
+}
+
+// Realtime payload shape consumed by UI
 interface RealtimeWarehouseData {
   activeBays: BayTaskData[]
   totalBays: number
@@ -12,10 +65,151 @@ interface RealtimeWarehouseData {
   utilizationRate: number
 }
 
+// Flattened record used inside processing logic
+type LoadingTaskRecord = {
+  id: number
+  supervisor_id: number | null
+  loading_date: string | null
+  planned_start_time: string | null
+  planned_end_time: string | null
+  is_active: boolean | null
+  bay_number: string | null
+  invoice_number: string | null
+  created_at: string | null
+  do_master: {
+    id: number
+    do_number: string
+    vehicle_no: string | null
+    client: {
+      name: string
+    } | null
+  } | null
+  users: {
+    id: number
+    name: string | null
+  } | null
+  loading_task_assignments: {
+    id: number
+    loader_id: number
+    status: "active" | "paused" | "completed" | "removed" | null
+    loaders: {
+      id: number
+      name: string
+      status: LoaderStatus | null
+      is_active: boolean | null
+    } | null
+  }[]
+  loader_contributions: {
+    quantity_loaded: number
+    product: {
+      unit_weight: number | null
+    } | null
+  }[]
+}
+
+// Raw Supabase shape (nested arrays for joins)
+type RawLoadingTaskRow = {
+  id: number
+  supervisor_id: number | null
+  loading_date: string | null
+  planned_start_time: string | null
+  planned_end_time: string | null
+  is_active: boolean | null
+  bay_number: string | null
+  invoice_number: string | null
+  created_at: string | null
+  do_master: {
+    id: number
+    do_number: string
+    vehicle_no: string | null
+    client: {
+      name: string
+    } | null
+  } | null
+  users: {
+    id: number
+    name: string | null
+  } | null
+  loading_task_assignments: Array<{
+    id: number
+    loader_id: number
+    status: "active" | "paused" | "completed" | "removed" | null
+    loaders: {
+      id: number
+      name: string
+      status: LoaderStatus | null
+      is_active: boolean | null
+    } | null
+  }> | null
+  loader_contributions: Array<{
+    quantity_loaded: number
+    product: {
+      unit_weight: number | null
+    } | null
+  }> | null
+}
+
+// Normalize arrays from Supabase joins into a flat record
+function normalizeLoadingTask(raw: RawLoadingTaskRow): LoadingTaskRecord {
+  const doMaster = raw.do_master ?? null
+  const client = doMaster?.client ?? null
+  const user = raw.users ?? null
+
+  const assignments =
+    raw.loading_task_assignments?.map((a) => {
+      const loader = a.loaders ?? null
+      return {
+        id: a.id,
+        loader_id: a.loader_id,
+        status: a.status,
+        loaders: loader
+          ? {
+              id: loader.id,
+              name: loader.name,
+              status: loader.status,
+              is_active: loader.is_active,
+            }
+          : null,
+      }
+    }) ?? []
+
+  const contributions =
+    raw.loader_contributions?.map((c) => {
+      const product = c.product ?? null
+      return {
+        quantity_loaded: c.quantity_loaded,
+        product: product ? { unit_weight: product.unit_weight } : null,
+      }
+    }) ?? []
+
+  return {
+    id: raw.id,
+    supervisor_id: raw.supervisor_id,
+    loading_date: raw.loading_date,
+    planned_start_time: raw.planned_start_time,
+    planned_end_time: raw.planned_end_time,
+    is_active: raw.is_active,
+    bay_number: raw.bay_number,
+    invoice_number: raw.invoice_number,
+    created_at: raw.created_at,
+    do_master: doMaster
+      ? {
+          id: doMaster.id,
+          do_number: doMaster.do_number,
+          vehicle_no: doMaster.vehicle_no,
+          client: client ? { name: client.name } : null,
+        }
+      : null,
+    users: user ? { id: user.id, name: user.name } : null,
+    loading_task_assignments: assignments,
+    loader_contributions: contributions,
+  }
+}
+
 export class WarehouseRealtimeFetcher {
   private static instance: WarehouseRealtimeFetcher
-  private subscriptions: any[] = []
-  private listeners: ((data: RealtimeWarehouseData) => void)[] = []
+  private subscriptions: RealtimeChannel[] = []
+  private listeners: Array<(data: RealtimeWarehouseData) => void> = []
   private currentData: RealtimeWarehouseData = {
     activeBays: [],
     totalBays: 10,
@@ -24,7 +218,7 @@ export class WarehouseRealtimeFetcher {
     overallProgress: 0,
     totalTonnagePlanned: 0,
     totalTonnageCompleted: 0,
-    utilizationRate: 0
+    utilizationRate: 0,
   }
 
   static getInstance(): WarehouseRealtimeFetcher {
@@ -36,31 +230,32 @@ export class WarehouseRealtimeFetcher {
 
   private constructor() {
     this.setupRealtimeSubscriptions()
-    this.fetchInitialData()
+    this.fetchInitialData().catch((err) => {
+      console.error("Error in constructor fetchInitialData:", err)
+    })
   }
 
   addListener(callback: (data: RealtimeWarehouseData) => void): () => void {
     this.listeners.push(callback)
     // Send current data immediately
     callback(this.currentData)
-    
+
     // Return unsubscribe function
     return () => {
-      this.listeners = this.listeners.filter(listener => listener !== callback)
+      this.listeners = this.listeners.filter((listener) => listener !== callback)
     }
   }
 
   private notifyListeners() {
-    this.listeners.forEach(listener => listener(this.currentData))
+    this.listeners.forEach((listener) => listener(this.currentData))
   }
 
   private async fetchInitialData() {
     try {
       console.log("🔄 Fetching all active warehouse data (no date filter)...")
-      
-      // Fetch ALL active loading tasks with all related data (remove date filter)
-      const { data: loadingTasks, error } = await supabase
-        .from('loading_tasks')
+
+      const { data, error } = await supabase
+        .from("loading_tasks")
         .select(`
           id,
           supervisor_id,
@@ -88,7 +283,8 @@ export class WarehouseRealtimeFetcher {
             loaders (
               id,
               name,
-              status
+              status,
+              is_active
             )
           ),
           loader_contributions (
@@ -98,31 +294,36 @@ export class WarehouseRealtimeFetcher {
             )
           )
         `)
-        .eq('is_active', true)
+        .eq("is_active", true)
+        .returns<RawLoadingTaskRow[]>()
 
       if (error) {
-        console.error('❌ Error fetching initial data:', error)
+        console.error("❌ Error fetching initial data:", error)
         return
       }
 
-      console.log("📊 Raw loading tasks fetched:", loadingTasks?.length || 0, "tasks")
+      const rows: RawLoadingTaskRow[] = data ?? []
+      const loadingTasks: LoadingTaskRecord[] = rows.map((row: RawLoadingTaskRow) => normalizeLoadingTask(row))
+
+      console.log("📊 Raw loading tasks fetched:", loadingTasks.length, "tasks")
       console.log("📋 Loading tasks data:", loadingTasks)
-      this.processLoadingTasksData(loadingTasks || [])
+      this.processLoadingTasksData(loadingTasks)
     } catch (error) {
-      console.error('Error in fetchInitialData:', error)
+      console.error("Error in fetchInitialData:", error)
     }
   }
 
-  private processLoadingTasksData(loadingTasks: any[]) {
+  private processLoadingTasksData(loadingTasks: LoadingTaskRecord[]) {
     console.log("🏗️ Processing loading tasks data:", loadingTasks.length, "tasks")
+
     const bayMap = new Map<string, BayTaskData>()
-    
+
     // Initialize all 10 bays - handle both "Bay 1" and "bay-1" formats
     for (let i = 1; i <= 10; i++) {
       const bayNumber = `Bay ${i}`
       const altBayNumber = `bay-${i}`
-      
-      const bayData = {
+
+      const bayData: BayTaskData = {
         id: bayNumber,
         bay_number: bayNumber,
         is_active: false,
@@ -140,12 +341,12 @@ export class WarehouseRealtimeFetcher {
         last_activity: new Date().toISOString(),
         all_tasks: [],
         utilization_rate: 0,
-        avg_loading_time: 0
+        avg_loading_time: 0,
       }
-      
+
       // Set the data for both bay number formats
-      bayMap.set(bayNumber, bayData)     // "Bay 1"
-      bayMap.set(altBayNumber, bayData)  // "bay-1"
+      bayMap.set(bayNumber, bayData) // "Bay 1"
+      bayMap.set(altBayNumber, bayData) // "bay-1"
     }
 
     // Process active loading tasks
@@ -153,11 +354,11 @@ export class WarehouseRealtimeFetcher {
       console.log(`🔍 Processing task ${index + 1}:`, {
         id: task.id,
         bay_number: task.bay_number,
-        do_number: task.do_master?.do_number,
-        vehicle_no: task.do_master?.vehicle_no,
-        supervisor: task.users?.name
+        do_number: task.do_master?.do_number ?? null,
+        vehicle_no: task.do_master?.vehicle_no ?? null,
+        supervisor: task.users?.name ?? null,
       })
-      
+
       if (!task.bay_number) {
         console.log("⚠️ Task missing bay_number:", task.id)
         return
@@ -170,45 +371,50 @@ export class WarehouseRealtimeFetcher {
       }
 
       // Calculate progress and tonnage
-      const totalQuantityLoaded = task.loader_contributions?.reduce((sum: number, contrib: any) => {
-        return sum + (contrib.quantity_loaded * (contrib.product?.unit_weight || 1))
-      }, 0) || 0
+      const totalQuantityLoaded =
+        task.loader_contributions?.reduce((sum: number, contrib: LoadingTaskRecord["loader_contributions"][number]) => {
+          const unitWeight = contrib.product?.unit_weight ?? 1
+          return sum + contrib.quantity_loaded * unitWeight
+        }, 0) ?? 0
 
-      // Estimate total tonnage from DO (you might need to adjust this based on your data structure)
-      const estimatedTotalTonnage = 30 // Default estimate, you can improve this
+      // Estimate total tonnage from DO (placeholder - adjust as needed)
+      const estimatedTotalTonnage = 30
 
       const progress = estimatedTotalTonnage > 0 ? (totalQuantityLoaded / estimatedTotalTonnage) * 100 : 0
 
       // Get assigned loaders
-      const assignedLoaders = task.loading_task_assignments?.map((assignment: any) => ({
-        id: assignment.loaders.id,
-        name: assignment.loaders.name,
-        status: assignment.loaders.status as 'available' | 'busy' | 'on_break' | 'offline',
-        current_task_id: task.id,
-        is_active: assignment.status === 'active'
-      })) || []
+      const assignedLoaders: BayLoaderInfo[] =
+        task.loading_task_assignments?.map(
+          (assignment: LoadingTaskRecord["loading_task_assignments"][number]): BayLoaderInfo => ({
+            id: assignment.loaders?.id ?? assignment.loader_id,
+            name: assignment.loaders?.name ?? "Unknown",
+            status: (assignment.loaders?.status ?? "available") as LoaderStatus,
+            current_task_id: task.id,
+            is_active: assignment.status === "active",
+          }),
+        ) ?? []
 
       const currentTaskInfo: BayLoadingTaskInfo = {
         id: task.id,
         loading_date: task.loading_date,
-        planned_start_time: task.planned_start_time?.split('T')[1] || '00:00:00',
-        planned_end_time: task.planned_end_time?.split('T')[1] || '00:00:00',
+        planned_start_time: task.planned_start_time?.split("T")[1] ?? "00:00:00",
+        planned_end_time: task.planned_end_time?.split("T")[1] ?? "00:00:00",
         is_active: task.is_active,
         supervisor_id: task.supervisor_id,
-        supervisor_name: task.users?.name || 'Unknown',
-        do_id: task.do_master.id,
-        do_number: task.do_master.do_number,
-        vehicle_no: task.do_master.vehicle_no || 'Unknown',
-        client_name: task.do_master.client?.name || 'Unknown',
+        supervisor_name: task.users?.name ?? "Unknown",
+        do_id: task.do_master?.id ?? null,
+        do_number: task.do_master?.do_number ?? null,
+        vehicle_no: task.do_master?.vehicle_no ?? "Unknown",
+        client_name: task.do_master?.client?.name ?? "Unknown",
         total_tonnage: estimatedTotalTonnage,
         completed_tonnage: totalQuantityLoaded,
         progress: Math.min(progress, 100),
-        status: progress >= 100 ? 'completed' : progress > 0 ? 'in_progress' : 'in_progress',
+        status: progress >= 100 ? "completed" : progress > 0 ? "in_progress" : "in_progress",
         assigned_loaders: assignedLoaders,
-        active_loaders_count: assignedLoaders.filter((l: any) => l.status === 'busy').length,
-        loading_start_time: task.created_at?.split('T')[1] || '00:00:00',
+        active_loaders_count: assignedLoaders.filter((l: BayLoaderInfo) => l.status === "busy").length,
+        loading_start_time: task.created_at?.split("T")[1] ?? "00:00:00",
         last_activity: new Date().toISOString(),
-        eta: task.planned_end_time?.split('T')[1] || '00:00:00'
+        eta: task.planned_end_time?.split("T")[1] ?? "00:00:00",
       }
 
       // Update bay data
@@ -225,18 +431,14 @@ export class WarehouseRealtimeFetcher {
     })
 
     // Calculate overall statistics
-    const activeBays = Array.from(bayMap.values()).filter(bay => bay.is_active)
+    const activeBays = Array.from(bayMap.values()).filter((bay) => bay.is_active)
     const totalActiveVehicles = activeBays.length
-    const totalActiveLoaders = activeBays.reduce((sum, bay) => 
-      sum + (bay.current_task?.active_loaders_count || 0), 0)
-    const totalTonnagePlanned = activeBays.reduce((sum, bay) => 
-      sum + bay.total_tonnage_planned, 0)
-    const totalTonnageCompleted = activeBays.reduce((sum, bay) => 
-      sum + bay.total_tonnage_completed, 0)
-    const overallProgress = totalTonnagePlanned > 0 ? 
-      (totalTonnageCompleted / totalTonnagePlanned) * 100 : 0
-    const utilizationRate = activeBays.length > 0 ? 
-      activeBays.reduce((sum, bay) => sum + bay.utilization_rate, 0) / activeBays.length : 0
+    const totalActiveLoaders = activeBays.reduce((sum, bay) => sum + (bay.current_task?.active_loaders_count ?? 0), 0)
+    const totalTonnagePlanned = activeBays.reduce((sum, bay) => sum + bay.total_tonnage_planned, 0)
+    const totalTonnageCompleted = activeBays.reduce((sum, bay) => sum + bay.total_tonnage_completed, 0)
+    const overallProgress = totalTonnagePlanned > 0 ? (totalTonnageCompleted / totalTonnagePlanned) * 100 : 0
+    const utilizationRate =
+      activeBays.length > 0 ? activeBays.reduce((sum, bay) => sum + bay.utilization_rate, 0) / activeBays.length : 0
 
     this.currentData = {
       activeBays: Array.from(bayMap.values()),
@@ -246,19 +448,19 @@ export class WarehouseRealtimeFetcher {
       overallProgress,
       totalTonnagePlanned,
       totalTonnageCompleted,
-      utilizationRate
+      utilizationRate,
     }
 
     console.log("📤 Sending processed data to listeners:", {
       totalBays: this.currentData.totalBays,
-      activeBaysCount: this.currentData.activeBays.filter(bay => bay.is_active).length,
+      activeBaysCount: this.currentData.activeBays.filter((bay) => bay.is_active).length,
       totalActiveVehicles: this.currentData.totalActiveVehicles,
-      activeBays: this.currentData.activeBays.map(bay => ({
+      activeBays: this.currentData.activeBays.map((bay) => ({
         bay_number: bay.bay_number,
         is_active: bay.is_active,
         has_current_task: !!bay.current_task,
-        vehicle_no: bay.current_task?.vehicle_no
-      }))
+        vehicle_no: bay.current_task?.vehicle_no,
+      })),
     })
 
     this.notifyListeners()
@@ -266,45 +468,54 @@ export class WarehouseRealtimeFetcher {
 
   private setupRealtimeSubscriptions() {
     // Subscribe to loading_tasks changes
-    const loadingTasksSubscription = supabase
-      .channel('loading_tasks_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'loading_tasks' }, (payload) => {
-        console.log('Realtime change in loading_tasks:', payload)
-        this.fetchInitialData()
-      })
-
+    const loadingTasksSubscription: RealtimeChannel = supabase
+      .channel("loading_tasks_changes")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loading_tasks" },
+        (_payload: RealtimePostgresChangesPayload<DBRowLoadingTasks>) => {
+          console.log("Realtime change in loading_tasks:", _payload)
+          this.fetchInitialData().catch((err) => console.error(err))
+        },
+      )
       .subscribe()
 
     // Subscribe to loader_contributions changes
-    const contributionsSubscription = supabase
-      .channel('loader_contributions_changes')
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'loader_contributions' },
-        () => {
-          this.fetchInitialData() // Refresh data when contributions change
-        }
+    const contributionsSubscription: RealtimeChannel = supabase
+      .channel("loader_contributions_changes")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loader_contributions" },
+        (_payload: RealtimePostgresChangesPayload<DBRowLoaderContributions>) => {
+          console.log("Realtime change in loading_tasks:", _payload)
+          this.fetchInitialData().catch((err) => console.error(err))
+        },
       )
       .subscribe()
 
     // Subscribe to loading_task_assignments changes
-    const assignmentsSubscription = supabase
-      .channel('loading_task_assignments_changes')
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'loading_task_assignments' },
-        () => {
-          this.fetchInitialData() // Refresh data when assignments change
-        }
+    const assignmentsSubscription: RealtimeChannel = supabase
+      .channel("loading_task_assignments_changes")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loading_task_assignments" },
+        (_payload: RealtimePostgresChangesPayload<DBRowLoadingTaskAssignments>) => {
+          console.log("Realtime change in loading_tasks:", _payload)
+          this.fetchInitialData().catch((err) => console.error(err))
+        },
       )
       .subscribe()
 
     // Subscribe to loaders status changes
-    const loadersSubscription = supabase
-      .channel('loaders_changes')
-      .on('postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'loaders' },
-        () => {
-          this.fetchInitialData() // Refresh data when loader status changes
-        }
+    const loadersSubscription: RealtimeChannel = supabase
+      .channel("loaders_changes")
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "loaders" },
+        (_payload: RealtimePostgresChangesPayload<DBRowLoaders>) => {
+          console.log("Realtime change in loading_tasks:", _payload)
+          this.fetchInitialData().catch((err) => console.error(err))
+        },
       )
       .subscribe()
 
@@ -312,12 +523,12 @@ export class WarehouseRealtimeFetcher {
       loadingTasksSubscription,
       contributionsSubscription,
       assignmentsSubscription,
-      loadersSubscription
+      loadersSubscription,
     ]
   }
 
   cleanup() {
-    this.subscriptions.forEach(subscription => {
+    this.subscriptions.forEach((subscription) => {
       subscription.unsubscribe()
     })
     this.subscriptions = []
