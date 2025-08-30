@@ -56,9 +56,9 @@ export class WarehouseRealtimeFetcher {
 
   private async fetchInitialData() {
     try {
-      const today = new Date().toISOString().split('T')[0]
+      console.log("🔄 Fetching all active warehouse data (no date filter)...")
       
-      // Fetch active loading tasks with all related data
+      // Fetch ALL active loading tasks with all related data (remove date filter)
       const { data: loadingTasks, error } = await supabase
         .from('loading_tasks')
         .select(`
@@ -71,7 +71,7 @@ export class WarehouseRealtimeFetcher {
           bay_number,
           invoice_number,
           created_at,
-          do_master!inner (
+          do_master (
             id,
             do_number,
             vehicle_no,
@@ -81,7 +81,8 @@ export class WarehouseRealtimeFetcher {
             id,
             name
           ),
-          loading_task_assignments!inner (
+          loading_task_assignments (
+            id,
             loader_id,
             status,
             loaders (
@@ -97,15 +98,15 @@ export class WarehouseRealtimeFetcher {
             )
           )
         `)
-        .eq('loading_date', today)
         .eq('is_active', true)
-        .eq('loading_task_assignments.status', 'active')
 
       if (error) {
-        console.error('Error fetching initial data:', error)
+        console.error('❌ Error fetching initial data:', error)
         return
       }
 
+      console.log("📊 Raw loading tasks fetched:", loadingTasks?.length || 0, "tasks")
+      console.log("📋 Loading tasks data:", loadingTasks)
       this.processLoadingTasksData(loadingTasks || [])
     } catch (error) {
       console.error('Error in fetchInitialData:', error)
@@ -113,12 +114,15 @@ export class WarehouseRealtimeFetcher {
   }
 
   private processLoadingTasksData(loadingTasks: any[]) {
+    console.log("🏗️ Processing loading tasks data:", loadingTasks.length, "tasks")
     const bayMap = new Map<string, BayTaskData>()
     
-    // Initialize all 10 bays
+    // Initialize all 10 bays - handle both "Bay 1" and "bay-1" formats
     for (let i = 1; i <= 10; i++) {
       const bayNumber = `Bay ${i}`
-      bayMap.set(bayNumber, {
+      const altBayNumber = `bay-${i}`
+      
+      const bayData = {
         id: bayNumber,
         bay_number: bayNumber,
         is_active: false,
@@ -137,15 +141,33 @@ export class WarehouseRealtimeFetcher {
         all_tasks: [],
         utilization_rate: 0,
         avg_loading_time: 0
-      })
+      }
+      
+      // Set the data for both bay number formats
+      bayMap.set(bayNumber, bayData)     // "Bay 1"
+      bayMap.set(altBayNumber, bayData)  // "bay-1"
     }
 
     // Process active loading tasks
-    loadingTasks.forEach(task => {
-      if (!task.bay_number) return
+    loadingTasks.forEach((task, index) => {
+      console.log(`🔍 Processing task ${index + 1}:`, {
+        id: task.id,
+        bay_number: task.bay_number,
+        do_number: task.do_master?.do_number,
+        vehicle_no: task.do_master?.vehicle_no,
+        supervisor: task.users?.name
+      })
+      
+      if (!task.bay_number) {
+        console.log("⚠️ Task missing bay_number:", task.id)
+        return
+      }
 
       const bay = bayMap.get(task.bay_number)
-      if (!bay) return
+      if (!bay) {
+        console.log("⚠️ Bay not found in map:", task.bay_number, "Available bays:", Array.from(bayMap.keys()))
+        return
+      }
 
       // Calculate progress and tonnage
       const totalQuantityLoaded = task.loader_contributions?.reduce((sum: number, contrib: any) => {
@@ -183,7 +205,7 @@ export class WarehouseRealtimeFetcher {
         progress: Math.min(progress, 100),
         status: progress >= 100 ? 'completed' : progress > 0 ? 'in_progress' : 'in_progress',
         assigned_loaders: assignedLoaders,
-        active_loaders_count: assignedLoaders.filter(l => l.status === 'busy').length,
+        active_loaders_count: assignedLoaders.filter((l: any) => l.status === 'busy').length,
         loading_start_time: task.created_at?.split('T')[1] || '00:00:00',
         last_activity: new Date().toISOString(),
         eta: task.planned_end_time?.split('T')[1] || '00:00:00'
@@ -227,6 +249,18 @@ export class WarehouseRealtimeFetcher {
       utilizationRate
     }
 
+    console.log("📤 Sending processed data to listeners:", {
+      totalBays: this.currentData.totalBays,
+      activeBaysCount: this.currentData.activeBays.filter(bay => bay.is_active).length,
+      totalActiveVehicles: this.currentData.totalActiveVehicles,
+      activeBays: this.currentData.activeBays.map(bay => ({
+        bay_number: bay.bay_number,
+        is_active: bay.is_active,
+        has_current_task: !!bay.current_task,
+        vehicle_no: bay.current_task?.vehicle_no
+      }))
+    })
+
     this.notifyListeners()
   }
 
@@ -234,12 +268,11 @@ export class WarehouseRealtimeFetcher {
     // Subscribe to loading_tasks changes
     const loadingTasksSubscription = supabase
       .channel('loading_tasks_changes')
-      .on('postgres_changes', 
-        { event: '*', schema: 'public', table: 'loading_tasks' },
-        () => {
-          this.fetchInitialData() // Refresh data when loading tasks change
-        }
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'loading_tasks' }, (payload) => {
+        console.log('Realtime change in loading_tasks:', payload)
+        this.fetchInitialData()
+      })
+
       .subscribe()
 
     // Subscribe to loader_contributions changes
