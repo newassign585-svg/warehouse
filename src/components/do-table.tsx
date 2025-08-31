@@ -582,7 +582,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <div key={index} className="text-xs flex justify-between gap-2">
                   <span className="truncate">{product.name}</span>
                   <span className="text-gray-500 whitespace-nowrap">
-                    {product.quantity} × {product.unit_weight}kg
+                    {product.quantity} × {product.unit_weight}T
                   </span>
                 </div>
               ))}

@@ -246,7 +246,7 @@ export const PERFORMANCE_THRESHOLDS = {
   EXCELLENT: 80,
   GOOD: 60,
   AVERAGE: 40,
-  WEIGHT_MAX_DAILY: 1000, // kg per day for max weight score
+  WEIGHT_MAX_DAILY: 1000, // T per day for max weight score
   TASKS_MAX_DAILY: 3, // tasks per day for max task score
   CONSISTENCY_MAX_DAYS: 30, // days for max consistency score
 } as const

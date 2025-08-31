@@ -874,7 +874,7 @@ function LoadingProgressPageContent() {
                       </span>
                       {assignment.totalTonnageLoaded && assignment.totalTonnageLoaded > 0 && (
                         <span className="text-xs text-green-600 font-medium">
-                          {assignment.totalTonnageLoaded.toFixed(1)} kg loaded
+                          {assignment.totalTonnageLoaded.toFixed(1)} T loaded
                         </span>
                       )}
                     </div>
@@ -911,8 +911,8 @@ function LoadingProgressPageContent() {
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-600">Loaded / Required:</span>
                   <span className="font-bold text-gray-900">
-                    <span className="text-green-700">{totalTonnage.toFixed(2)} kg</span> /{" "}
-                    <span className="text-blue-700">{requiredTonnage.toFixed(2)} kg</span>
+                    <span className="text-green-700">{totalTonnage.toFixed(2)} T</span> /{" "}
+                    <span className="text-blue-700">{requiredTonnage.toFixed(2)} T</span>
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
@@ -932,7 +932,7 @@ function LoadingProgressPageContent() {
                       className={`font-bold ${totalTonnage > requiredTonnage ? "text-orange-700" : "text-red-700"}`}
                     >
                       {totalTonnage > requiredTonnage ? "+" : ""}
-                      {(totalTonnage - requiredTonnage).toFixed(2)} kg
+                      {(totalTonnage - requiredTonnage).toFixed(2)} T
                     </span>
                   </div>
                 )}
@@ -976,7 +976,7 @@ function LoadingProgressPageContent() {
                           {product.originalQuantity} {product.product.unit}
                         </div>
                         <div className="text-xs text-blue-600">
-                          {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                          {(product.originalQuantity * product.product.unit_weight).toFixed(1)} T
                         </div>
                       </div>
 
@@ -986,7 +986,7 @@ function LoadingProgressPageContent() {
                           {product.cumulativeLoaded} {product.product.unit}
                         </div>
                         <div className="text-xs text-purple-600">
-                          {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                          {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                         </div>
                       </div>
                     </div>
@@ -1076,7 +1076,7 @@ function LoadingProgressPageContent() {
                                       {product.quantity} {product.product.unit}
                                     </div>
                                     <div className="text-sm font-bold text-blue-600">
-                                      {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                      {(product.quantity * product.product.unit_weight).toFixed(1)} T
                                     </div>
                                   </div>
                                 </div>
@@ -1094,7 +1094,7 @@ function LoadingProgressPageContent() {
                                     {snapshot.products
                                       .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                       .toFixed(1)}{" "}
-                                    kg
+                                    T
                                   </div>
                                 </div>
                               </div>
@@ -1242,7 +1242,7 @@ function LoadingProgressPageContent() {
                             <p className="text-xs text-gray-500">{new Date(assignment.assigned_at).toLocaleString()}</p>
                             {assignment.totalTonnageLoaded && assignment.totalTonnageLoaded > 0 && (
                               <p className="text-xs text-green-600 font-medium">
-                                {assignment.totalTonnageLoaded.toFixed(1)} kg loaded
+                                {assignment.totalTonnageLoaded.toFixed(1)} T loaded
                               </p>
                             )}
                           </div>
@@ -1305,7 +1305,7 @@ function LoadingProgressPageContent() {
                                     <td className="px-4 py-3">
                                       <div className="font-medium text-gray-900">{product.product.name}</div>
                                       <div className="text-sm text-gray-500">
-                                        {product.product.unit_weight} kg per {product.product.unit}
+                                        {product.product.unit_weight} T per {product.product.unit}
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1313,7 +1313,7 @@ function LoadingProgressPageContent() {
                                         {product.originalQuantity} {product.product.unit}
                                       </div>
                                       <div className="text-xs text-gray-500 text-center mt-1">
-                                        {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.originalQuantity * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1321,12 +1321,12 @@ function LoadingProgressPageContent() {
                                         {product.cumulativeLoaded} {product.product.unit}
                                       </div>
                                       <div className="text-xs text-green-600 text-center mt-1">
-                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
                                       <div className="text-sm font-medium text-gray-900">
-                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1393,7 +1393,7 @@ function LoadingProgressPageContent() {
                                           {product.quantity} {product.product.unit}
                                         </span>
                                         <div className="text-xs text-gray-500">
-                                          {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                          {(product.quantity * product.product.unit_weight).toFixed(1)} T
                                         </div>
                                       </div>
                                     </div>
@@ -1405,7 +1405,7 @@ function LoadingProgressPageContent() {
                                   {snapshot.products
                                     .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                     .toFixed(1)}{" "}
-                                  kg
+                                  T
                                 </div>
                               </div>
                             ))}

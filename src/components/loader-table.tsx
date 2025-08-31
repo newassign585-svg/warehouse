@@ -170,11 +170,11 @@ export default function LoaderTable({ searchQuery = "", dateFilter }: LoaderTabl
               <div>
                 <div className="flex items-center space-x-1 mb-1">
                   <span className="text-xs font-medium text-gray-700">
-                    {loader.today_performance.weight_loaded}kg / {loader.today_performance.tasks_completed}T
+                    {loader.today_performance.weight_loaded}T / {loader.today_performance.tasks_completed}T
                   </span>
                 </div>
                 <div className="text-xs text-gray-600">
-                  Avg: {loader.recent_performance.avg_daily_weight}kg/day
+                  Avg: {loader.recent_performance.avg_daily_weight}T/day
                 </div>
               </div>
               <div>

@@ -797,7 +797,7 @@ const handleInputChange = (field: keyof FormData, value: string) => {
                           <td className="px-3 py-2">{product.unit}</td>
                           <td className="px-3 py-2">{product.quantity}</td>
                           <td className="px-3 py-2">
-                            {product.total_weight ? `${product.total_weight.toFixed(2)} kg` : "0.00 kg"}
+                            {product.total_weight ? `${product.total_weight.toFixed(2)} T` : "0.00 T"}
                           </td>
                         </tr>
                       ))}

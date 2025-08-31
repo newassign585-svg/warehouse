@@ -298,8 +298,8 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
       },
       {
         title: "Total Tonnage",
-        value: `${doStats.total_tonnage}kg`,
-        subtitle: `${doStats.completed_tonnage}kg completed`,
+        value: `${doStats.total_tonnage}T`,
+        subtitle: `${doStats.completed_tonnage}T completed`,
         icon: Weight,
         color: "text-emerald-600",
         bgColor: "bg-emerald-50"
@@ -410,11 +410,11 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-600">Total Planned</span>
-                <span className="font-medium">{doStats.total_tonnage} kg</span>
+                <span className="font-medium">{doStats.total_tonnage} T</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-600">Completed</span>
-                <span className="font-medium text-green-600">{doStats.completed_tonnage} kg</span>
+                <span className="font-medium text-green-600">{doStats.completed_tonnage} T</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-600">Progress</span>
@@ -509,7 +509,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
                 <Weight className="h-4 w-4 text-emerald-600" />
                 <div>
                   <p className="text-xs text-gray-600">Total Tonnage</p>
-                  <p className="text-lg font-bold text-emerald-600">{Math.round(totalTonnage)} kg</p>
+                  <p className="text-lg font-bold text-emerald-600">{Math.round(totalTonnage)} T</p>
                 </div>
               </div>
             </CardContent>
@@ -664,7 +664,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
                 <Weight className="h-4 w-4 text-green-600" />
                 <div>
                   <p className="text-xs text-gray-600">Weight Loaded</p>
-                  <p className="text-lg font-bold text-green-600">{Math.round(totalWeight)} kg</p>
+                  <p className="text-lg font-bold text-green-600">{Math.round(totalWeight)} T</p>
                 </div>
               </div>
             </CardContent>

@@ -764,10 +764,10 @@ export default function LoadingDetailsContent() {
                     <div className="flex justify-between items-center text-sm">
                       <span className="text-gray-600">Loaded / Required:</span>
                       <span className="font-bold text-gray-900">
-                        {submission && <span className="text-green-700">{totalActualTonnage.toFixed(2)} kg</span>}
+                        {submission && <span className="text-green-700">{totalActualTonnage.toFixed(2)} T</span>}
                         {!submission && <span className="text-gray-500">Pending</span>}
                         {" / "}
-                        <span className="text-blue-700">{totalDoTonnage.toFixed(2)} kg</span>
+                        <span className="text-blue-700">{totalDoTonnage.toFixed(2)} T</span>
                       </span>
                     </div>
                     {submission && Math.abs(totalActualTonnage - totalDoTonnage) > 0.01 && (
@@ -779,7 +779,7 @@ export default function LoadingDetailsContent() {
                           }`}
                         >
                           {totalActualTonnage > totalDoTonnage ? "+" : ""}
-                          {(totalActualTonnage - totalDoTonnage).toFixed(2)} kg
+                          {(totalActualTonnage - totalDoTonnage).toFixed(2)} T
                         </span>
                       </div>
                     )}
@@ -822,7 +822,7 @@ export default function LoadingDetailsContent() {
                           </td>
                           {/* Tonnage (Loaded/Required) */}
                           <td className="px-4 py-3 text-center">
-                            {renderRatio(product.tonnage_actual, product.tonnage_do, "kg")}
+                            {renderRatio(product.tonnage_actual, product.tonnage_do, "T")}
                           </td>
                           <td className="px-4 py-3">{getStatusBadge(status)}</td>
                         </tr>

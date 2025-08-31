@@ -892,7 +892,7 @@ export default function LoadingTimerContent() {
       }
 
       toast.success("Loading Task Submitted Successfully!", {
-        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} kg. All active team members released.`,
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} T. All active team members released.`,
       })
 
       setTimeout(() => {
@@ -1071,9 +1071,9 @@ export default function LoadingTimerContent() {
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-600">Loaded / Required:</span>
                   <span className="font-bold text-gray-900">
-                    <span className="text-green-700">{totalTonnage.toFixed(2)} kg</span> /{" "}
+                    <span className="text-green-700">{totalTonnage.toFixed(2)} T</span> /{" "}
                     <span className="text-blue-700">
-                      {products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0).toFixed(2)} kg
+                      {products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0).toFixed(2)} T
                     </span>
                   </span>
                 </div>
@@ -1095,7 +1095,7 @@ export default function LoadingTimerContent() {
                       {(
                         totalTonnage - products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0)
                       ).toFixed(2)}{" "}
-                      kg
+                      T
                     </span>
                   </div>
                 )}
@@ -1158,7 +1158,7 @@ export default function LoadingTimerContent() {
                                 {product.originalQuantity} {product.product.unit}
                               </div>
                               <div className="text-xs text-blue-600">
-                                {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                                {(product.originalQuantity * product.product.unit_weight).toFixed(1)} T
                               </div>
                             </div>
                             <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl p-2 border border-purple-100">
@@ -1167,7 +1167,7 @@ export default function LoadingTimerContent() {
                                 {product.cumulativeLoaded} {product.product.unit}
                               </div>
                               <div className="text-xs text-purple-600">
-                                {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                               </div>
                             </div>
                           </div>
@@ -1221,7 +1221,7 @@ export default function LoadingTimerContent() {
                             />
                             <div className="absolute -bottom-6 left-0 right-0 text-center">
                               <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
-                                Unit Weight: {product.product.unit_weight} kg each
+                                Unit Weight: {product.product.unit_weight} T each
                               </span>
                             </div>
                           </div>
@@ -1295,7 +1295,7 @@ export default function LoadingTimerContent() {
                                 <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
                                   <div className="text-sm font-medium mb-2">
                                     Loaded: {product.currentInput} {product.product.unit} (
-                                    {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                    {(product.currentInput * product.product.unit_weight).toFixed(1)} T)
                                   </div>
                                   {/* Add Old Quantity */}
                                   <div className="text-sm text-gray-600 mb-2">
@@ -1406,10 +1406,10 @@ export default function LoadingTimerContent() {
                                       {product.quantity} {product.product.unit}
                                     </div>
                                     <div className="text-sm font-bold text-blue-600">
-                                      {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                      {(product.quantity * product.product.unit_weight).toFixed(1)} T
                                     </div>
                                     <div className="text-xs text-gray-500">
-                                      @{product.product.unit_weight}kg/{product.product.unit}
+                                      @{product.product.unit_weight}T/{product.product.unit}
                                     </div>
                                   </div>
                                 </div>
@@ -1430,7 +1430,7 @@ export default function LoadingTimerContent() {
                                     {snapshot.products
                                       .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                       .toFixed(1)}{" "}
-                                    kg
+                                    T
                                   </div>
                                 </div>
                               </div>
@@ -1837,11 +1837,11 @@ export default function LoadingTimerContent() {
                                               (product.cumulativeLoaded + product.currentInput) *
                                               product.product.unit_weight
                                             ).toFixed(1)}{" "}
-                                            kg
+                                            T
                                           </div>
                                           <div className="text-xs text-purple-600">
                                             Loaded:{" "}
-                                            {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                            {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                                           </div>
                                         </div>
                                       </td>
@@ -1885,7 +1885,7 @@ export default function LoadingTimerContent() {
                                               <div className="bg-gray-50 rounded-lg p-3">
                                                 <div className="text-sm font-medium mb-2">
                                                   Loaded Now: {product.currentInput} {product.product.unit} (
-                                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} T)
                                                 </div>
                                                 <div className="text-sm text-gray-600 mb-2">
                                                   Shift:{" "}
@@ -1994,7 +1994,7 @@ export default function LoadingTimerContent() {
                                         <span className="font-medium">
                                           {product.quantity} ({product.product.unit}) (
                                           {(product.quantity * product.product.unit_weight).toFixed(1)}
-                                          kg)
+                                          T)
                                         </span>
                                         <div className="text-xs text-gray-500">
                                           {new Date(product.snapshot_date).toLocaleDateString()}
@@ -2008,7 +2008,7 @@ export default function LoadingTimerContent() {
                                   {snapshot.products
                                     .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                     .toFixed(1)}{" "}
-                                  kg
+                                  T
                                 </div>
                               </div>
                             ))}

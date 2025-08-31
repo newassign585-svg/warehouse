@@ -420,7 +420,7 @@ export default function DODetailsPage() {
                             Product Code
                           </th>
                           <th className="border-r border-gray-300 px-4 py-4 text-center font-semibold text-gray-900">
-                            Unit Weight (kg)
+                            Unit Weight (T)
                           </th>
                           <th className="border-r border-gray-300 px-4 py-4 text-center font-semibold text-gray-900">
                             {isCompleted ? "Loaded Qty" : "Quantity"}
@@ -430,7 +430,7 @@ export default function DODetailsPage() {
                               Planned Qty
                             </th>
                           )}
-                          <th className="px-4 py-4 text-center font-semibold text-gray-900">Total Weight (kg)</th>
+                          <th className="px-4 py-4 text-center font-semibold text-gray-900">Total Weight (T)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -478,7 +478,7 @@ export default function DODetailsPage() {
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-gray-700">Total Weight:</span>
                         <span className="font-bold text-gray-900 text-lg">
-                          {isCompleted ? totals.actualTotal.toFixed(2) : totals.plannedTotal.toFixed(2)} kg
+                          {isCompleted ? totals.actualTotal.toFixed(2) : totals.plannedTotal.toFixed(2)} T
                         </span>
                       </div>
                       {isCompleted && (
@@ -486,7 +486,7 @@ export default function DODetailsPage() {
                           <div className="border-t border-blue-300 pt-3 mt-3">
                             <div className="flex justify-between text-sm">
                               <span className="text-gray-600">Planned Weight:</span>
-                              <span className="text-gray-600">{totals.plannedTotal.toFixed(2)} kg</span>
+                              <span className="text-gray-600">{totals.plannedTotal.toFixed(2)} T</span>
                             </div>
                             <div className="flex justify-between text-sm">
                               <span className="text-gray-600">Variance:</span>
@@ -500,7 +500,7 @@ export default function DODetailsPage() {
                                 }`}
                               >
                                 {totals.actualTotal > totals.plannedTotal ? "+" : ""}
-                                {(totals.actualTotal - totals.plannedTotal).toFixed(2)} kg
+                                {(totals.actualTotal - totals.plannedTotal).toFixed(2)} T
                               </span>
                             </div>
                           </div>

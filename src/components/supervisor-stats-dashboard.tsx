@@ -207,11 +207,11 @@ const SupervisorStatsDashboard: React.FC = () => {
                   {supervisorStats
                     .reduce((sum, s) => sum + s.total_tonnage_completed + s.total_tonnage_in_progress, 0)
                     .toFixed(1)}{" "}
-                  kg
+                  T
                 </p>
                 <p className="text-xs text-gray-500 mt-1">
-                  Completed: {supervisorStats.reduce((sum, s) => sum + s.total_tonnage_completed, 0).toFixed(1)} kg | In
-                  Progress: {supervisorStats.reduce((sum, s) => sum + s.total_tonnage_in_progress, 0).toFixed(1)} kg
+                  Completed: {supervisorStats.reduce((sum, s) => sum + s.total_tonnage_completed, 0).toFixed(1)} T | In
+                  Progress: {supervisorStats.reduce((sum, s) => sum + s.total_tonnage_in_progress, 0).toFixed(1)} T
                 </p>
               </div>
               <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center">
@@ -377,7 +377,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                         <div>
                           <p className="text-sm font-medium text-gray-600">Planned Tonnage</p>
                           <p className="text-xl font-bold text-blue-700">
-                            {selectedSupervisor.total_tonnage_planned} kg
+                            {selectedSupervisor.total_tonnage_planned} T
                           </p>
                         </div>
                         <TrendingUp className="h-8 w-8 text-blue-500" />
@@ -391,7 +391,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                         <div>
                           <p className="text-sm font-medium text-gray-600">Completed Tonnage</p>
                           <p className="text-xl font-bold text-green-700">
-                            {selectedSupervisor.total_tonnage_completed} kg
+                            {selectedSupervisor.total_tonnage_completed} T
                           </p>
                         </div>
                         <CheckCircle className="h-8 w-8 text-green-500" />
@@ -405,7 +405,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                         <div>
                           <p className="text-sm font-medium text-gray-600">In Progress Tonnage</p>
                           <p className="text-xl font-bold text-orange-700">
-                            {selectedSupervisor.total_tonnage_in_progress} kg
+                            {selectedSupervisor.total_tonnage_in_progress} T
                           </p>
                         </div>
                         <PlayCircle className="h-8 w-8 text-orange-500" />
@@ -422,7 +422,7 @@ const SupervisorStatsDashboard: React.FC = () => {
                             {(
                               selectedSupervisor.total_tonnage_completed + selectedSupervisor.total_tonnage_in_progress
                             ).toFixed(1)}{" "}
-                            kg
+                            T
                           </p>
                         </div>
                         <BarChart3 className="h-8 w-8 text-blue-500" />
@@ -499,11 +499,11 @@ const SupervisorStatsDashboard: React.FC = () => {
                               </div>
                               <div>
                                 <p className="text-gray-500">Planned Tonnage:</p>
-                                <p className="font-bold text-blue-600">{doDetail.planned_tonnage} kg</p>
+                                <p className="font-bold text-blue-600">{doDetail.planned_tonnage} T</p>
                               </div>
                               <div>
                                 <p className="text-gray-500">Actual Tonnage:</p>
-                                <p className="font-bold text-green-600">{doDetail.actual_tonnage} kg</p>
+                                <p className="font-bold text-green-600">{doDetail.actual_tonnage} T</p>
                               </div>
                               {doDetail.duration_minutes && (
                                 <>
