@@ -3,9 +3,13 @@
 import type React from "react"
 
 import { useState, useEffect } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
+import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Calendar } from "@/components/ui/calendar"
 import {
   Truck,
   Users,
@@ -21,13 +25,16 @@ import {
   Clock,
   FileText,
   CheckCircle,
+  CalendarIcon,
+  RefreshCw,
 } from "lucide-react"
 import { warehouseRealtimeFetcher } from "@/utils/warehouse-realtime-fetcher"
 import type { BayTaskData } from "@/types/bay-types"
 import { format } from "date-fns"
+import { dateUtils, cn } from "@/lib/utils"
 
 interface WarehouseLayoutSpectatorProps {
-  selectedDate: string
+  selectedDate?: string // Make it optional since we'll handle it internally
 }
 
 interface OverallStats {
@@ -53,7 +60,21 @@ function FitToViewport({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayoutSpectatorProps) {
+export default function WarehouseLayoutSpectator({ selectedDate: propSelectedDate }: WarehouseLayoutSpectatorProps) {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+
+  // State management with URL parameter integration
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    // Priority: prop > URL param > today's date
+    if (propSelectedDate) return propSelectedDate
+    const urlDate = searchParams.get('date')
+    if (urlDate) return urlDate
+    return dateUtils.getCurrentLocalDate()
+  })
+  const [date, setDate] = useState<Date>(new Date(selectedDate))
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false)
+
   const [bayData, setBayData] = useState<BayTaskData[]>([])
   const [overallStats, setOverallStats] = useState<OverallStats>({
     totalBays: 0,
@@ -74,8 +95,43 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
   const [compact, setCompact] = useState(false)
   const [ultraCompact, setUltraCompact] = useState(false)
 
+  // URL parameter management
+  const updateUrlParams = (updates: { date?: string }) => {
+    const newParams = new URLSearchParams(searchParams)
+    
+    if (updates.date !== undefined) newParams.set('date', updates.date)
+    
+    router.replace(`?${newParams.toString()}`, { scroll: false })
+  }
+
+  // Date change handler
+  const handleDateChange = (newDate: Date | undefined) => {
+    if (!newDate) return
+    
+    const dateString = dateUtils.dateToLocalString(newDate)
+    console.log("📅 Date changed to:", dateString)
+    setDate(newDate)
+    setSelectedDate(dateString)
+    setIsDatePickerOpen(false)
+    updateUrlParams({ date: dateString })
+  }
+
+  // Manual refresh function
+  const handleRefresh = () => {
+    warehouseRealtimeFetcher.setDate(selectedDate)
+  }
+
   // Create array of 10 bays (Bay 1 to Bay 10)
   const allBays = Array.from({ length: 10 }, (_, i) => `Bay ${i + 1}`)
+
+  // Initialize URL parameters if no date is set
+  useEffect(() => {
+    const urlDate = searchParams.get('date')
+    if (!urlDate && !propSelectedDate) {
+      // Set today's date in URL if not already set
+      updateUrlParams({ date: selectedDate })
+    }
+  }, []) // Run only once on mount
 
   useEffect(() => {
     setLoading(true)
@@ -83,9 +139,9 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
 
     console.log("🔍 Setting up real-time warehouse data for date:", selectedDate)
 
-    // Subscribe to real-time updates
+    // Subscribe to real-time updates with the selected date
     const unsubscribe = warehouseRealtimeFetcher.addListener((realtimeData) => {
-      console.log("✅ Real-time warehouse data received:", realtimeData)
+      console.log("✅ Real-time warehouse data received for date:", selectedDate, realtimeData)
 
       setBayData(realtimeData.activeBays)
 
@@ -115,7 +171,7 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
       })
 
       setLoading(false)
-    })
+    }, selectedDate) // Pass the selected date to the addListener method
 
     // Cleanup subscription on unmount or date change
     return () => {
@@ -432,6 +488,61 @@ export default function WarehouseLayoutSpectator({ selectedDate }: WarehouseLayo
   return (
     <FitToViewport>
       <div className="bg-gray-50 w-full">
+        {/* Header with Date Picker */}
+        <div className="bg-white border-b border-gray-200 px-4 py-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-4">
+              <h1 className="text-lg font-semibold text-gray-900">Warehouse Layout Spectator</h1>
+              <div className="flex items-center space-x-2">
+                <span className="inline-flex items-center gap-1.5 text-green-700 text-sm font-medium bg-green-50 px-2 py-1 rounded-md">
+                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+                  Live Data
+                </span>
+              </div>
+            </div>
+            
+            <div className="flex items-center space-x-3">
+              {/* Manual Refresh Button */}
+              <Button
+                onClick={handleRefresh}
+                variant="outline"
+                size="sm"
+                className="h-9"
+              >
+                <RefreshCw className="h-4 w-4 mr-2" />
+                Refresh
+              </Button>
+
+              {/* Date Picker */}
+              <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      "h-9 min-w-[140px] justify-start text-left font-normal",
+                      !date && "text-muted-foreground"
+                    )}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {date ? format(date, "MMM dd, yyyy") : <span>Pick a date</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="end">
+                  <Calendar
+                    mode="single"
+                    selected={date}
+                    onSelect={handleDateChange}
+                    disabled={(date) => 
+                      date > new Date() || date < new Date("1900-01-01")
+                    }
+                    initialFocus
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+        </div>
+
         {/* Main layout container */}
         <div className="flex w-full">
           {/* Left Dashboard Panel - now denser and narrower in ultraCompact */}

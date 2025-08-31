@@ -220,6 +220,7 @@ export class WarehouseRealtimeFetcher {
     totalTonnageCompleted: 0,
     utilizationRate: 0,
   }
+  private currentDate: string | null = null
 
   static getInstance(): WarehouseRealtimeFetcher {
     if (!WarehouseRealtimeFetcher.instance) {
@@ -235,15 +236,29 @@ export class WarehouseRealtimeFetcher {
     })
   }
 
-  addListener(callback: (data: RealtimeWarehouseData) => void): () => void {
+  addListener(callback: (data: RealtimeWarehouseData) => void, selectedDate?: string): () => void {
     this.listeners.push(callback)
-    // Send current data immediately
-    callback(this.currentData)
+    
+    // Update the current date if provided and different from current
+    if (selectedDate && selectedDate !== this.currentDate) {
+      this.setDate(selectedDate)
+    } else {
+      // Send current data immediately if no date change
+      callback(this.currentData)
+    }
 
     // Return unsubscribe function
     return () => {
       this.listeners = this.listeners.filter((listener) => listener !== callback)
     }
+  }
+
+  setDate(selectedDate: string | null) {
+    console.log("🗓️ Setting warehouse date filter to:", selectedDate)
+    this.currentDate = selectedDate
+    this.fetchInitialData().catch((err) => {
+      console.error("Error in setDate fetchInitialData:", err)
+    })
   }
 
   private notifyListeners() {
@@ -252,9 +267,10 @@ export class WarehouseRealtimeFetcher {
 
   private async fetchInitialData() {
     try {
-      console.log("🔄 Fetching all active warehouse data (no date filter)...")
+      const dateFilter = this.currentDate
+      console.log("🔄 Fetching warehouse data", dateFilter ? `for date: ${dateFilter}` : "(no date filter)")
 
-      const { data, error } = await supabase
+      let query = supabase
         .from("loading_tasks")
         .select(`
           id,
@@ -294,8 +310,16 @@ export class WarehouseRealtimeFetcher {
             )
           )
         `)
-        .eq("is_active", true)
-        .returns<RawLoadingTaskRow[]>()
+
+      // Add date filter if provided
+      if (dateFilter) {
+        query = query.eq("loading_date", dateFilter)
+      } else {
+        // If no date filter, only get active tasks
+        query = query.eq("is_active", true)
+      }
+
+      const { data, error } = await query.returns<RawLoadingTaskRow[]>()
 
       if (error) {
         console.error("❌ Error fetching initial data:", error)
@@ -473,9 +497,12 @@ export class WarehouseRealtimeFetcher {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "loading_tasks" },
-        (_payload: RealtimePostgresChangesPayload<DBRowLoadingTasks>) => {
-          console.log("Realtime change in loading_tasks:", _payload)
-          this.fetchInitialData().catch((err) => console.error(err))
+        (payload: RealtimePostgresChangesPayload<DBRowLoadingTasks>) => {
+          console.log("Realtime change in loading_tasks:", payload)
+          // Only refresh if the change affects our current date filter
+          if (this.shouldRefreshOnChange(payload)) {
+            this.fetchInitialData().catch((err) => console.error(err))
+          }
         },
       )
       .subscribe()
@@ -486,8 +513,9 @@ export class WarehouseRealtimeFetcher {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "loader_contributions" },
-        (_payload: RealtimePostgresChangesPayload<DBRowLoaderContributions>) => {
-          console.log("Realtime change in loading_tasks:", _payload)
+        (payload: RealtimePostgresChangesPayload<DBRowLoaderContributions>) => {
+          console.log("Realtime change in loader_contributions:", payload)
+          // Always refresh for contributions as they affect progress
           this.fetchInitialData().catch((err) => console.error(err))
         },
       )
@@ -499,8 +527,9 @@ export class WarehouseRealtimeFetcher {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "loading_task_assignments" },
-        (_payload: RealtimePostgresChangesPayload<DBRowLoadingTaskAssignments>) => {
-          console.log("Realtime change in loading_tasks:", _payload)
+        (payload: RealtimePostgresChangesPayload<DBRowLoadingTaskAssignments>) => {
+          console.log("Realtime change in loading_task_assignments:", payload)
+          // Always refresh for assignments as they affect loader status
           this.fetchInitialData().catch((err) => console.error(err))
         },
       )
@@ -512,8 +541,9 @@ export class WarehouseRealtimeFetcher {
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "loaders" },
-        (_payload: RealtimePostgresChangesPayload<DBRowLoaders>) => {
-          console.log("Realtime change in loading_tasks:", _payload)
+        (payload: RealtimePostgresChangesPayload<DBRowLoaders>) => {
+          console.log("Realtime change in loaders:", payload)
+          // Always refresh for loader status changes
           this.fetchInitialData().catch((err) => console.error(err))
         },
       )
@@ -525,6 +555,22 @@ export class WarehouseRealtimeFetcher {
       assignmentsSubscription,
       loadersSubscription,
     ]
+  }
+
+  private shouldRefreshOnChange(payload: RealtimePostgresChangesPayload<DBRowLoadingTasks>): boolean {
+    // If no date filter, always refresh
+    if (!this.currentDate) {
+      return true
+    }
+    
+    // Check if the changed record affects our current date
+    const record = payload.new || payload.old
+    if (record && 'loading_date' in record) {
+      return record.loading_date === this.currentDate
+    }
+    
+    // If we can't determine the date, refresh to be safe
+    return true
   }
 
   cleanup() {
