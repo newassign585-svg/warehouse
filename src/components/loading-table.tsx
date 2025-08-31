@@ -60,21 +60,23 @@ export default function LoadingTable({
   useEffect(() => {
     const loadData = async () => {
       if (!dbUser) return
-      const data = await fetchLoadingData(dbUser)
+      const targetDate = dateFilter || dateUtils.getCurrentLocalDate() // Use today if no date provided
+      const data = await fetchLoadingData(dbUser, targetDate)
       setLoadingData(data)
     }
 
     if (dbUser && !isWareHouseIncharge && !isViewer) {
       loadData()
     }
-  }, [dbUser, isWareHouseIncharge,isViewer])
+  }, [dbUser, isWareHouseIncharge, isViewer, dateFilter])
 
   useEffect(() => {
     const loadAllLoadingTasks = async () => {
       if (!isWareHouseIncharge && !isViewer) return
 
       try {
-        const data = await fetchAllLoadingTasks()
+        const targetDate = dateFilter || dateUtils.getCurrentLocalDate() // Use today if no date provided
+        const data = await fetchAllLoadingTasks(targetDate)
         setLoadingData(data)
       } catch (error) {
         console.error("Error fetching loading tasks for warehouse:", error)
@@ -84,7 +86,7 @@ export default function LoadingTable({
     if (isWareHouseIncharge || isViewer) {
       loadAllLoadingTasks()
     }
-  }, [isWareHouseIncharge,isViewer])
+  }, [isWareHouseIncharge, isViewer, dateFilter])
 
   useEffect(() => {
     const loadDOs = async () => {

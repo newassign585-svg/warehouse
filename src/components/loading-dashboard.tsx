@@ -255,16 +255,17 @@ function LoadingDashboardContent() {
           return
         }
 
-        // Fetch all loading tasks for additional stats
-        const {  error: loadingError } = await supabase
+        // Fetch loading tasks for the selected date
+        const {error: loadingError } = await supabase
           .from("loading_tasks")
           .select(`
             id,
             is_active,
+            loading_date,
             loading_task_submissions (id),
             loading_task_assignments (status)
           `)
-          .eq("is_active", true)
+          .eq("loading_date", selectedDate)
 
         if (loadingError) {
           console.error("Error fetching loading stats:", loadingError)
@@ -461,15 +462,15 @@ function LoadingDashboardContent() {
       } else {
         switch (activeTab) {
           case "all":
-            return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} dateFilter={selectedDate} />
           case "pending":
             return renderPendingContent()
           case "active":
-            return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} />
+            return <LoadingTable filterStatus="in-progress" searchQuery={searchQuery} dateFilter={selectedDate} />
           case "completed":
-            return <LoadingTable filterStatus="completed" searchQuery={searchQuery} />
+            return <LoadingTable filterStatus="completed" searchQuery={searchQuery} dateFilter={selectedDate} />
           default:
-            return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+            return <LoadingTable filterStatus="all" searchQuery={searchQuery} dateFilter={selectedDate} />
         }
       }
     } else if (activeBottomTab === "supervisor") {
@@ -491,7 +492,7 @@ function LoadingDashboardContent() {
     if (isWareHouseIncharge || isViewer) {
       return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
     } else {
-      return <LoadingTable filterStatus="all" searchQuery={searchQuery} />
+      return <LoadingTable filterStatus="all" searchQuery={searchQuery} dateFilter={selectedDate} />
     }
   }
 
@@ -926,41 +927,39 @@ function LoadingDashboardContent() {
                                  className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
                                />
                              </div>
-                             {(isWareHouseIncharge || isViewer) && (
-                               <Popover>
-                                 <PopoverTrigger asChild>
-                                   <Button
-                                     variant="outline"
-                                     size="sm"
-                                     className={cn(
-                                       "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
-                                       !selectedDate && "text-muted-foreground"
-                                     )}
-                                   >
-                                     <CalendarIcon className="mr-1 h-3 w-3" />
-                                     <span className="text-xs">
-                                       {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
-                                     </span>
-                                   </Button>
-                                 </PopoverTrigger>
-                                 <PopoverContent className="w-auto p-0" align="start">
-                                   <CalendarComponent
-                                     mode="single"
-                                     selected={selectedDate ? new Date(selectedDate) : undefined}
-                                     onSelect={(date) => {
-                                       if (date) {
-                                         const dateStr = dateUtils.dateToLocalString(date)
-                                         setSelectedDateWithUrl(dateStr)
-                                       }
-                                     }}
-                                     disabled={(date) => 
-                                       date > new Date() || date < new Date("1900-01-01")
+                             <Popover>
+                               <PopoverTrigger asChild>
+                                 <Button
+                                   variant="outline"
+                                   size="sm"
+                                   className={cn(
+                                     "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
+                                     !selectedDate && "text-muted-foreground"
+                                   )}
+                                 >
+                                   <CalendarIcon className="mr-1 h-3 w-3" />
+                                   <span className="text-xs">
+                                     {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                                   </span>
+                                 </Button>
+                               </PopoverTrigger>
+                               <PopoverContent className="w-auto p-0" align="start">
+                                 <CalendarComponent
+                                   mode="single"
+                                   selected={selectedDate ? new Date(selectedDate) : undefined}
+                                   onSelect={(date) => {
+                                     if (date) {
+                                       const dateStr = dateUtils.dateToLocalString(date)
+                                       setSelectedDateWithUrl(dateStr)
                                      }
-                                     initialFocus
-                                   />
-                                 </PopoverContent>
-                               </Popover>
-                             )}
+                                   }}
+                                   disabled={(date) => 
+                                     date > new Date() || date < new Date("1900-01-01")
+                                   }
+                                   initialFocus
+                                 />
+                               </PopoverContent>
+                             </Popover>
                            </div>
                            {/* Subfilters only on DO/all */}
                            {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
@@ -1025,43 +1024,41 @@ function LoadingDashboardContent() {
                             />
                           </div>
 
-                          {/* Compact Date Picker - Only for Warehouse Incharge */}
-                          {(isWareHouseIncharge || isViewer) && (
-                            <Popover>
-                              <PopoverTrigger asChild>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className={cn(
-                                    "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
-                                    !selectedDate && "text-muted-foreground"
-                                  )}
-                                >
-                                  <CalendarIcon className="mr-1 h-3 w-3" />
-                                  <span className="text-xs">
-                                    {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
-                                  </span>
-                                </Button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-auto p-0" align="start">
-                                <CalendarComponent
-                                  mode="single"
-                                  selected={selectedDate ? new Date(selectedDate) : undefined}
-                                  onSelect={(date) => {
-                                    if (date) {
-                                      // Fix timezone issue using utility function
-                                      const dateStr = dateUtils.dateToLocalString(date)
-                                      setSelectedDateWithUrl(dateStr)
-                                    }
-                                  }}
-                                  disabled={(date) => 
-                                    date > new Date() || date < new Date("1900-01-01")
+                          {/* Compact Date Picker - Available for all users */}
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className={cn(
+                                  "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
+                                  !selectedDate && "text-muted-foreground"
+                                )}
+                              >
+                                <CalendarIcon className="mr-1 h-3 w-3" />
+                                <span className="text-xs">
+                                  {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                                </span>
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                              <CalendarComponent
+                                mode="single"
+                                selected={selectedDate ? new Date(selectedDate) : undefined}
+                                onSelect={(date) => {
+                                  if (date) {
+                                    // Fix timezone issue using utility function
+                                    const dateStr = dateUtils.dateToLocalString(date)
+                                    setSelectedDateWithUrl(dateStr)
                                   }
-                                  initialFocus
-                                />
-                              </PopoverContent>
-                            </Popover>
-                          )}
+                                }}
+                                disabled={(date) => 
+                                  date > new Date() || date < new Date("1900-01-01")
+                                }
+                                initialFocus
+                              />
+                            </PopoverContent>
+                          </Popover>
 
                           {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
                           {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
@@ -1161,46 +1158,44 @@ function LoadingDashboardContent() {
                       />
                     </div>
 
-                    {/* Compact Mobile Date Picker - Only for Warehouse Incharge */}
-                    {(isWareHouseIncharge || isViewer) && (
-                      <div className="flex-shrink-0">
-                        <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
-                          <PopoverTrigger asChild>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className={cn(
-                                "h-10 justify-start text-left font-normal rounded-xl border-2 border-gray-200 bg-white hover:bg-gray-50 min-w-[120px]",
-                                !selectedDate && "text-muted-foreground"
-                              )}
-                            >
-                              <CalendarIcon className="mr-2 h-4 w-4" />
-                              <span className="text-sm">
-                                {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
-                              </span>
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent className="w-auto p-0" align="start">
-                            <CalendarComponent
-                              mode="single"
-                              selected={selectedDate ? new Date(selectedDate) : undefined}
-                              onSelect={(date) => {
-                                if (date) {
-                                  // Fix timezone issue using utility function
-                                  const dateStr = dateUtils.dateToLocalString(date)
-                                  setSelectedDateWithUrl(dateStr)
-                                  setIsDatePickerOpen(false) // Close popover after selection
-                                }
-                              }}
-                              disabled={(date) => 
-                                date > new Date() || date < new Date("1900-01-01")
+                    {/* Compact Mobile Date Picker - Available for all users */}
+                    <div className="flex-shrink-0">
+                      <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={cn(
+                              "h-10 justify-start text-left font-normal rounded-xl border-2 border-gray-200 bg-white hover:bg-gray-50 min-w-[120px]",
+                              !selectedDate && "text-muted-foreground"
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            <span className="text-sm">
+                              {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                            </span>
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <CalendarComponent
+                            mode="single"
+                            selected={selectedDate ? new Date(selectedDate) : undefined}
+                            onSelect={(date) => {
+                              if (date) {
+                                // Fix timezone issue using utility function
+                                const dateStr = dateUtils.dateToLocalString(date)
+                                setSelectedDateWithUrl(dateStr)
+                                setIsDatePickerOpen(false) // Close popover after selection
                               }
-                              initialFocus
-                            />
-                          </PopoverContent>
-                        </Popover>
-                      </div>
-                    )}
+                            }}
+                            disabled={(date) => 
+                              date > new Date() || date < new Date("1900-01-01")
+                            }
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
                   </div>
 
                   {/* Mobile Main Tabs - Only show for Warehouse Incharge when bottom tab is DO */}

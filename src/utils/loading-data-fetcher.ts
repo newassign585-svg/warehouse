@@ -110,16 +110,17 @@ const extractClientName = (client: ClientData): string => {
   return "N/A"
 }
 
-export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTaskEntry[]> => {
+export const fetchLoadingData = async (supervisorId: number, targetDate?: string): Promise<LoadingTaskEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
   // First, get the loading tasks with all related data
-  const { data: loadingForms, error: loadingError } = await supabase
+  let query = supabase
     .from("loading_tasks")
     .select(`
       id,
       supervisor_id,
       do_id,
+      loading_date,
       planned_start_time,
       planned_end_time,
       is_active,
@@ -153,6 +154,13 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
       )
     `)
     .eq("supervisor_id", supervisorId)
+
+  // Add date filter if provided
+  if (targetDate) {
+    query = query.eq("loading_date", targetDate)
+  }
+
+  const { data: loadingForms, error: loadingError } = await query
 
   if (loadingError) {
     console.error("Error fetching loading forms:", loadingError)
@@ -374,16 +382,17 @@ export const fetchLoadingData = async (supervisorId: number): Promise<LoadingTas
 }
 
 // New function for warehouse incharge to fetch all loading tasks
-export const fetchAllLoadingTasks = async (): Promise<LoadingTaskEntry[]> => {
+export const fetchAllLoadingTasks = async (targetDate?: string): Promise<LoadingTaskEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from("loading_tasks")
       .select(`
         id,
         supervisor_id,
         do_id,
+        loading_date,
         planned_start_time,
         planned_end_time,
         is_active,
@@ -417,7 +426,13 @@ export const fetchAllLoadingTasks = async (): Promise<LoadingTaskEntry[]> => {
           unassigned_at
         )
       `)
-      .order("created_at", { ascending: false })
+
+    // Add date filter if provided
+    if (targetDate) {
+      query = query.eq("loading_date", targetDate)
+    }
+
+    const { data, error } = await query.order("created_at", { ascending: false })
 
     if (error) {
       console.error("Error fetching all loading tasks:", error)
