@@ -105,6 +105,10 @@ type LoadingTaskRecord = {
       unit_weight: number | null
     } | null
   }[]
+  loading_task_submissions: {
+    id: number
+    submit_time: string
+  }[]
 }
 
 // Raw Supabase shape (nested arrays for joins)
@@ -147,6 +151,10 @@ type RawLoadingTaskRow = {
       unit_weight: number | null
     } | null
   }> | null
+  loading_task_submissions: Array<{
+    id: number
+    submit_time: string
+  }> | null
 }
 
 // Normalize arrays from Supabase joins into a flat record
@@ -182,6 +190,12 @@ function normalizeLoadingTask(raw: RawLoadingTaskRow): LoadingTaskRecord {
       }
     }) ?? []
 
+  const submissions =
+    raw.loading_task_submissions?.map((s) => ({
+      id: s.id,
+      submit_time: s.submit_time,
+    })) ?? []
+
   return {
     id: raw.id,
     supervisor_id: raw.supervisor_id,
@@ -203,6 +217,7 @@ function normalizeLoadingTask(raw: RawLoadingTaskRow): LoadingTaskRecord {
     users: user ? { id: user.id, name: user.name } : null,
     loading_task_assignments: assignments,
     loader_contributions: contributions,
+    loading_task_submissions: submissions,
   }
 }
 
@@ -244,7 +259,7 @@ export class WarehouseRealtimeFetcher {
       this.setDate(selectedDate)
     } else {
       // Send current data immediately if no date change
-      callback(this.currentData)
+    callback(this.currentData)
     }
 
     // Return unsubscribe function
@@ -308,12 +323,18 @@ export class WarehouseRealtimeFetcher {
             product (
               unit_weight
             )
+          ),
+          loading_task_submissions (
+            id,
+            submit_time
           )
         `)
 
       // Add date filter if provided
       if (dateFilter) {
         query = query.eq("loading_date", dateFilter)
+        // Exclude tasks that have submissions (completed) - we'll fetch them separately if they were completed on dateFilter
+        query = query.is("loading_task_submissions", null)
       } else {
         // If no date filter, only get active tasks
         query = query.eq("is_active", true)
@@ -326,8 +347,85 @@ export class WarehouseRealtimeFetcher {
         return
       }
 
-      const rows: RawLoadingTaskRow[] = data ?? []
-      const loadingTasks: LoadingTaskRecord[] = rows.map((row: RawLoadingTaskRow) => normalizeLoadingTask(row))
+      let allRows: RawLoadingTaskRow[] = data ?? []
+
+      // If we have a date filter, also fetch completed tasks from other dates that were completed on the target date
+      if (dateFilter) {
+        const startOfDay = `${dateFilter}T00:00:00.000Z`
+        const endOfDay = `${dateFilter}T23:59:59.999Z`
+        
+        // First, get all loading_task_submissions that were submitted on the target date
+        const { data: submissionsOnDate, error: submissionsError } = await supabase
+          .from("loading_task_submissions")
+          .select("loading_task_id")
+          .gte("submit_time", startOfDay)
+          .lte("submit_time", endOfDay)
+
+        if (submissionsError) {
+          console.error("❌ Error fetching submissions on date:", submissionsError)
+        } else if (submissionsOnDate && submissionsOnDate.length > 0) {
+          const completedTaskIds = submissionsOnDate.map(sub => sub.loading_task_id).filter(id => id !== null)
+          
+          if (completedTaskIds.length > 0) {
+            const completedTasksQuery = supabase
+              .from("loading_tasks")
+              .select(`
+                id,
+                supervisor_id,
+                loading_date,
+                planned_start_time,
+                planned_end_time,
+                is_active,
+                bay_number,
+                invoice_number,
+                created_at,
+                do_master (
+                  id,
+                  do_number,
+                  vehicle_no,
+                  client (name)
+                ),
+                users!supervisor_id (
+                  id,
+                  name
+                ),
+                loading_task_assignments (
+                  id,
+                  loader_id,
+                  status,
+                  loaders (
+                    id,
+                    name,
+                    status,
+                    is_active
+                  )
+                ),
+                loader_contributions (
+                  quantity_loaded,
+                  product (
+                    unit_weight
+                  )
+                ),
+                loading_task_submissions (
+                  id,
+                  submit_time
+                )
+              `)
+              .in("id", completedTaskIds)
+              .not("loading_date", "eq", dateFilter) // Exclude tasks we already fetched
+
+            const { data: completedTasks, error: completedError } = await completedTasksQuery.returns<RawLoadingTaskRow[]>()
+
+            if (!completedError && completedTasks) {
+              // Merge completed tasks from other dates
+              allRows = [...allRows, ...completedTasks]
+              console.log("✅ Fetched completed tasks from other dates:", completedTasks.length)
+            }
+          }
+        }
+      }
+
+      const loadingTasks: LoadingTaskRecord[] = allRows.map((row: RawLoadingTaskRow) => normalizeLoadingTask(row))
 
       console.log("📊 Raw loading tasks fetched:", loadingTasks.length, "tasks")
       console.log("📋 Loading tasks data:", loadingTasks)
@@ -501,7 +599,7 @@ export class WarehouseRealtimeFetcher {
           console.log("Realtime change in loading_tasks:", payload)
           // Only refresh if the change affects our current date filter
           if (this.shouldRefreshOnChange(payload)) {
-            this.fetchInitialData().catch((err) => console.error(err))
+          this.fetchInitialData().catch((err) => console.error(err))
           }
         },
       )

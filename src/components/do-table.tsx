@@ -239,12 +239,9 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             )
           `)
 
-      // Add date filter based on created_at if provided
+      // Add date filter - prioritize do_date, fallback to created_at for same day
       if (dateFilter) {
-        const filterDate = new Date(dateFilter)
-        const startOfDay = new Date(filterDate.setHours(0, 0, 0, 0)).toISOString()
-        const endOfDay = new Date(filterDate.setHours(23, 59, 59, 999)).toISOString()
-        query = query.gte("created_at", startOfDay).lte("created_at", endOfDay)
+        query = query.or(`do_date.eq."${dateFilter}",and(do_date.is.null,created_at.gte."${dateFilter}T00:00:00",created_at.lt."${dateFilter}T23:59:59")`)
       }
 
       // Execute the query with ordering by created_at

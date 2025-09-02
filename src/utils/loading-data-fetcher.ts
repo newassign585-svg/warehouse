@@ -155,9 +155,11 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
     `)
     .eq("supervisor_id", supervisorId)
 
-  // Add date filter if provided
+  // Add date filter if provided - we'll filter by loading_date and exclude completed tasks
   if (targetDate) {
     query = query.eq("loading_date", targetDate)
+    // Exclude tasks that have submissions (completed) - we'll fetch them separately if they were completed on targetDate
+    query = query.is("loading_task_submissions", null)
   }
 
   const { data: loadingForms, error: loadingError } = await query
@@ -167,13 +169,73 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
     return []
   }
 
-  if (!loadingForms || loadingForms.length === 0) {
+  let allLoadingForms = loadingForms || []
+
+  // If we have a target date, also fetch completed tasks from other dates that were completed on the target date
+  if (targetDate) {
+    const startOfDay = `${targetDate}T00:00:00.000Z`
+    const endOfDay = `${targetDate}T23:59:59.999Z`
+    
+    const completedTasksQuery = supabase
+      .from("loading_tasks")
+      .select(`
+        id,
+        supervisor_id,
+        do_id,
+        loading_date,
+        planned_start_time,
+        planned_end_time,
+        is_active,
+        do_master:do_id (
+          id,
+          vehicle_no,
+          do_master_products (
+            quantity,
+            product (
+              id,
+              unit_weight
+            )
+          ),
+          client (name)
+        ),
+        loading_task_submissions (
+          id,
+          submit_time,
+          loading_task_submission_products (
+            quantity,
+            product (
+              id,
+              unit_weight
+            )
+          )
+        ),
+        loading_task_assignments (
+          status,
+          assigned_at,
+          unassigned_at
+        )
+      `)
+      .eq("supervisor_id", supervisorId)
+      .not("loading_date", "eq", targetDate) // Exclude tasks we already fetched
+      .not("loading_task_submissions", "is", null) // Only get tasks with submissions
+      .gte("loading_task_submissions.submit_time", startOfDay)
+      .lte("loading_task_submissions.submit_time", endOfDay)
+
+    const { data: completedTasks, error: completedError } = await completedTasksQuery
+
+    if (!completedError && completedTasks) {
+      // Merge completed tasks from other dates
+      allLoadingForms = [...allLoadingForms, ...completedTasks]
+    }
+  }
+
+  if (!allLoadingForms || allLoadingForms.length === 0) {
     console.log("No loading forms found for supervisor:", supervisorId)
     return []
   }
 
   // Cast to proper type
-  const typedLoadingForms = loadingForms as LoadingTaskWithRelations[]
+  const typedLoadingForms = allLoadingForms as LoadingTaskWithRelations[]
 
   // Now fetch snapshots separately for better control
   const taskIds = typedLoadingForms.map((form) => form.id)
@@ -427,9 +489,11 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
         )
       `)
 
-    // Add date filter if provided
+    // Add date filter if provided - we'll filter by loading_date and exclude completed tasks
     if (targetDate) {
       query = query.eq("loading_date", targetDate)
+      // Exclude tasks that have submissions (completed) - we'll fetch them separately if they were completed on targetDate
+      query = query.is("loading_task_submissions", null)
     }
 
     const { data, error } = await query.order("created_at", { ascending: false })
@@ -439,8 +503,68 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
       return []
     }
 
+    let allTasksData = data || []
+
+    // If we have a target date, also fetch completed tasks from other dates that were completed on the target date
+    if (targetDate) {
+      const startOfDay = `${targetDate}T00:00:00.000Z`
+      const endOfDay = `${targetDate}T23:59:59.999Z`
+      
+      const completedTasksQuery = supabase
+        .from("loading_tasks")
+        .select(`
+          id,
+          supervisor_id,
+          do_id,
+          loading_date,
+          planned_start_time,
+          planned_end_time,
+          is_active,
+          do_master:do_id (
+            id,
+            do_number,
+            vehicle_no,
+            do_master_products (
+              quantity,
+              product (
+                id,
+                unit_weight
+              )
+            ),
+            client (name)
+          ),
+          loading_task_submissions (
+            id,
+            submit_time,
+            loading_task_submission_products (
+              quantity,
+              product (
+                id,
+                unit_weight
+              )
+            )
+          ),
+          loading_task_assignments (
+            status,
+            assigned_at,
+            unassigned_at
+          )
+        `)
+        .not("loading_date", "eq", targetDate) // Exclude tasks we already fetched
+        .not("loading_task_submissions", "is", null) // Only get tasks with submissions
+        .gte("loading_task_submissions.submit_time", startOfDay)
+        .lte("loading_task_submissions.submit_time", endOfDay)
+
+      const { data: completedTasks, error: completedError } = await completedTasksQuery
+
+      if (!completedError && completedTasks) {
+        // Merge completed tasks from other dates
+        allTasksData = [...allTasksData, ...completedTasks]
+      }
+    }
+
     // Cast to proper type
-    const typedData = data as AllLoadingTasksResponse[]
+    const typedData = allTasksData as AllLoadingTasksResponse[]
 
     // Now fetch snapshots for all tasks
     const taskIds = typedData?.map((task) => task.id) || []

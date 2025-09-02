@@ -82,7 +82,12 @@ export async function fetchSpectatorDashboardData(selectedDate: string): Promise
 }
 
 async function fetchLoadingTasks(selectedDate: string): Promise<SpectatorLoadingTask[]> {
-  const { data, error } = await supabase
+  // Create reusable day boundaries
+  const startOfDay = `${selectedDate}T00:00:00.000Z`
+  const endOfDay = `${selectedDate}T23:59:59.999Z`
+
+  // First, get tasks for the selected loading_date (pending/in-progress)
+  const { data: mainTasks, error } = await supabase
     .from("loading_tasks")
     .select(`
       id,
@@ -236,6 +241,7 @@ async function fetchLoadingTasks(selectedDate: string): Promise<SpectatorLoading
       )
     `)
     .eq("loading_date", selectedDate)
+    .is("loading_task_submissions", null) // Exclude completed tasks - we'll fetch them separately
     .order("created_at", { ascending: false })
 
   if (error) {
@@ -243,7 +249,187 @@ async function fetchLoadingTasks(selectedDate: string): Promise<SpectatorLoading
     throw error
   }
 
-  return (data || []) as unknown as SpectatorLoadingTask[]
+  let allTasks = mainTasks || []
+
+  // Also fetch completed tasks from other dates that were completed on the selected date
+  // First, get all loading_task_submissions that were submitted on the target date
+  const { data: submissionsOnDate, error: submissionsError } = await supabase
+    .from("loading_task_submissions")
+    .select("loading_task_id")
+    .gte("submit_time", startOfDay)
+    .lte("submit_time", endOfDay)
+
+  if (submissionsError) {
+    console.error("❌ Error fetching submissions on date:", submissionsError)
+  } else if (submissionsOnDate && submissionsOnDate.length > 0) {
+    const completedTaskIds = submissionsOnDate.map(sub => sub.loading_task_id).filter(id => id !== null)
+    
+    if (completedTaskIds.length > 0) {
+      const { data: completedTasks, error: completedError } = await supabase
+        .from("loading_tasks")
+        .select(`
+          id,
+          supervisor_id,
+          loading_date,
+          do_id,
+          slug,
+          description,
+          planned_start_time,
+          planned_end_time,
+          is_active,
+          bay_number,
+          invoice_number,
+          created_at,
+          users!loading_tasks_supervisor_id_fkey (
+            id,
+            name,
+            phone_number,
+            role,
+            emp_id,
+            is_active,
+            team_priority,
+            created_at
+          ),
+          do_master!loading_tasks_do_id_fkey (
+            id,
+            do_number,
+            do_date,
+            vehicle_no,
+            is_assigned,
+            created_at,
+            invoice_number,
+            transporter_id,
+            client_id,
+            client (
+              id,
+              name
+            ),
+            transporter (
+              id,
+              name,
+              phone,
+              email,
+              address,
+              created_at
+            ),
+            do_master_products (
+              id,
+              do_master_id,
+              product_id,
+              quantity,
+              product (
+                id,
+                name,
+                unit_weight,
+                product_code,
+                unit
+              )
+            )
+          ),
+          loading_task_assignments (
+            id,
+            loading_task_id,
+            loader_id,
+            assigned_at,
+            unassigned_at,
+            status,
+            notes,
+            loaders (
+              id,
+              name,
+              is_active,
+              created_at,
+              status,
+              current_task_id
+            )
+          ),
+          loading_task_submissions (
+            id,
+            loading_task_id,
+            submit_time,
+            remark,
+            created_at,
+            loading_task_submission_products (
+              id,
+              loading_task_submission_id,
+              product_id,
+              quantity,
+              created_at,
+              product (
+                id,
+                name,
+                unit_weight,
+                product_code,
+                unit
+              )
+            )
+          ),
+          loading_snapshots (
+            id,
+            loading_task_id,
+            product_id,
+            quantity,
+            snapshot_time,
+            shift_id,
+            snapshot_date,
+            product (
+              id,
+              name,
+              unit_weight,
+              product_code,
+              unit
+            ),
+            shifts (
+              id,
+              name,
+              start_time,
+              end_time
+            )
+          ),
+          loader_contributions (
+            id,
+            loading_task_id,
+            loader_id,
+            product_id,
+            quantity_loaded,
+            recorded_at,
+            shift_id,
+            notes,
+            loaders (
+              id,
+              name,
+              is_active,
+              created_at,
+              status,
+              current_task_id
+            ),
+            product (
+              id,
+              name,
+              unit_weight,
+              product_code,
+              unit
+            ),
+            shifts (
+              id,
+              name,
+              start_time,
+              end_time
+            )
+          )
+        `)
+        .in("id", completedTaskIds)
+        .not("loading_date", "eq", selectedDate) // Exclude tasks we already fetched
+
+      if (!completedError && completedTasks) {
+        // Merge completed tasks from other dates
+        allTasks = [...allTasks, ...completedTasks]
+        console.log("✅ Fetched completed tasks from other dates:", completedTasks.length)
+      }
+    }
+  }
+
+  return allTasks as unknown as SpectatorLoadingTask[]
 }
 
 async function fetchLoaders() {
