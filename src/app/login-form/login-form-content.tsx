@@ -48,6 +48,8 @@ function normalizeRole(dbRole: string): UserRole {
       return "warehouse_incharge"
     case "Loader":
       return "loader"
+    case "admin":
+      return "admin"
     default:
       console.warn(`Unknown role: ${dbRole}, defaulting to viewer`)
       return "viewer"

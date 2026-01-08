@@ -240,9 +240,18 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
           `)
 
       // Add date filter - prioritize do_date, fallback to created_at for same day
+
+
       if (dateFilter) {
-        query = query.or(`do_date.eq."${dateFilter}",and(do_date.is.null,created_at.gte."${dateFilter}T00:00:00",created_at.lt."${dateFilter}T23:59:59")`)
+        const startUTC = new Date(`${dateFilter}T00:00:00+05:30`).toISOString()
+        const endUTC = new Date(`${dateFilter}T23:59:59.999+05:30`).toISOString()
+
+        query = query.or(
+          `and(do_date.gte.${startUTC},do_date.lte.${endUTC}),and(do_date.is.null,created_at.gte.${startUTC},created_at.lte.${endUTC})`
+        )
+
       }
+
 
       // Execute the query with ordering by created_at
       const { data, error } = await query.order("created_at", { ascending: true })
