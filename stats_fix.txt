@@ -1,0 +1,3 @@
+          .or(
+            "and(do_date.gte." + startUTC + ",do_date.lte." + endUTC + "),and(do_date.is.null,created_at.gte." + startUTC + ",created_at.lte." + endUTC + ")"
+          )

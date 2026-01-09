@@ -83,14 +83,14 @@ const extractClientName = (client: { name: string } | { name: string }[] | null 
 }
 
 function LoadingDashboardContent() {
-  const { user, isWareHouseIncharge,isViewer } = useUser()
+  const { user, isWareHouseIncharge, isViewer } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
-  
+
   // Initialize state from URL params or defaults
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || "all")
   const [activeBottomTab, setActiveBottomTab] = useState(() => searchParams.get('bottomTab') || "do")
-  const [assignedSubFilter, setAssignedSubFilter] = useState<"all" | "not-picked" | "progress" | "completed">(() => 
+  const [assignedSubFilter, setAssignedSubFilter] = useState<"all" | "not-picked" | "progress" | "completed">(() =>
     (searchParams.get('subFilter') as "all" | "not-picked" | "progress" | "completed") || "all"
   )
   const [searchQuery, setSearchQuery] = useState("")
@@ -110,7 +110,7 @@ function LoadingDashboardContent() {
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const urlDate = searchParams.get('date')
     if (urlDate) return urlDate
-    
+
     // Get today's date in local timezone using utility function
     return dateUtils.getCurrentLocalDate()
   })
@@ -118,12 +118,12 @@ function LoadingDashboardContent() {
   // Function to update URL params
   const updateUrlParams = (updates: { tab?: string; bottomTab?: string; date?: string; subFilter?: string }) => {
     const newParams = new URLSearchParams(searchParams)
-    
+
     if (updates.tab !== undefined) newParams.set('tab', updates.tab)
     if (updates.bottomTab !== undefined) newParams.set('bottomTab', updates.bottomTab)
     if (updates.date !== undefined) newParams.set('date', updates.date)
     if (updates.subFilter !== undefined) newParams.set('subFilter', updates.subFilter)
-    
+
     router.replace(`?${newParams.toString()}`, { scroll: false })
   }
 
@@ -242,12 +242,14 @@ function LoadingDashboardContent() {
               loading_task_assignments (status)
             )
           `)
-        
-        // Filter by selected date - ensure we get the full day in user's timezone
-        const startOfDay = `${selectedDate}T00:00:00`
-        const endOfDay = `${selectedDate}T23:59:59.999`
-        query = query.or(`do_date.gte.${selectedDate},and(do_date.is.null,created_at.gte.${startOfDay},created_at.lte.${endOfDay})`)
-        
+
+        // Filter by selected date - use UTC conversion like DO supervisor dashboard
+        const startUTC = new Date(`${selectedDate}T00:00:00+05:30`).toISOString()
+        const endUTC = new Date(`${selectedDate}T23:59:59.999+05:30`).toISOString()
+        query = query.or(
+          "and(do_date.gte." + startUTC + ",do_date.lte." + endUTC + "),and(do_date.is.null,created_at.gte." + startUTC + ",created_at.lte." + endUTC + ")"
+        )
+
         const { data: doData, error: doError } = await query
 
         if (doError) {
@@ -256,7 +258,7 @@ function LoadingDashboardContent() {
         }
 
         // Fetch loading tasks for the selected date
-        const {error: loadingError } = await supabase
+        const { error: loadingError } = await supabase
           .from("loading_tasks")
           .select(`
             id,
@@ -346,7 +348,7 @@ function LoadingDashboardContent() {
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleStatsRefresh)
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleStatsRefresh)
     }
-  }, [isWareHouseIncharge,isViewer, supabase, selectedDate])
+  }, [isWareHouseIncharge, isViewer, supabase, selectedDate])
 
   const renderPendingContent = () => (
     <div className="space-y-4 p-4 bg-gradient-to-b from-amber-50/30 to-white min-h-screen">
@@ -412,10 +414,10 @@ function LoadingDashboardContent() {
                             <p className="font-semibold text-gray-900">
                               {note.do_master.do_date
                                 ? (() => {
-                                    // Extract just the date part to avoid timezone issues
-                                    const dateStr = note.do_master.do_date.split('T')[0]
-                                    return format(new Date(dateStr + 'T12:00:00'), "MMM dd, yyyy")
-                                  })()
+                                  // Extract just the date part to avoid timezone issues
+                                  const dateStr = note.do_master.do_date.split('T')[0]
+                                  return format(new Date(dateStr + 'T12:00:00'), "MMM dd, yyyy")
+                                })()
                                 : "N/A"}
                             </p>
                           </div>
@@ -487,7 +489,7 @@ function LoadingDashboardContent() {
         return <ComprehensiveStatsDashboard selectedDate={selectedDate} />
       }
     }
-    
+
     // Fallback to DO content
     if (isWareHouseIncharge || isViewer) {
       return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
@@ -582,9 +584,8 @@ function LoadingDashboardContent() {
           <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
-                activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <Package className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">All</span>
@@ -594,9 +595,8 @@ function LoadingDashboardContent() {
             </button>
             <button
               onClick={() => setActiveTabWithUrl("unassigned")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-                activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <UserX className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Unassigned</span>
@@ -608,9 +608,8 @@ function LoadingDashboardContent() {
             </button>
             <button
               onClick={() => setActiveTabWithUrl("assigned")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-                activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <Users className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Assigned</span>
@@ -622,9 +621,8 @@ function LoadingDashboardContent() {
             </button>
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-                activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
@@ -636,9 +634,8 @@ function LoadingDashboardContent() {
             </button>
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-                activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Completed</span>
@@ -657,18 +654,16 @@ function LoadingDashboardContent() {
           <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
-                activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <Package className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">All</span>
             </button>
             <button
               onClick={() => setActiveTabWithUrl("pending")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${
-                activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] relative ${activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <Clock className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Pending</span>
@@ -680,18 +675,16 @@ function LoadingDashboardContent() {
             </button>
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
-                activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
             </button>
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${
-                activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
+              className={`flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all min-w-[70px] ${activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+                }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
               <span className="text-[10px] font-medium">Completed</span>
@@ -706,17 +699,16 @@ function LoadingDashboardContent() {
 
   const renderMobileBottomNav = () => {
     // For Loading Supervisors, show main task tabs instead of bottom tabs
-          if (!isWareHouseIncharge && !isViewer) {
+    if (!isWareHouseIncharge && !isViewer) {
       return (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
           <div className="flex justify-around items-center max-w-full mx-auto gap-1">
             <button
               onClick={() => setActiveTabWithUrl("all")}
-              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-                activeTab === "all"
-                  ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeTab === "all"
+                ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                }`}
             >
               <Package className="h-4 w-4 mb-1" />
               <span className="text-[9px] font-medium leading-tight">All</span>
@@ -724,11 +716,10 @@ function LoadingDashboardContent() {
 
             <button
               onClick={() => setActiveTabWithUrl("pending")}
-              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-                activeTab === "pending"
-                  ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeTab === "pending"
+                ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                }`}
             >
               <Clock className="h-4 w-4 mb-1" />
               <span className="text-[9px] font-medium leading-tight">Pending</span>
@@ -743,11 +734,10 @@ function LoadingDashboardContent() {
 
             <button
               onClick={() => setActiveTabWithUrl("active")}
-              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-                activeTab === "active"
-                  ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeTab === "active"
+                ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                }`}
             >
               <PlayCircle className="h-4 w-4 mb-1" />
               <span className="text-[9px] font-medium leading-tight">Active</span>
@@ -755,11 +745,10 @@ function LoadingDashboardContent() {
 
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-                activeTab === "completed"
-                  ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-              }`}
+              className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeTab === "completed"
+                ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
               <span className="text-[9px] font-medium leading-tight">Completed</span>
@@ -775,11 +764,10 @@ function LoadingDashboardContent() {
         <div className="flex justify-around items-center max-w-full mx-auto gap-1">
           <button
             onClick={() => setActiveBottomTabWithUrl("do")}
-            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-              activeBottomTab === "do"
-                ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            }`}
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeBottomTab === "do"
+              ? "bg-gradient-to-t from-slate-500 to-gray-600 text-white shadow-lg scale-105"
+              : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
           >
             <Package className="h-4 w-4 mb-1" />
             <span className="text-[9px] font-medium leading-tight">DO</span>
@@ -794,11 +782,10 @@ function LoadingDashboardContent() {
 
           <button
             onClick={() => setActiveBottomTabWithUrl("supervisor")}
-            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-              activeBottomTab === "supervisor"
-                ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            }`}
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeBottomTab === "supervisor"
+              ? "bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+              : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
           >
             <UserPlus className="h-4 w-4 mb-1" />
             <span className="text-[9px] font-medium leading-tight text-center">Supervisor</span>
@@ -806,11 +793,10 @@ function LoadingDashboardContent() {
 
           <button
             onClick={() => setActiveBottomTabWithUrl("bay")}
-            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-              activeBottomTab === "bay"
-                ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            }`}
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeBottomTab === "bay"
+              ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+              : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
           >
             <MapPin className="h-4 w-4 mb-1" />
             <span className="text-[9px] font-medium leading-tight">Bay</span>
@@ -818,11 +804,10 @@ function LoadingDashboardContent() {
 
           <button
             onClick={() => setActiveBottomTabWithUrl("loader")}
-            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-              activeBottomTab === "loader"
-                ? "bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            }`}
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeBottomTab === "loader"
+              ? "bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
+              : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
           >
             <Users className="h-4 w-4 mb-1" />
             <span className="text-[9px] font-medium leading-tight">Loader</span>
@@ -830,11 +815,10 @@ function LoadingDashboardContent() {
 
           <button
             onClick={() => setActiveBottomTabWithUrl("stats")}
-            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${
-              activeBottomTab === "stats"
-                ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            }`}
+            className={`flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative ${activeBottomTab === "stats"
+              ? "bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
+              : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              }`}
           >
             <FileText className="h-4 w-4 mb-1" />
             <span className="text-[9px] font-medium leading-tight">Stats</span>
@@ -856,7 +840,7 @@ function LoadingDashboardContent() {
             <WarehouseLayoutSpectator selectedDate={selectedDate} />
           </main>
         </div>
-        
+
         {/* Mobile: Regular warehouse view */}
         <div className="md:hidden flex min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
           <Sidebar />
@@ -912,230 +896,222 @@ function LoadingDashboardContent() {
                         : "Manage your loading operations efficiently"}
                     </p>
                   </div>
-                   <div className="p-0">
-                     <div className="space-y-6">
-                       {/* Sticky Controls for each bottomTab, matching bay behavior */}
-                       <div className="sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 p-6">
-                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                           <div className="flex items-center gap-3">
-                              <div className="relative">
-                               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                                <Input
-                                  placeholder={activeBottomTab === "loader" ? "Search by loader..." : "Search by vehicle number or supervisor..."}
-                                 value={searchQuery}
-                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                 className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
-                               />
-                             </div>
-                             <Popover>
-                               <PopoverTrigger asChild>
-                                 <Button
-                                   variant="outline"
-                                   size="sm"
-                                   className={cn(
-                                     "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
-                                     !selectedDate && "text-muted-foreground"
-                                   )}
-                                 >
-                                   <CalendarIcon className="mr-1 h-3 w-3" />
-                                   <span className="text-xs">
-                                     {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
-                                   </span>
-                                 </Button>
-                               </PopoverTrigger>
-                               <PopoverContent className="w-auto p-0" align="start">
-                                 <CalendarComponent
-                                   mode="single"
-                                   selected={selectedDate ? new Date(selectedDate) : undefined}
-                                   onSelect={(date) => {
-                                     if (date) {
-                                       const dateStr = dateUtils.dateToLocalString(date)
-                                       setSelectedDateWithUrl(dateStr)
-                                     }
-                                   }}
-                                   disabled={(date) => 
-                                     date > new Date() || date < new Date("1900-01-01")
-                                   }
-                                   initialFocus
-                                 />
-                               </PopoverContent>
-                             </Popover>
-                           </div>
-                           {/* Subfilters only on DO/all */}
-                           {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
-                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
-                               <button
-                                 onClick={() => setAssignedSubFilterWithUrl("all")}
-                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                   assignedSubFilter === "all"
-                                     ? "bg-white text-gray-900 shadow-sm"
-                                     : "text-gray-600 hover:text-gray-900"
-                                 }`}
-                               >
-                                 All
-                               </button>
-                               <button
-                                 onClick={() => setAssignedSubFilterWithUrl("not-picked")}
-                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                   assignedSubFilter === "not-picked"
-                                     ? "bg-red-100 text-red-700 shadow-sm"
-                                     : "text-gray-600 hover:text-gray-900"
-                                 }`}
-                               >
-                                 New ({dashboardStats.newTasks})
-                               </button>
-                               <button
-                                 onClick={() => setAssignedSubFilterWithUrl("progress")}
-                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                   assignedSubFilter === "progress"
-                                     ? "bg-blue-100 text-blue-700 shadow-sm"
-                                     : "text-gray-600 hover:text-gray-900"
-                                 }`}
-                               >
-                                 Active ({dashboardStats.inProgressLoading})
-                               </button>
-                               <button
-                                 onClick={() => setAssignedSubFilterWithUrl("completed")}
-                                 className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                   assignedSubFilter === "completed"
-                                     ? "bg-green-100 text-green-700 shadow-sm"
-                                     : "text-gray-600 hover:text-gray-900"
-                                 }`}
-                               >
-                                 Completed ({dashboardStats.completedLoading})
-                               </button>
-                             </div>
-                           )}
-                         </div>
-                       </div>
-                      {renderStatsCards()}
-                      {/* Duplicate sticky controls removed - unified controls are rendered above */}
-                      {false && (
-                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 py-3 px-4 -mx-4">
-                        <div className="flex items-center gap-3">
-                          {/* Search Bar */}
-                          <div className="relative">
-                            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                            <Input
-                              placeholder="Search by vehicle number or supervisor..."
-                              value={searchQuery}
-                              onChange={(e) => setSearchQuery(e.target.value)}
-                              className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
-                            />
-                          </div>
-
-                          {/* Compact Date Picker - Available for all users */}
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className={cn(
-                                  "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
-                                  !selectedDate && "text-muted-foreground"
-                                )}
-                              >
-                                <CalendarIcon className="mr-1 h-3 w-3" />
-                                <span className="text-xs">
-                                  {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
-                                </span>
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <CalendarComponent
-                                mode="single"
-                                selected={selectedDate ? new Date(selectedDate) : undefined}
-                                onSelect={(date) => {
-                                  if (date) {
-                                    // Fix timezone issue using utility function
-                                    const dateStr = dateUtils.dateToLocalString(date)
-                                    setSelectedDateWithUrl(dateStr)
-                                  }
-                                }}
-                                disabled={(date) => 
-                                  date > new Date() || date < new Date("1900-01-01")
-                                }
-                                initialFocus
+                  <div className="p-0">
+                    <div className="space-y-6">
+                      {/* Sticky Controls for each bottomTab, matching bay behavior */}
+                      <div className="sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 p-6">
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="relative">
+                              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                              <Input
+                                placeholder={activeBottomTab === "loader" ? "Search by loader..." : "Search by vehicle number or supervisor..."}
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
                               />
-                            </PopoverContent>
-                          </Popover>
-
-                          {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
+                            </div>
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className={cn(
+                                    "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
+                                    !selectedDate && "text-muted-foreground"
+                                  )}
+                                >
+                                  <CalendarIcon className="mr-1 h-3 w-3" />
+                                  <span className="text-xs">
+                                    {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                                  </span>
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-auto p-0" align="start">
+                                <CalendarComponent
+                                  mode="single"
+                                  selected={selectedDate ? new Date(selectedDate) : undefined}
+                                  onSelect={(date) => {
+                                    if (date) {
+                                      const dateStr = dateUtils.dateToLocalString(date)
+                                      setSelectedDateWithUrl(dateStr)
+                                    }
+                                  }}
+                                  disabled={(date) =>
+                                    date > new Date() || date < new Date("1900-01-01")
+                                  }
+                                  initialFocus
+                                />
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                          {/* Subfilters only on DO/all */}
                           {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
                             <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("all")}
-                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                  assignedSubFilter === "all"
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-600 hover:text-gray-900"
-                                }`}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "all"
+                                  ? "bg-white text-gray-900 shadow-sm"
+                                  : "text-gray-600 hover:text-gray-900"
+                                  }`}
                               >
                                 All
                               </button>
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("not-picked")}
-                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                  assignedSubFilter === "not-picked"
-                                    ? "bg-red-100 text-red-700 shadow-sm"
-                                    : "text-gray-600 hover:text-gray-900"
-                                }`}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "not-picked"
+                                  ? "bg-red-100 text-red-700 shadow-sm"
+                                  : "text-gray-600 hover:text-gray-900"
+                                  }`}
                               >
                                 New ({dashboardStats.newTasks})
                               </button>
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("progress")}
-                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                  assignedSubFilter === "progress"
-                                    ? "bg-blue-100 text-blue-700 shadow-sm"
-                                    : "text-gray-600 hover:text-gray-900"
-                                }`}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "progress"
+                                  ? "bg-blue-100 text-blue-700 shadow-sm"
+                                  : "text-gray-600 hover:text-gray-900"
+                                  }`}
                               >
                                 Active ({dashboardStats.inProgressLoading})
                               </button>
                               <button
                                 onClick={() => setAssignedSubFilterWithUrl("completed")}
-                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${
-                                  assignedSubFilter === "completed"
-                                    ? "bg-green-100 text-green-700 shadow-sm"
-                                    : "text-gray-600 hover:text-gray-900"
-                                }`}
+                                className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "completed"
+                                  ? "bg-green-100 text-green-700 shadow-sm"
+                                  : "text-gray-600 hover:text-gray-900"
+                                  }`}
                               >
                                 Completed ({dashboardStats.completedLoading})
                               </button>
                             </div>
                           )}
-
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button
-                                variant="outline"
-                                className={cn(
-                                  "w-[240px] justify-start text-left font-normal bg-white border border-gray-300 rounded-xl px-4 py-2 shadow-sm hover:bg-gray-50",
-                                  !date && "text-muted-foreground",
-                                )}
-                              >
-                                <CalendarIcon className="mr-2 h-4 w-4 text-gray-500" />
-                                {date ? format(date, "PPP") : <span>Pick a date</span>}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <CalendarComponent
-                                mode="single"
-                                selected={date}
-                                onSelect={(newDate) => {
-                                  if (newDate) {
-                                    // Create date in local timezone using utility to avoid timezone shifts
-                                    const localDate = dateUtils.createLocalDate(newDate.getFullYear(), newDate.getMonth(), newDate.getDate())
-                                    setDate(localDate)
-                                  }
-                                }}
-                                initialFocus
-                              />
-                            </PopoverContent>
-                          </Popover>
                         </div>
                       </div>
+                      {renderStatsCards()}
+                      {/* Duplicate sticky controls removed - unified controls are rendered above */}
+                      {false && (
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 sticky top-[56px] z-30 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 border-b border-gray-200 py-3 px-4 -mx-4">
+                          <div className="flex items-center gap-3">
+                            {/* Search Bar */}
+                            <div className="relative">
+                              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                              <Input
+                                placeholder="Search by vehicle number or supervisor..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="pl-10 w-80 rounded-xl border-2 border-gray-200 bg-white"
+                              />
+                            </div>
+
+                            {/* Compact Date Picker - Available for all users */}
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className={cn(
+                                    "h-9 px-3 justify-start text-left font-normal rounded-lg border border-gray-300 bg-white hover:bg-gray-50",
+                                    !selectedDate && "text-muted-foreground"
+                                  )}
+                                >
+                                  <CalendarIcon className="mr-1 h-3 w-3" />
+                                  <span className="text-xs">
+                                    {selectedDate ? format(new Date(selectedDate), "MMM dd") : "Date"}
+                                  </span>
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-auto p-0" align="start">
+                                <CalendarComponent
+                                  mode="single"
+                                  selected={selectedDate ? new Date(selectedDate) : undefined}
+                                  onSelect={(date) => {
+                                    if (date) {
+                                      // Fix timezone issue using utility function
+                                      const dateStr = dateUtils.dateToLocalString(date)
+                                      setSelectedDateWithUrl(dateStr)
+                                    }
+                                  }}
+                                  disabled={(date) =>
+                                    date > new Date() || date < new Date("1900-01-01")
+                                  }
+                                  initialFocus
+                                />
+                              </PopoverContent>
+                            </Popover>
+
+                            {/* Assigned Sub-filters for All tab in Warehouse Incharge */}
+                            {(isWareHouseIncharge || isViewer) && activeBottomTab === "do" && activeTab === "all" && (
+                              <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
+                                <button
+                                  onClick={() => setAssignedSubFilterWithUrl("all")}
+                                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "all"
+                                    ? "bg-white text-gray-900 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                    }`}
+                                >
+                                  All
+                                </button>
+                                <button
+                                  onClick={() => setAssignedSubFilterWithUrl("not-picked")}
+                                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "not-picked"
+                                    ? "bg-red-100 text-red-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                    }`}
+                                >
+                                  New ({dashboardStats.newTasks})
+                                </button>
+                                <button
+                                  onClick={() => setAssignedSubFilterWithUrl("progress")}
+                                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "progress"
+                                    ? "bg-blue-100 text-blue-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                    }`}
+                                >
+                                  Active ({dashboardStats.inProgressLoading})
+                                </button>
+                                <button
+                                  onClick={() => setAssignedSubFilterWithUrl("completed")}
+                                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-all ${assignedSubFilter === "completed"
+                                    ? "bg-green-100 text-green-700 shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                    }`}
+                                >
+                                  Completed ({dashboardStats.completedLoading})
+                                </button>
+                              </div>
+                            )}
+
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  className={cn(
+                                    "w-[240px] justify-start text-left font-normal bg-white border border-gray-300 rounded-xl px-4 py-2 shadow-sm hover:bg-gray-50",
+                                    !date && "text-muted-foreground",
+                                  )}
+                                >
+                                  <CalendarIcon className="mr-2 h-4 w-4 text-gray-500" />
+                                  {date ? format(date, "PPP") : <span>Pick a date</span>}
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-auto p-0" align="start">
+                                <CalendarComponent
+                                  mode="single"
+                                  selected={date}
+                                  onSelect={(newDate) => {
+                                    if (newDate) {
+                                      // Create date in local timezone using utility to avoid timezone shifts
+                                      const localDate = dateUtils.createLocalDate(newDate.getFullYear(), newDate.getMonth(), newDate.getDate())
+                                      setDate(localDate)
+                                    }
+                                  }}
+                                  initialFocus
+                                />
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </div>
                       )}
                       {renderTabContent()}
                     </div>
@@ -1188,7 +1164,7 @@ function LoadingDashboardContent() {
                                 setIsDatePickerOpen(false) // Close popover after selection
                               }
                             }}
-                            disabled={(date) => 
+                            disabled={(date) =>
                               date > new Date() || date < new Date("1900-01-01")
                             }
                             initialFocus
@@ -1205,18 +1181,16 @@ function LoadingDashboardContent() {
                         <>
                           <button
                             onClick={() => setActiveTabWithUrl("all")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                              activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <Package className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">All</span>
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("unassigned")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                              activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "unassigned" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <UserX className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Unassigned</span>
@@ -1230,9 +1204,8 @@ function LoadingDashboardContent() {
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("assigned")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                              activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "assigned" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <Users className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Pending</span>
@@ -1246,9 +1219,8 @@ function LoadingDashboardContent() {
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("active")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                              activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <PlayCircle className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Active</span>
@@ -1262,9 +1234,8 @@ function LoadingDashboardContent() {
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("completed")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                              activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <CheckCircle className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Completed</span>
@@ -1281,18 +1252,16 @@ function LoadingDashboardContent() {
                         <>
                           <button
                             onClick={() => setActiveTabWithUrl("all")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                              activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <Package className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">All</span>
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("pending")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${
-                              activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "pending" ? "bg-amber-100 text-amber-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <Clock className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Pending</span>
@@ -1306,18 +1275,16 @@ function LoadingDashboardContent() {
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("active")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                              activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${activeTab === "active" ? "bg-blue-100 text-blue-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <PlayCircle className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Active</span>
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("completed")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${
-                              activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
-                            }`}
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600"
+                              }`}
                           >
                             <CheckCircle className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Completed</span>
@@ -1340,7 +1307,7 @@ function LoadingDashboardContent() {
 
           {/* Mobile Bottom Navigation */}
           {renderMobileBottomNav()}
-          
+
           {/* PWA Install Prompt */}
           <PWAInstallPrompt />
         </div>

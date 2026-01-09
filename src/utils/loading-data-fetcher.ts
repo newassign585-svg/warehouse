@@ -29,7 +29,7 @@ export const dataSyncEmitter = new DataSyncEmitter()
 // Data refresh events
 export const DATA_REFRESH_EVENTS = {
   DO_ASSIGNED: 'do_assigned',
-  LOADING_TASK_CREATED: 'loading_task_created', 
+  LOADING_TASK_CREATED: 'loading_task_created',
   LOADING_PROGRESS_UPDATED: 'loading_progress_updated',
   NOTIFICATION_READ: 'notification_read'
 } as const
@@ -38,7 +38,7 @@ export const DATA_REFRESH_EVENTS = {
 export const getDateFilterQuery = (supabase: { or: (filter: string) => unknown }, selectedDate: string) => {
   const startOfDay = `${selectedDate}T00:00:00.000Z`
   const endOfDay = `${selectedDate}T23:59:59.999Z`
-  
+
   return supabase.or(
     `do_date.gte.${selectedDate},and(do_date.is.null,created_at.gte.${startOfDay},created_at.lte.${endOfDay})`
   )
@@ -47,25 +47,25 @@ export const getDateFilterQuery = (supabase: { or: (filter: string) => unknown }
 // Helper function to check if a loader is available for assignment
 export const isLoaderAvailable = async (loaderId: number): Promise<boolean> => {
   const supabase = createClientComponentClient<Database>()
-  
+
   const { data, error } = await supabase
     .from("loaders")
     .select("status, current_task_id, is_active")
     .eq("id", loaderId)
     .single()
-    
+
   if (error) {
     console.error("Error checking loader availability:", error)
     return false
   }
-  
+
   return data.is_active && data.status === "available" && data.current_task_id === null
 }
 
 // Helper function to get all available loaders
 export const fetchAvailableLoaders = async () => {
   const supabase = createClientComponentClient<Database>()
-  
+
   const { data, error } = await supabase
     .from("loaders")
     .select("*")
@@ -73,12 +73,12 @@ export const fetchAvailableLoaders = async () => {
     .eq("status", "available")
     .is("current_task_id", null)
     .order("name")
-    
+
   if (error) {
     console.error("Error fetching available loaders:", error)
     return []
   }
-  
+
   return data || []
 }
 
@@ -175,7 +175,7 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
   if (targetDate) {
     const startOfDay = `${targetDate}T00:00:00.000Z`
     const endOfDay = `${targetDate}T23:59:59.999Z`
-    
+
     const completedTasksQuery = supabase
       .from("loading_tasks")
       .select(`
@@ -509,7 +509,7 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
     if (targetDate) {
       const startOfDay = `${targetDate}T00:00:00.000Z`
       const endOfDay = `${targetDate}T23:59:59.999Z`
-      
+
       const completedTasksQuery = supabase
         .from("loading_tasks")
         .select(`
@@ -798,10 +798,6 @@ import { dateUtils } from "@/lib/utils"
 export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<DOEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
-  // If no date provided, use today's date in local timezone
-  const filterDate = targetDate || dateUtils.getCurrentLocalDate()
-
-
 
   let query = supabase.from("do_master").select(`
     id,
@@ -853,8 +849,12 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
     )
   `)
 
-  // Filter by date - check both do_date and created_at
-  query = query.or(`do_date.gte.${filterDate},and(do_date.is.null,created_at.gte.${filterDate}T00:00:00,created_at.lt.${filterDate}T23:59:59)`)
+  // Only filter by date if targetDate is provided (for "Show All" functionality)
+  if (targetDate) {
+    const startUTC = new Date(`${targetDate}T00:00:00+05:30`).toISOString()
+    const endUTC = new Date(`${targetDate}T23:59:59.999+05:30`).toISOString()
+    query = query.or(`and(do_date.gte.${startUTC},do_date.lte.${endUTC}),and(do_date.is.null,created_at.gte.${startUTC},created_at.lte.${endUTC})`)
+  }
 
   const { data, error } = await query.order('created_at', { ascending: false }) // Latest first
 
@@ -923,7 +923,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
     if (typedItem.loading_tasks && typedItem.loading_tasks.length > 0) {
       const task = typedItem.loading_tasks[0]
 
-      
+
       loadingTaskId = task.id
       supervisorId = task.supervisor_id
       bayNo = task.bay_number
@@ -942,7 +942,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
         taskStatus = "completed"
 
         const submission = task.loading_task_submissions[0]
-        
+
         // Calculate actual weight from submission
         let totalWeight = 0
         if (submission.loading_task_submission_products) {
@@ -967,7 +967,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
       ) {
         taskStatus = "in-progress"
 
-        
+
         // Calculate current loaded weight from snapshots
         let currentWeight = 0
         if (task.loading_snapshots) {
@@ -984,7 +984,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
           const now = dayjs()
           const endTime = dayjs(task.planned_end_time)
           const remainingMinutes = endTime.diff(now, 'minute')
-          
+
           if (remainingMinutes > 0) {
             timeRemaining = formatDuration(remainingMinutes) + " left"
           } else {
