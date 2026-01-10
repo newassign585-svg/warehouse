@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Card, CardContent } from "@/components/ui/card"
-import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2 } from "lucide-react"
+import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2, Edit, Trash2, AlertTriangle } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import type { Database, DOEntry, LoadingTaskEntry, Supervisor, LoadingTableProps } from "../types/loading-table-types"
@@ -38,6 +38,9 @@ export default function LoadingTable({
   const [assigningToSupervisorId, setAssigningToSupervisorId] = useState<number | null>(null)
   const [loadingData, setLoadingData] = useState<LoadingTaskEntry[]>([])
   const [dbUser, setDbUser] = useState<number | null>(null)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [selectedDOForDelete, setSelectedDOForDelete] = useState<DOEntry | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     const fetchDbUser = async () => {
@@ -155,7 +158,138 @@ export default function LoadingTable({
     setAssigningToSupervisorId(null)
   }
 
+  // Handle Edit DO - navigate to edit page
+  const handleEditClick = (doEntry: DOEntry) => {
+    const editUrl = `/edit-do/${doEntry.id}`
+    if (dateFilter) {
+      window.location.href = `${editUrl}?date=${dateFilter}`
+    } else {
+      window.location.href = editUrl
+    }
+  }
+
+  // Handle Delete DO - open confirmation modal
+  const handleDeleteClick = (doEntry: DOEntry) => {
+    setSelectedDOForDelete(doEntry)
+    setDeleteModalOpen(true)
+  }
+
+  // Handle Delete Confirmation - delete DO and all related data
+  const handleDeleteConfirm = async () => {
+    if (!selectedDOForDelete) return
+
+    setDeleting(true)
+    try {
+      // First, delete related loading tasks and their data
+      const { data: loadingTasks } = await supabase
+        .from("loading_tasks")
+        .select("id")
+        .eq("do_id", selectedDOForDelete.id)
+
+      if (loadingTasks && loadingTasks.length > 0) {
+        for (const task of loadingTasks) {
+          // Delete loading snapshots
+          await supabase.from("loading_snapshots").delete().eq("loading_task_id", task.id)
+
+          // Delete loading task submission products
+          const { data: submissions } = await supabase
+            .from("loading_task_submissions")
+            .select("id")
+            .eq("loading_task_id", task.id)
+
+          if (submissions && submissions.length > 0) {
+            for (const submission of submissions) {
+              await supabase
+                .from("loading_task_submission_products")
+                .delete()
+                .eq("loading_task_submission_id", submission.id)
+            }
+
+            // Delete loading task submissions
+            await supabase.from("loading_task_submissions").delete().eq("loading_task_id", task.id)
+          }
+        }
+
+        // Delete loading tasks
+        await supabase.from("loading_tasks").delete().eq("do_id", selectedDOForDelete.id)
+      }
+
+      // Delete DO master products
+      await supabase.from("do_master_products").delete().eq("do_master_id", selectedDOForDelete.id)
+
+      // Delete notifications related to this DO
+      await supabase.from("notifications").delete().eq("do_id", selectedDOForDelete.id)
+
+      // Finally, delete the DO master record
+      const { error: deleteError } = await supabase.from("do_master").delete().eq("id", selectedDOForDelete.id)
+
+      if (deleteError) throw deleteError
+
+      // Refresh the data
+      const targetDate = dateFilter
+      const data = await fetchDODataWithSupervisors(targetDate)
+      setWarehouseDOData(data)
+
+      setDeleteModalOpen(false)
+      setSelectedDOForDelete(null)
+    } catch (error) {
+      console.error("Error deleting DO:", error)
+      alert("Failed to delete DO. Please try again.")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   // Filter data based on status, user role, search query, and assigned sub-filter
+  // Separate filtering for mobile and desktop
+  const filteredDataMobile = useMemo(() => {
+    if (!isWareHouseIncharge && !isViewer && !isAdmin) {
+      return []
+    }
+
+    let baseData: DOEntry[] = []
+
+    switch (filterStatus) {
+      case "all":
+        baseData = warehouseDOData
+        break
+      case "unassigned":
+        baseData = warehouseDOData.filter((item) => !item.is_assigned)
+        break
+      case "assigned":
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
+        break
+      case "new":
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
+        break
+      case "in-progress":
+        // Mobile: show DOs that are in progress
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "in-progress")
+        break
+      case "completed":
+        // Mobile: show DOs that are completed
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "completed")
+        break
+      default:
+        baseData = warehouseDOData
+    }
+
+    // Apply search filter
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim()
+      baseData = baseData.filter(
+        (item) =>
+          item.do_number?.toLowerCase().includes(query) ||
+          item.vehicle_no?.toLowerCase().includes(query) ||
+          item.client_name?.toLowerCase().includes(query) ||
+          item.supervisor_name?.toLowerCase().includes(query),
+      )
+    }
+
+    return baseData
+  }, [warehouseDOData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge, isViewer, isAdmin])
+
+  // Desktop filtering (original logic)
   const filteredData = useMemo(() => {
     let baseData: (DOEntry | LoadingTaskEntry)[] = []
 
@@ -184,36 +318,19 @@ export default function LoadingTable({
           baseData = warehouseDOData.filter((item) => !item.is_assigned)
           break
         case "assigned":
-          if (assignedSubFilter === "all") {
-            baseData = warehouseDOData.filter((item) => item.is_assigned)
-          } else {
-            baseData = warehouseDOData.filter((item) => {
-              if (!item.is_assigned) return false
-              switch (assignedSubFilter) {
-                case "not-picked":
-                  return item.task_status === "not-picked"
-                case "progress":
-                  return item.task_status === "in-progress"
-                case "completed":
-                  return item.task_status === "completed"
-                default:
-                  return true
-              }
-            })
-          }
+          // For admin/warehouse: show only assigned DOs that are not-picked
+          baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "new":
           baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "in-progress":
-          // Show DOs that are currently being loaded (task_status = "in-progress")
-          baseData = warehouseDOData.filter((item) => item.task_status === "in-progress")
-
+          // Desktop: Show loading tasks that are in progress
+          baseData = loadingData.filter((item) => item.status === "in-progress")
           break
         case "completed":
-          // Show DOs that have been completed (task_status = "completed")
-          baseData = warehouseDOData.filter((item) => item.task_status === "completed")
-
+          // Desktop: Show loading tasks that are completed
+          baseData = loadingData.filter((item) => item.status === "completed")
           break
         default:
           baseData = warehouseDOData
@@ -292,7 +409,7 @@ export default function LoadingTable({
                       <span className="text-sm">Loading DOs...</span>
                     </div>
                   </div>
-                ) : filteredData.length === 0 ? (
+                ) : filteredDataMobile.length === 0 ? (
                   <div className="text-center py-16">
                     <div className="w-20 h-20 mx-auto mb-4 bg-gradient-to-br from-blue-100 to-indigo-200 rounded-full flex items-center justify-center">
                       <Package className="h-10 w-10 text-blue-600" />
@@ -309,7 +426,7 @@ export default function LoadingTable({
                     <div className="divide-y divide-gray-100">
                       {/* Render DO entries for warehouse incharge (all tabs) */}
                       {(isWareHouseIncharge || isViewer || isAdmin) &&
-                        (filteredData as DOEntry[]).map((row) => {
+                        filteredDataMobile.map((row) => {
                           // Enhanced color scheme for different statuses
                           let dotColor = "bg-blue-500" // default
                           let statusText = "Assigned"
@@ -409,21 +526,64 @@ export default function LoadingTable({
                                       </div>
                                     </div>
 
-                                    {/* Assign Button */}
-                                    <div className="mt-2 flex justify-end">
-                                      <Button
-                                        onClick={(e) => {
-                                          e.stopPropagation()
-                                          handleAssignClick(row)
-                                        }}
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
-                                      >
-                                        <User className="h-3 w-3 mr-1" />
-                                        Assign
-                                      </Button>
-                                    </div>
+                                    {/* Action Buttons - 3 Column Grid */}
+                                    {(isWareHouseIncharge || isAdmin) && (
+                                      <div className="mt-3 grid grid-cols-3 gap-2">
+                                        {/* Assign Button - only for unassigned DOs */}
+                                        {!row.is_assigned ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleAssignClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 font-medium"
+                                          >
+                                            <User className="h-3 w-3 mr-1" />
+                                            Assign
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+
+                                        {/* Edit Button - only for admin on non-completed DOs */}
+                                        {isAdmin && row.task_status !== "completed" ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleEditClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs text-purple-600 border-purple-200 hover:bg-purple-50"
+                                          >
+                                            <Edit className="h-3 w-3 mr-1" />
+                                            Edit
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+
+                                        {/* Delete Button - only for admin on non-completed DOs */}
+                                        {isAdmin && row.task_status !== "completed" ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleDeleteClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs text-red-600 border-red-200 hover:bg-red-50"
+                                          >
+                                            <Trash2 className="h-3 w-3 mr-1" />
+                                            Delete
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               ) : (
@@ -920,31 +1080,39 @@ export default function LoadingTable({
                                     </Button>
                                   ) : !row.is_assigned && isViewer ? (
                                     <Badge className="bg-amber-100 text-amber-800">Pending Assignment</Badge>
-                                  ) : (
+                                  ) : row.task_status === "in-progress" ? (
                                     <Link
-                                      href={
-                                        row.task_status === "in-progress"
-                                          ? `/loading-progress?id=${row.loading_task_id}`
-                                          : row.task_status === "completed"
-                                            ? `/loading-details?id=${row.loading_task_id}`
-                                            : `/loading-progress?id=${row.loading_task_id || row.id}`
-                                      }
+                                      href={`/loading-progress?id=${row.loading_task_id}`}
+                                      className="text-blue-600 hover:text-blue-800 font-medium hover:underline"
                                     >
-                                      <Button
-                                        size="sm"
-                                        className={`font-medium text-white ${row.task_status === "new"
-                                          ? "bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700"
-                                          : row.task_status === "in-progress"
-                                            ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                            : row.task_status === "completed"
-                                              ? "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
-                                              : "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                          }`}
-                                      >
-                                        <Play className="h-4 w-4 mr-1" />
-                                        View Details
-                                      </Button>
+                                      View Progress
                                     </Link>
+                                  ) : (
+                                    <span className="text-gray-500 text-sm">-</span>
+                                  )}
+
+                                  {/* Edit/Delete Buttons for Admin */}
+                                  {isAdmin && row.task_status !== "completed" && (
+                                    <>
+                                      <Button
+                                        onClick={() => handleEditClick(row)}
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                                      >
+                                        <Edit className="h-3 w-3 mr-1" />
+                                        Edit
+                                      </Button>
+                                      <Button
+                                        onClick={() => handleDeleteClick(row)}
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-red-600 border-red-200 hover:bg-red-50"
+                                      >
+                                        <Trash2 className="h-3 w-3 mr-1" />
+                                        Delete
+                                      </Button>
+                                    </>
                                   )}
                                 </div>
                               </TableCell>
@@ -1144,4 +1312,58 @@ export default function LoadingTable({
       </Dialog>
     </>
   )
+
+  {/* Delete Confirmation Modal */ }
+  <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+    <DialogContent className="sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2 text-red-600">
+          <AlertTriangle className="h-5 w-5" />
+          Delete Delivery Order
+        </DialogTitle>
+        <DialogDescription className="pt-4">
+          Are you sure you want to delete DO <strong>{selectedDOForDelete?.do_number}</strong>?
+          <br />
+          <br />
+          This will permanently delete:
+          <ul className="list-disc list-inside mt-2 space-y-1 text-sm">
+            <li>The delivery order</li>
+            <li>All loading tasks</li>
+            <li>All loading snapshots</li>
+            <li>All submissions</li>
+            <li>All notifications</li>
+          </ul>
+          <br />
+          <strong className="text-red-600">This action cannot be undone.</strong>
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex justify-end gap-3 mt-4">
+        <Button
+          variant="outline"
+          onClick={() => setDeleteModalOpen(false)}
+          disabled={deleting}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={handleDeleteConfirm}
+          disabled={deleting}
+          className="bg-red-600 hover:bg-red-700"
+        >
+          {deleting ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Deleting...
+            </>
+          ) : (
+            <>
+              <Trash2 className="h-4 w-4 mr-2" />
+              Delete DO
+            </>
+          )}
+        </Button>
+      </div>
+    </DialogContent>
+  </Dialog>
 }

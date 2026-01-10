@@ -279,7 +279,126 @@ function AdminDashboardContent() {
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
       <main className="flex-1 min-w-0">
-        <div className="w-full max-w-7xl mx-auto p-2 sm:p-4">
+        {/* Mobile View */}
+        <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen pb-20">
+          {/* Sticky Header Section - Search + Date */}
+          <div className="sticky top-0 z-40 bg-white border-b border-gray-200">
+            <div className="flex items-center justify-between p-4">
+              <button className="p-2">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+              <h1 className="text-lg font-bold">Admin Dashboard</h1>
+              <button className="p-2">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+              </button>
+            </div>
+            <div className="px-4 pb-4 flex gap-3 items-center">
+              <div className="relative flex-1">
+                <svg className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  type="text"
+                  placeholder="Search by vehicle or client..."
+                  className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-300 bg-gray-50 text-sm"
+                />
+              </div>
+
+              {/* Compact Mobile Date Picker */}
+              <button
+                onClick={() => { }}
+                className="h-10 px-3 flex items-center gap-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 min-w-[100px]"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                <span className="text-sm font-medium">{dateFilter ? new Date(dateFilter).toLocaleString('en', { month: 'short', day: 'numeric' }) : 'Jan 10'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Filter Tabs with Counts */}
+          <div className="sticky top-[120px] z-30 bg-white px-4 py-3">
+            <div className="flex gap-2 overflow-x-auto scrollbar-hide">
+              {(["all", "unassigned", "assigned", "active", "completed"] as const).map((filter) => {
+                const isActive = doFilter === filter
+                const count = filter === "all" ? dashboardStats.totalDOs :
+                  filter === "unassigned" ? dashboardStats.unassignedDOs :
+                    filter === "assigned" ? dashboardStats.assignedDOs :
+                      filter === "active" ? dashboardStats.inProgressLoading :
+                        dashboardStats.completedLoading
+
+                return (
+                  <button
+                    key={filter}
+                    onClick={() => handleDoFilterChange(filter)}
+                    className={`relative flex flex-col items-center justify-center px-4 py-2.5 rounded-2xl min-w-[70px] transition-all ${isActive ? "text-white bg-purple-600 shadow-lg" : "text-gray-700 bg-gray-100"
+                      }`}
+                  >
+                    <span className="text-[10px] font-medium uppercase tracking-wide">{filter === "all" ? "All" : filter === "unassigned" ? "Unassigned" : filter === "assigned" ? "Pending" : filter === "active" ? "Active" : "Completed"}</span>
+                    <span className="text-xl font-bold mt-0.5">{count}</span>
+                    {!isActive && count > 0 && filter === "unassigned" && (
+                      <span className="absolute top-0 right-0 w-5 h-5 bg-red-500 text-white rounded-full text-[10px] flex items-center justify-center">{count}</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Content - Mobile */}
+          <div className="px-4 py-2">
+            {activeTab === "dos" && <LoadingTable filterStatus={doFilter === "active" ? "in-progress" : doFilter} dateFilter={dateFilter} searchQuery="" assignedSubFilter="all" />}
+            {activeTab === "supervisors" && <SupervisorTable dateFilter={dateFilter} searchQuery="" />}
+            {activeTab === "bays" && <BayTable dateFilter={dateFilter} searchQuery="" />}
+            {activeTab === "loaders" && <CompactLoaderTable dateFilter={dateFilter} searchQuery="" />}
+            {activeTab === "statistics" && <ComprehensiveStatsDashboard selectedDate={dateFilter} />}
+          </div>
+
+          {/* Floating Create DO Button */}
+          <Link href="/create-do">
+            <button className="fixed bottom-24 right-6 w-16 h-16 bg-gradient-to-br from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white rounded-full shadow-2xl flex items-center justify-center z-40 transition-transform hover:scale-110">
+              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
+              </svg>
+            </button>
+          </Link>
+
+          {/* Bottom Navigation */}
+          <div className="fixed bottom-0 left-0 right-0 bg-white border-t z-30">
+            <div className="flex justify-around items-center py-2">
+              {adminTabs.map((tab) => {
+                const Icon = tab.icon
+                const isActive = activeTab === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => handleTabChange(tab.id)}
+                    className="flex flex-col items-center gap-1 px-3 py-2 min-w-[60px]"
+                  >
+                    {isActive ? (
+                      <div className="w-12 h-12 bg-purple-600 rounded-2xl flex items-center justify-center">
+                        <Icon className="h-6 w-6 text-white" />
+                      </div>
+                    ) : (
+                      <Icon className="h-6 w-6 text-gray-600" />
+                    )}
+                    <span className={`text-xs ${isActive ? "text-purple-600 font-medium" : "text-gray-600"}`}>
+                      {tab.label.split(" ")[0]}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop View */}
+        <div className="hidden md:block w-full max-w-7xl mx-auto p-2 sm:p-4">
           <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             <DashboardHeader title="Admin Dashboard" />
             <div className="p-4 sm:p-6">
