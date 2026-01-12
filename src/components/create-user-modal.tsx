@@ -8,12 +8,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Loader2, UserPlus } from "lucide-react"
+import { createNewUser } from "@/app/actions/admin-actions"
 
 interface CreateUserModalProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     onSuccess?: () => void
 }
+
+// ... (props interface remains same)
 
 const ROLE_MAPPING = {
     "Admin": "admin",
@@ -24,7 +27,6 @@ const ROLE_MAPPING = {
 }
 
 export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserModalProps) {
-    const supabase = createClientComponentClient()
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [success, setSuccess] = useState(false)
@@ -56,42 +58,20 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
         setLoading(true)
 
         try {
-            // 1. Create auth user using admin API
-            const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-                email: formData.email,
-                password: formData.password,
-                email_confirm: true,
-                user_metadata: {
-                    name: formData.name
-                }
-            })
-
-            if (authError) {
-                throw new Error(`Auth error: ${authError.message}`)
-            }
-
-            if (!authData.user) {
-                throw new Error("Failed to create auth user")
-            }
-
-            // 2. Get the DB role value
+            // Get the DB role value
             const dbRole = ROLE_MAPPING[formData.role as keyof typeof ROLE_MAPPING]
 
-            // 3. Insert into public.users
-            const { error: dbError } = await supabase
-                .from("users")
-                .insert({
-                    name: formData.name,
-                    phone_number: formData.phoneNumber || null,
-                    role: dbRole,
-                    auth_id: authData.user.id,
-                    is_active: true
-                })
+            // Call Server Action
+            const result = await createNewUser({
+                email: formData.email,
+                password: formData.password,
+                name: formData.name,
+                role: dbRole,
+                phoneNumber: formData.phoneNumber
+            })
 
-            if (dbError) {
-                // If DB insert fails, we should ideally delete the auth user
-                // But for now, just throw the error
-                throw new Error(`Database error: ${dbError.message}`)
+            if (!result.success) {
+                throw new Error(result.error)
             }
 
             setSuccess(true)
