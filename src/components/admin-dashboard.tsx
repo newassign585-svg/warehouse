@@ -12,9 +12,12 @@ import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import Sidebar from "@/components/sidebar"
 import Link from "next/link"
-import { Calendar, RotateCcw, Users, MapPin, FileText, AlertCircle, PlayCircle, CheckCircle, Package } from "lucide-react"
+import { Calendar, RotateCcw, Users, MapPin, FileText, AlertCircle, PlayCircle, CheckCircle, Package, UserPlus } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { CreateUserModal } from "@/components/create-user-modal"
+import { CreateProductModal } from "@/components/create-product-modal"
 
 type DashboardStats = {
   totalDOs: number
@@ -44,6 +47,8 @@ function AdminDashboardContent() {
     inProgressLoading: 0,
     completedLoading: 0,
   })
+  const [createUserModalOpen, setCreateUserModalOpen] = useState(false)
+  const [createProductModalOpen, setCreateProductModalOpen] = useState(false)
 
   // Get today's date in YYYY-MM-DD format
   const getTodayDate = useCallback(() => {
@@ -219,7 +224,10 @@ function AdminDashboardContent() {
   if (!isInitialized) {
     return (
       <div className="flex min-h-screen bg-gray-50">
-        <Sidebar />
+        <Sidebar
+          onCreateUser={() => setCreateUserModalOpen(true)}
+          onCreateProduct={() => setCreateProductModalOpen(true)}
+        />
         <main className="flex-1 min-w-0 flex items-center justify-center">
           <div className="text-gray-500">Loading...</div>
         </main>
@@ -277,7 +285,10 @@ function AdminDashboardContent() {
 
   return (
     <div className="flex min-h-screen bg-gray-50">
-      <Sidebar />
+      <Sidebar
+        onCreateUser={() => setCreateUserModalOpen(true)}
+        onCreateProduct={() => setCreateProductModalOpen(true)}
+      />
       <main className="flex-1 min-w-0">
         {/* Mobile View */}
         <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 min-h-screen pb-20">
@@ -405,11 +416,29 @@ function AdminDashboardContent() {
               <div className="flex flex-col space-y-6">
                 {/* Top Actions */}
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                  <Link href="/create-do" className="w-full sm:w-auto">
-                    <button className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white px-6 py-3 rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-sm sm:text-base">
-                      + Create New DO
-                    </button>
-                  </Link>
+                  <div className="flex gap-3 flex-wrap">
+                    <Link href="/create-do" className="w-full sm:w-auto">
+                      <button className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white px-6 py-3 rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-sm sm:text-base">
+                        + Create New DO
+                      </button>
+                    </Link>
+
+                    {/* <Button
+                      onClick={() => setCreateUserModalOpen(true)}
+                      className="bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-sm sm:text-base"
+                    >
+                      <UserPlus className="h-4 w-4 mr-2" />
+                      Create User
+                    </Button> */}
+
+                    {/* <Button
+                      onClick={() => setCreateProductModalOpen(true)}
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-sm sm:text-base"
+                    >
+                      <Package className="h-4 w-4 mr-2" />
+                      Create Product
+                    </Button> */}
+                  </div>
 
                   {/* Date Filter */}
                   <div className="flex items-center gap-3 flex-wrap">
@@ -592,6 +621,25 @@ function AdminDashboardContent() {
           </div>
         </div>
       </main>
+
+      {/* Modals */}
+      <CreateUserModal
+        open={createUserModalOpen}
+        onOpenChange={setCreateUserModalOpen}
+        onSuccess={() => {
+          // Optionally refresh data or show notification
+          console.log("User created successfully")
+        }}
+      />
+
+      <CreateProductModal
+        open={createProductModalOpen}
+        onOpenChange={setCreateProductModalOpen}
+        onSuccess={() => {
+          // Optionally refresh data or show notification
+          console.log("Product created successfully")
+        }}
+      />
     </div>
   )
 }

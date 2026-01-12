@@ -2,14 +2,19 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye, UserPlus, Package } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
-export default function Sidebar() {
+interface SidebarProps {
+  onCreateUser?: () => void
+  onCreateProduct?: () => void
+}
+
+export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps = {}) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const { user, isDOSupervisor, logout } = useUser()
+  const { user, isDOSupervisor, isAdmin, logout } = useUser()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
   const getActiveItem = () => {
@@ -87,7 +92,7 @@ export default function Sidebar() {
     {
       id: "loader-performance-page",
       label: "Loader Performance",
-      icon: TrendingUp, 
+      icon: TrendingUp,
       href: `/loader-performance-page`,
       isLink: true,
     },
@@ -175,7 +180,63 @@ export default function Sidebar() {
     },
   ]
 
-  const menuItems = isDOSupervisor ? doSupervisorItems : loadingSupervisorItems
+  // Admin items (includes Create User and Create Product)
+  const adminItems = [
+    {
+      id: "dashboard",
+      label: "Loading Dashboard",
+      icon: LayoutDashboard,
+      href: getDashboardUrl(),
+      isLink: true,
+    },
+    {
+      id: "spectator",
+      label: "Spectator View",
+      icon: Eye,
+      href: `/spectator?date=${getTodayDateParam()}`,
+      isLink: true,
+    },
+    {
+      id: "loader-performance-page",
+      label: "Loader Performance",
+      icon: TrendingUp,
+      href: `/loader-performance-page`,
+      isLink: true,
+    },
+    {
+      id: "create-user",
+      label: "Create User",
+      icon: UserPlus,
+      href: "#",
+      isLink: false,
+      action: onCreateUser,
+    },
+    {
+      id: "create-product",
+      label: "Create Product",
+      icon: Package,
+      href: "#",
+      isLink: false,
+      action: onCreateProduct,
+    },
+    {
+      id: "profile",
+      label: "Profile",
+      icon: User,
+      href: "/profile",
+      isLink: true,
+    },
+    {
+      id: "logout",
+      label: "Logout",
+      icon: LogOut,
+      href: "/",
+      isLink: false,
+      action: handleLogout,
+    },
+  ]
+
+  const menuItems = isAdmin ? adminItems : (isDOSupervisor ? doSupervisorItems : loadingSupervisorItems)
 
   return (
     <>
@@ -198,9 +259,8 @@ export default function Sidebar() {
 
       {/* Sidebar */}
       <div
-        className={`fixed md:static inset-y-0 left-0 z-[56] w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out min-h-screen ${
-          isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
-        }`}
+        className={`fixed md:static inset-y-0 left-0 z-[56] w-64 border-r border-gray-200 bg-white transform transition-transform duration-200 ease-in-out min-h-screen ${isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+          }`}
       >
         <div className="flex flex-col h-full">
           <div className="p-4 border-b border-gray-200">
@@ -216,11 +276,10 @@ export default function Sidebar() {
                   {item.isLink ? (
                     <Link
                       href={item.href}
-                      className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
-                        activeItem === item.id
+                      className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${activeItem === item.id
                           ? "bg-gray-100 text-gray-900 font-medium"
                           : "text-gray-700 hover:bg-gray-50"
-                      }`}
+                        }`}
                       onClick={() => {
                         setActiveItem(item.id)
                         setIsMobileOpen(false)
@@ -232,11 +291,10 @@ export default function Sidebar() {
                     </Link>
                   ) : (
                     <button
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
-                        activeItem === item.id
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${activeItem === item.id
                           ? "bg-gray-100 text-gray-900 font-medium"
                           : "text-gray-700 hover:bg-gray-50"
-                      }`}
+                        }`}
                       onClick={() => {
                         setActiveItem(item.id)
                         if (item.action) {
