@@ -18,6 +18,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Edit, Trash2, AlertTriangle } from "lucide-react"
+import { dateUtils } from "@/lib/utils"
 
 interface DOEntry {
   id: number
@@ -239,19 +240,15 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             )
           `)
 
-      // Add date filter - prioritize do_date, fallback to created_at for same day
-
-
       if (dateFilter) {
-        const startUTC = new Date(`${dateFilter}T00:00:00+05:30`).toISOString()
-        const endUTC = new Date(`${dateFilter}T23:59:59.999+05:30`).toISOString()
+        const startUTC = dateUtils.getDateStartUTC(dateFilter)
+        const endUTC = dateUtils.getDateEndUTC(dateFilter)
 
+        // OR (do_date is null AND created_at is on the same day)
         query = query.or(
-          `and(do_date.gte.${startUTC},do_date.lte.${endUTC}),and(do_date.is.null,created_at.gte.${startUTC},created_at.lte.${endUTC})`
+          `do_date.eq."${startUTC}",and(do_date.is.null,created_at.gte."${startUTC}T00:00:00",created_at.lt."${startUTC}T23:59:59.999")`,
         )
-
       }
-
 
       // Execute the query with ordering by created_at
       const { data, error } = await query.order("created_at", { ascending: true })
@@ -933,7 +930,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <Package className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">All</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200"
+              >
                 {allCount}
               </Badge>
             </TabsTrigger>
@@ -943,7 +943,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <AlertCircle className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Pending</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200"
+              >
                 {pendingCount}
               </Badge>
             </TabsTrigger>
@@ -953,7 +956,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <Activity className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200"
+              >
                 {activeCount}
               </Badge>
             </TabsTrigger>
@@ -963,7 +969,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <CheckCircle className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Done</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-emerald-100 text-emerald-800 border-emerald-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-emerald-100 text-emerald-800 border-emerald-200"
+              >
                 {completedCount}
               </Badge>
             </TabsTrigger>
