@@ -1181,11 +1181,18 @@ function LoadingDashboardContent() {
                         <>
                           <button
                             onClick={() => setActiveTabWithUrl("all")}
-                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+                            className={`flex flex-col items-center justify-center py-2 px-1 text-xs font-medium rounded-lg transition-all flex-1 relative ${activeTab === "all" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
                               }`}
                           >
                             <Package className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">All</span>
+                            {dashboardStats.totalDOs > 0 && (
+                              <div className="absolute -top-1 -right-1 w-3 h-3 bg-gray-500 text-white rounded-full flex items-center justify-center">
+                                <span className="text-[7px] font-bold">
+                                  {dashboardStats.totalDOs > 9 ? "9+" : dashboardStats.totalDOs}
+                                </span>
+                              </div>
+                            )}
                           </button>
                           <button
                             onClick={() => setActiveTabWithUrl("unassigned")}
@@ -1209,10 +1216,10 @@ function LoadingDashboardContent() {
                           >
                             <Users className="h-3 w-3 mb-1" />
                             <span className="text-[9px] font-medium">Pending</span>
-                            {dashboardStats.assignedDOs > 0 && (
+                            {dashboardStats.newTasks > 0 && (
                               <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 text-white rounded-full flex items-center justify-center">
                                 <span className="text-[7px] font-bold">
-                                  {dashboardStats.assignedDOs > 9 ? "9+" : dashboardStats.assignedDOs}
+                                  {dashboardStats.newTasks > 9 ? "9+" : dashboardStats.newTasks}
                                 </span>
                               </div>
                             )}
