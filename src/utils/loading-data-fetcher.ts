@@ -216,7 +216,6 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
         )
       `)
       .eq("supervisor_id", supervisorId)
-      .not("loading_date", "eq", targetDate) // Exclude tasks we already fetched
       .not("loading_task_submissions", "is", null) // Only get tasks with submissions
       .gte("loading_task_submissions.submit_time", startOfDay)
       .lte("loading_task_submissions.submit_time", endOfDay)
@@ -224,8 +223,10 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
     const { data: completedTasks, error: completedError } = await completedTasksQuery
 
     if (!completedError && completedTasks) {
-      // Merge completed tasks from other dates
-      allLoadingForms = [...allLoadingForms, ...completedTasks]
+      // Merge completed tasks from other dates, ensuring no duplicates
+      const existingIds = new Set((allLoadingForms || []).map(t => t.id))
+      const uniqueCompleted = completedTasks.filter(t => !existingIds.has(t.id))
+      allLoadingForms = [...(allLoadingForms || []), ...uniqueCompleted]
     }
   }
 
@@ -550,7 +551,6 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
             unassigned_at
           )
         `)
-        .not("loading_date", "eq", targetDate) // Exclude tasks we already fetched
         .not("loading_task_submissions", "is", null) // Only get tasks with submissions
         .gte("loading_task_submissions.submit_time", startOfDay)
         .lte("loading_task_submissions.submit_time", endOfDay)
@@ -558,8 +558,10 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
       const { data: completedTasks, error: completedError } = await completedTasksQuery
 
       if (!completedError && completedTasks) {
-        // Merge completed tasks from other dates
-        allTasksData = [...allTasksData, ...completedTasks]
+        // Merge completed tasks from other dates, ensuring no duplicates
+        const existingIds = new Set(allTasksData.map(t => t.id))
+        const uniqueCompleted = completedTasks.filter(t => !existingIds.has(t.id))
+        allTasksData = [...allTasksData, ...uniqueCompleted]
       }
     }
 
@@ -571,13 +573,13 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
     const { data: snapshotsData, error: snapshotsError } = await supabase
       .from("loading_snapshots")
       .select(`
-        loading_task_id,
+      loading_task_id,
         quantity,
-        product:product_id (
+        product: product_id(
           id,
           unit_weight
         )
-      `)
+          `)
       .in("loading_task_id", taskIds)
 
     if (snapshotsError) {
@@ -702,13 +704,13 @@ export const fetchDOData = async (): Promise<DOEntry[]> => {
   const supabase = createClientComponentClient<Database>()
 
   const { data, error } = await supabase.from("do_master").select(`
-    id,
-    do_number,
-    do_date,
-    vehicle_no,
-    is_assigned,
-    client (name)
-  `)
+      id,
+        do_number,
+        do_date,
+        vehicle_no,
+        is_assigned,
+        client(name)
+          `)
 
   if (error) {
     console.error("Error fetching DOs:", error.message)
@@ -757,7 +759,7 @@ export const assignDOToSupervisor = async (doId: number, supervisorId: number): 
       user_id: supervisorId,
       do_id: doId,
       is_read: false,
-      // title: `New DO assigned: ${doId}`,
+      // title: `New DO assigned: ${ doId } `,
     },
   ])
 
@@ -800,54 +802,54 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
 
   let query = supabase.from("do_master").select(`
-    id,
-    do_number,
-    do_date,
-    vehicle_no,
-    is_assigned,
-    created_at,
-    client (name),
-    notifications (
-      user_id,
-      users:user_id (
-        id,
-        name
-      )
-    ),
-    loading_tasks (
       id,
-      supervisor_id,
-      bay_number,
-      planned_start_time,
-      planned_end_time,
-      created_at,
-      loading_task_submissions (
-        id,
-        submit_time,
-        loading_task_submission_products (
-          quantity,
-          product (
-            unit_weight
+        do_number,
+        do_date,
+        vehicle_no,
+        is_assigned,
+        created_at,
+        client(name),
+        notifications(
+          user_id,
+          users: user_id(
+            id,
+            name
+          )
+        ),
+        loading_tasks(
+          id,
+          supervisor_id,
+          bay_number,
+          planned_start_time,
+          planned_end_time,
+          created_at,
+          loading_task_submissions(
+            id,
+            submit_time,
+            loading_task_submission_products(
+              quantity,
+              product(
+                unit_weight
+              )
+            )
+          ),
+          loading_task_assignments(
+            status,
+            assigned_at
+          ),
+          loading_snapshots(
+            quantity,
+            product(
+              unit_weight
+            ),
+            snapshot_time
+          ),
+          users: supervisor_id(
+            id,
+            name
           )
         )
-      ),
-      loading_task_assignments (
-        status,
-        assigned_at
-      ),
-      loading_snapshots (
-        quantity,
-        product (
-          unit_weight
-        ),
-        snapshot_time
-      ),
-      users:supervisor_id (
-        id,
-        name
-      )
-    )
-  `)
+          `)
 
   // Only filter by date if targetDate is provided (for "Show All" functionality)
   if (targetDate) {

@@ -101,14 +101,19 @@ export default function LoadingTable({
         return
       }
       setLoading(true)
-      const targetDate = dateFilter // Pass dateFilter as-is for "Show All" functionality
-      console.log("[v0] Loading DOs for date:", targetDate)
-      console.log("[v0] User role - isAdmin:", isAdmin, "isWareHouseIncharge:", isWareHouseIncharge, "isViewer:", isViewer)
-      const data = await fetchDODataWithSupervisors(targetDate)
-      console.log("[v0] Fetched warehouse DO data:", data.length, "records")
-      console.log("[v0] DO data details:", data)
-      setWarehouseDOData(data)
-      setLoading(false)
+      try {
+        const targetDate = dateFilter // Pass dateFilter as-is for "Show All" functionality
+        console.log("[v0] Loading DOs for date:", targetDate)
+        console.log("[v0] User role - isAdmin:", isAdmin, "isWareHouseIncharge:", isWareHouseIncharge, "isViewer:", isViewer)
+        const data = await fetchDODataWithSupervisors(targetDate)
+        console.log("[v0] Fetched warehouse DO data:", data.length, "records")
+        console.log("[v0] DO data details:", data)
+        setWarehouseDOData(data)
+      } catch (error) {
+        console.error("Error loading DOs:", error)
+      } finally {
+        setLoading(false)
+      }
     }
 
     loadDOs()
