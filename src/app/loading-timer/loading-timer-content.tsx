@@ -1229,6 +1229,16 @@ export default function LoadingTimerContent() {
                         {/* Enhanced Shift and Date */}
                         <div className="grid grid-cols-2 gap-3 mt-8">
                           <div>
+                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
+                            <Input
+                              type="date"
+                              value={product.selectedDate || ""}
+                              onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                              className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
+                              max={new Date().toISOString().split("T")[0]}
+                            />
+                          </div>
+                          <div>
                             <Label className="text-xs text-gray-600 font-medium mb-2 block">Shift</Label>
                             <Select
                               value={product.selectedShift || ""}
@@ -1245,16 +1255,6 @@ export default function LoadingTimerContent() {
                                 ))}
                               </SelectContent>
                             </Select>
-                          </div>
-                          <div>
-                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
-                            <Input
-                              type="date"
-                              value={product.selectedDate || ""}
-                              onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                              className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
-                              max={new Date().toISOString().split("T")[0]}
-                            />
                           </div>
                         </div>
                         {/* Individual Product Snapshot Button */}
@@ -1731,8 +1731,8 @@ export default function LoadingTimerContent() {
                                   Status/Variance
                                 </th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Current Input</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Date</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w=[10%]">Weight</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Action</th>
                               </tr>
@@ -1805,6 +1805,15 @@ export default function LoadingTimerContent() {
                                         />
                                       </td>
                                       <td className="px-3 py-3">
+                                        <Input
+                                          type="date"
+                                          value={product.selectedDate || ""}
+                                          onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                          className="w-full max-w-[140px] text-sm"
+                                          max={new Date().toISOString().split("T")[0]}
+                                        />
+                                      </td>
+                                      <td className="px-3 py-3">
                                         <Select
                                           value={product.selectedShift || ""}
                                           onValueChange={(value) => handleProductShiftChange(product.id, value)}
@@ -1820,15 +1829,6 @@ export default function LoadingTimerContent() {
                                             ))}
                                           </SelectContent>
                                         </Select>
-                                      </td>
-                                      <td className="px-3 py-3">
-                                        <Input
-                                          type="date"
-                                          value={product.selectedDate || ""}
-                                          onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                                          className="w-full max-w-[140px] text-sm"
-                                          max={new Date().toISOString().split("T")[0]}
-                                        />
                                       </td>
                                       <td className="px-3 py-3">
                                         <div className="text-sm space-y-1">

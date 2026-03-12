@@ -405,9 +405,18 @@ export default function LoadingFormContent() {
                     <SelectValue placeholder="Select Bay" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="bay-1">Bay 1</SelectItem>
-                    <SelectItem value="bay-2">Bay 2</SelectItem>
-                    <SelectItem value="bay-3">Bay 3</SelectItem>
+                    <SelectItem value="bay-1">1</SelectItem>
+                    <SelectItem value="bay-2">2</SelectItem>
+                    <SelectItem value="bay-3">3</SelectItem>
+                    <SelectItem value="bay-3">4</SelectItem>
+                    <SelectItem value="bay-3">5</SelectItem>
+                    <SelectItem value="bay-3">6</SelectItem>
+                    <SelectItem value="bay-1">7</SelectItem>
+                    <SelectItem value="bay-2">8</SelectItem>
+                    <SelectItem value="bay-3">9</SelectItem>
+                    <SelectItem value="bay-3">10</SelectItem>
+                    <SelectItem value="bay-3">11</SelectItem>
+                    <SelectItem value="bay-3">12</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

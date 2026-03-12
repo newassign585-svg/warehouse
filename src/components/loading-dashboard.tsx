@@ -1215,7 +1215,7 @@ function LoadingDashboardContent() {
                               }`}
                           >
                             <Users className="h-3 w-3 mb-1" />
-                            <span className="text-[9px] font-medium">Pending</span>
+                            <span className="text-[9px] font-medium">Assigned</span>
                             {dashboardStats.newTasks > 0 && (
                               <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 text-white rounded-full flex items-center justify-center">
                                 <span className="text-[7px] font-bold">
