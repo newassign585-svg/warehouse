@@ -32,12 +32,12 @@ function s(v: string | number | null | undefined): string {
 }
 function fmtDate(d: string | null): string {
     if (!d) return "";
-    try { return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }); }
+    try { return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" }); }
     catch { return s(d); }
 }
 function fmtTime(d: string | null): string {
     if (!d) return "";
-    try { return new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }); }
+    try { return new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toLowerCase(); }
     catch { return ""; }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

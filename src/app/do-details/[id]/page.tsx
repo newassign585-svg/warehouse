@@ -195,7 +195,14 @@ export default function DODetailsPage() {
     )
   }
 
-  const doTime = doDetails.created_at ? dayjs(doDetails.created_at).format("hh:mm a") : ""
+  const doTime = doDetails.created_at 
+    ? new Date(doDetails.created_at).toLocaleTimeString("en-IN", { 
+        hour: "2-digit", 
+        minute: "2-digit", 
+        hour12: true, 
+        timeZone: "Asia/Kolkata" 
+      }).toLowerCase() 
+    : ""
 
   const secLeftVals = [
     doDetails.vehicle_no || "",
