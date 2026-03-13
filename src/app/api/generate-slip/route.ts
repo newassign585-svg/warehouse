@@ -44,7 +44,6 @@ function fmtTime(d: string | null): string {
 function first(v: any) { return Array.isArray(v) ? (v.length > 0 ? v[0] : null) : v; }
 
 // ── Interfaces ──
-interface SnapshotRow { product_id: number; quantity: number; snapshot_time: string; snapshot_date: string | null; product: { name: string; unit_weight: number } | { name: string; unit_weight: number }[] | null; shifts: { name: string } | { name: string }[] | null; }
 interface ProductRow { quantity: number; product: { id: number; name: string; unit_weight: number; unit: string } | { id: number; name: string; unit_weight: number; unit: string }[] | null; }
 
 // ═══════════════════════════════════════════════════════════════
@@ -251,21 +250,9 @@ function drawPage1(
     }
     hl(p, LM, y - detailRowH, R, 0.5);
 
-    // Data
-    let dy = y - detailRowH;
+    // Data rows — left blank for Loading Supervisor to fill by hand
+    const dy = y - detailRowH;
     for (let i = 0; i < detailDataRows; i++) {
-        const ry = dy - i * detailRowH - 10;
-        if (i < products.length) {
-            txt(p, s(task.bay_number), dc[0] + 4, ry, font, 6.5);
-            txt(p, products[i].name, dc[1] + 4, ry, font, 6.5);
-            const snapData = snapshotsByProduct.get(products[i].id);
-            if (snapData && snapData.entries.length > 0) {
-                txt(p, String(snapData.entries.reduce((sum, e) => sum + e.bags, 0)), dc[2] + 4, ry, font, 6.5);
-                txt(p, snapData.entries[0]?.dateShift || "", dc[3] + 4, ry, font, 5.5);
-            } else {
-                txt(p, String(products[i].quantity), dc[2] + 4, ry, font, 6.5);
-            }
-        }
         hl(p, LM, dy - (i + 1) * detailRowH, R, 0.3);
     }
     y = dy - detailDataRows * detailRowH;
@@ -437,53 +424,48 @@ function drawPage2(p: Page, font: Font, bold: Font) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  POST handler
+//  POST handler — accepts { doId: number }
+//  Only fills in DO-creation data (DO Supervisor prints this).
+//  Loading Supervisor fills remaining fields by hand.
 // ═══════════════════════════════════════════════════════════════
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const loadingTaskId = body.loadingTaskId;
+        const doId = body.doId;
 
-        if (!loadingTaskId) {
-            return new Response(JSON.stringify({ error: "loadingTaskId is required" }), {
+        if (!doId) {
+            return new Response(JSON.stringify({ error: "doId is required" }), {
                 status: 400, headers: { "Content-Type": "application/json" },
             });
         }
 
         const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-        // 1) Fetch loading task + DO + client + transporter + supervisor
-        const { data: task, error: taskErr } = await supabase
-            .from("loading_tasks")
+        // 1) Fetch DO master + client + transporter
+        const { data: doData, error: doErr } = await supabase
+            .from("do_master")
             .select(`
-        id, loading_date, planned_start_time, planned_end_time,
-        bay_number, invoice_number, is_active, slug,
-        do_master:do_id (
-          id, do_number, vehicle_no, do_date, invoice_number,
-          client:client_id ( name ),
-          transporter:transporter_id ( name )
-        ),
-        users:supervisor_id ( name )
-      `)
-            .eq("id", loadingTaskId)
+                id, do_number, vehicle_no, do_date, invoice_number, created_at,
+                client:client_id ( name ),
+                transporter:transporter_id ( name )
+            `)
+            .eq("id", doId)
             .single();
 
-        if (taskErr || !task) {
-            return new Response(JSON.stringify({ error: taskErr?.message || "Task not found" }), {
+        if (doErr || !doData) {
+            return new Response(JSON.stringify({ error: doErr?.message || "DO not found" }), {
                 status: 404, headers: { "Content-Type": "application/json" },
             });
         }
 
-        const doMaster = first(task.do_master);
-        const clientName = s(first(doMaster?.client)?.name);
-        const transporterName = s(first(doMaster?.transporter)?.name);
-        const supervisorName = s(first(task.users)?.name);
+        const clientName = s(first(doData.client)?.name);
+        const transporterName = s(first(doData.transporter)?.name);
 
-        // 2) DO products
+        // 2) Fetch DO products
         const { data: doProducts } = await supabase
             .from("do_master_products")
             .select("quantity, product ( id, name, unit_weight, unit )")
-            .eq("do_master_id", doMaster?.id);
+            .eq("do_master_id", doId);
 
         const products: { name: string; quantity: number; unit: string; unitWeight: number; id: number }[] = [];
         (doProducts as ProductRow[] | null)?.forEach((dp) => {
@@ -491,46 +473,20 @@ export async function POST(req: Request) {
             if (p) products.push({ id: p.id, name: s(p.name), quantity: dp.quantity, unit: s(p.unit) || "Bags", unitWeight: p.unit_weight || 0 });
         });
 
-        // 3) Snapshots
-        const { data: snapshots } = await supabase
-            .from("loading_snapshots")
-            .select("product_id, quantity, snapshot_time, snapshot_date, product ( name, unit_weight ), shifts ( name )")
-            .eq("loading_task_id", loadingTaskId)
-            .order("snapshot_time", { ascending: true });
+        // Build a minimal task-like object with only DO creation data
+        // Loading fields (bay, times, loaders, snapshots) are left blank
+        const taskStub = {
+            slug: null,
+            loading_date: doData.do_date,
+            planned_start_time: doData.created_at,
+            planned_end_time: null,
+            bay_number: null,
+            invoice_number: doData.invoice_number,
+        };
 
+        // No loading data — empty maps/arrays
         const snapshotsByProduct = new Map<number, { productName: string; entries: { bags: number; dateShift: string }[] }>();
-        (snapshots as SnapshotRow[] | null)?.forEach((snap) => {
-            const p = first(snap.product);
-            const sh = first(snap.shifts);
-            if (!snapshotsByProduct.has(snap.product_id)) {
-                snapshotsByProduct.set(snap.product_id, { productName: p?.name || "Unknown", entries: [] });
-            }
-            snapshotsByProduct.get(snap.product_id)!.entries.push({
-                bags: snap.quantity,
-                dateShift: sh?.name ? `${fmtDate(snap.snapshot_date)} / ${sh.name}` : fmtDate(snap.snapshot_time),
-            });
-        });
-
-        // 4) Assigned loaders
-        const { data: assignments } = await supabase
-            .from("loading_task_assignments")
-            .select("loader_id, assigned_at, status, loaders ( name )")
-            .eq("loading_task_id", loadingTaskId)
-            .eq("status", "active");
-
         const loaderNames: string[] = [];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (assignments as any[] | null)?.forEach((a) => {
-            const loader = first(a.loaders);
-            if (loader?.name) loaderNames.push(loader.name);
-        });
-
-        // 5) Submission
-        const { data: submission } = await supabase
-            .from("loading_task_submissions")
-            .select("id, submit_time, remark")
-            .eq("loading_task_id", loadingTaskId)
-            .single();
 
         // ── CREATE PDF ──
         const pdfDoc = await PDFDocument.create();
@@ -538,13 +494,13 @@ export async function POST(req: Request) {
         const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
         const p1 = pdfDoc.addPage([PAGE_W, PAGE_H]);
-        drawPage1(p1, font, bold, task, doMaster, clientName, transporterName, supervisorName, products, snapshotsByProduct, loaderNames, submission);
+        drawPage1(p1, font, bold, taskStub, doData, clientName, transporterName, "", products, snapshotsByProduct, loaderNames, null);
 
         const p2 = pdfDoc.addPage([PAGE_W, PAGE_H]);
         drawPage2(p2, font, bold);
 
         const pdfBytes = await pdfDoc.save();
-        const slipNo = s(task.slug || doMaster?.do_number);
+        const slipNo = s(doData.do_number);
 
         return new Response(Buffer.from(pdfBytes), {
             headers: {

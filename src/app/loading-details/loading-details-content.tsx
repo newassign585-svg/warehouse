@@ -15,8 +15,7 @@ import {
   UserPlus,
   UserX,
   FileText,
-  MapPin,
-  Printer
+  MapPin
 } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -611,31 +610,6 @@ export default function LoadingDetailsContent() {
             )} */}
             </div>
             <div className="flex items-center gap-4">
-              <button
-                onClick={async () => {
-                  try {
-                    const res = await fetch("/api/generate-slip", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ loadingTaskId: Number(taskId) }),
-                    });
-                    if (!res.ok) throw new Error("Failed to generate PDF");
-                    const blob = await res.blob();
-                    const url = window.URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `loading-slip-${taskId}.pdf`;
-                    a.click();
-                    window.URL.revokeObjectURL(url);
-                  } catch (err) {
-                    console.error("PDF download error:", err);
-                  }
-                }}
-                className="text-gray-500 hover:text-blue-600 transition-colors"
-                title="Print Loading Slip"
-              >
-                <Printer className="h-5 w-5" />
-              </button>
               <Link href="/account" className="text-blue-500 hover:text-blue-700">
                 <UserIcon className="h-5 w-5" />
               </Link>
@@ -753,8 +727,8 @@ export default function LoadingDetailsContent() {
                               : "Active"}
                             <span
                               className={`ml-1 px-1 py-0.5 rounded-full text-[10px] font-semibold ${assignment.status === "active"
-                                  ? "bg-green-100 text-green-700"
-                                  : "bg-gray-100 text-gray-600"
+                                ? "bg-green-100 text-green-700"
+                                : "bg-gray-100 text-gray-600"
                                 }`}
                             >
                               {/* {assignment.status.charAt(0).toUpperCase() + assignment.status.slice(1)} */}
@@ -987,10 +961,10 @@ export default function LoadingDetailsContent() {
                               <div className="text-center">
                                 <div
                                   className={`text-2xl font-bold mb-1 ${timingAnalysis.status === "early"
-                                      ? "text-blue-600"
-                                      : timingAnalysis.status === "on-time"
-                                        ? "text-green-600"
-                                        : "text-red-600"
+                                    ? "text-blue-600"
+                                    : timingAnalysis.status === "on-time"
+                                      ? "text-green-600"
+                                      : "text-red-600"
                                     }`}
                                 >
                                   {timingAnalysis.timeDifference}
