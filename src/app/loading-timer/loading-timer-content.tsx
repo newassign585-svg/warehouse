@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
-import { Plus, Users, X, Camera, History, ChevronDown } from "lucide-react"
+import { Plus, Users, X, Camera, History, ChevronDown, Package, Clock, PlayCircle, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1068,7 +1068,7 @@ export default function LoadingTimerContent() {
             )}
           </div>
           {/* Main Content with Enhanced Styling */}
-          <div className="p-4 space-y-4 pb-24 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
+          <div className="p-4 space-y-4 pb-44 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
             {/* Optimized Quick Stats for Mobile */}
             <div className="bg-white/70 backdrop-blur-xl rounded-2xl p-4 shadow-xl border border-white/50">
               <div className="space-y-2">
@@ -1460,9 +1460,10 @@ export default function LoadingTimerContent() {
               />
             </div>
           </div>
-          {/* Enhanced Fixed Bottom Actions */}
-          <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-gray-200/50 p-4 space-y-3">
-            <div className="flex gap-3">
+          {/* Enhanced Fixed Bottom Actions + Supervisor Nav */}
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-xl border-t border-gray-200/50 shadow-2xl">
+            {/* Submit button row */}
+            <div className="px-4 pt-3 pb-1 flex gap-3">
               <Button
                 variant="outline"
                 onClick={handleOpenSubmissionModal}
@@ -1471,6 +1472,37 @@ export default function LoadingTimerContent() {
               >
                 {isSubmitting ? "Submitting..." : "📤 Submit Task"}
               </Button>
+            </div>
+            {/* Supervisor quick-nav tabs — same style as dashboard */}
+            <div className="flex justify-around items-center px-1 pb-2 gap-1">
+              <Link
+                href="/dashboard?tab=all"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <Package className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">All</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=pending"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <Clock className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Pending</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=active"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+              >
+                <PlayCircle className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Active</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=completed"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <CheckCircle className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Done</span>
+              </Link>
             </div>
           </div>
           {/* Enhanced Loader Selector Modal */}
