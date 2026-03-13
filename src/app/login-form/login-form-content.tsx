@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -12,24 +12,12 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { supabase } from "@/lib/supabaseClient"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-interface ShiftOption {
-  id: string
-  label: string
-}
 
-interface SupabaseShift {
-  id: number
-  name: string | null
-  start_time: string | null
-  end_time: string | null
-}
 
 const formSchema = z.object({
   employeeId: z.string().min(1, "Employee ID is required"),
   password: z.string().min(1, "Password is required"),
-  shift: z.string().min(1, "Please select a shift"),
 })
 
 type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "warehouse_incharge" | "loader"
@@ -84,44 +72,7 @@ function getErrorMessage(error: unknown): string {
   return "An unknown error occurred"
 }
 
-// Helper function to insert attendance log
-async function insertAttendanceLog(userId: number, shiftKey: string, shiftIdMap: Record<string, number>) {
-  try {
-    const shiftId = shiftIdMap[shiftKey]
-    if (!shiftId) {
-      console.warn("No shift ID found for shift key:", shiftKey)
-      return
-    }
 
-    const { error } = await supabase.from("attendance_logs").insert([
-      {
-        user_id: userId,
-        shift_id: shiftId,
-        login_time: new Date().toISOString(),
-      },
-    ])
-
-    if (error) {
-      console.error("Error inserting attendance log:", error)
-      // Don't throw error here as login should still succeed
-    } else {
-        const { error: updateError } = await supabase
-            .from("users")
-            .update({ is_active: true })
-            .eq("id", userId)
-
-        if (updateError) {
-            console.error("Failed to update user is_active flag:", updateError)
-        } else {
-            console.log("User is_active updated to true.")
-        }
-      console.log("Attendance log inserted successfully")
-    }
-  } catch (error) {
-    console.error("Failed to insert attendance log:", error)
-    // Don't throw error here as login should still succeed
-  }
-}
 
 export default function LoginFormContent() {
   const [isLoading, setIsLoading] = useState(false)
@@ -129,116 +80,23 @@ export default function LoginFormContent() {
   const searchParams = useSearchParams()
   const { setUser } = useUser()
 
-const [shifts, setShifts] = useState<ShiftOption[]>([])
 
-  useEffect(() => {
-    const fetchShifts = async () => {
-      const { data, error } = await supabase
-        .from('shifts')
-        .select('id, name, start_time, end_time')
-
-      if (error) {
-        console.error('Error fetching shifts:', error)
-        return
-      }
-
-      const formatTime = (time: string | null) => {
-        if (!time) return ''
-        const [hour, minute] = time.split(':')
-        const h = parseInt(hour)
-        const suffix = h >= 12 ? 'PM' : 'AM'
-        const hour12 = h % 12 === 0 ? 12 : h % 12
-        return `${hour12}${minute !== '00' ? ':' + minute : ''}${suffix}`
-      }
-
-      const formattedShifts: ShiftOption[] = data.map((shift: SupabaseShift) => {
-        if (!shift.name || !shift.start_time || !shift.end_time) {
-          return {
-            id: shift.name?.toLowerCase().replace(/\s+/g, '-') || 'none',
-            label: 'None',
-          }
-        }
-
-        const label = `${shift.name} (${formatTime(shift.start_time)} to ${formatTime(shift.end_time)})`
-        return {
-          id: shift.name.toLowerCase().replace(/\s+/g, '-'), // e.g. "Shift A" -> "shift-a"
-          label,
-        }
-      })
-
-      setShifts(formattedShifts)
-    }
-
-    fetchShifts()
-  }, [])
-
-
-
-  const [shiftIdMap, setShiftIdMap] = useState<Record<string, number>>({})
-
-  useEffect(() => {
-    const fetchShifts = async () => {
-      const { data, error } = await supabase.from("shifts").select("id, name, start_time, end_time")
-
-      if (error) {
-        console.error("Error fetching shifts:", error)
-        return
-      }
-
-      const formatTime = (time: string | null) => {
-        if (!time) return ""
-        const [hour, minute] = time.split(":")
-        const h = Number.parseInt(hour)
-        const suffix = h >= 12 ? "PM" : "AM"
-        const hour12 = h % 12 === 0 ? 12 : h % 12
-        return `${hour12}${minute !== "00" ? ":" + minute : ""}${suffix}`
-      }
-
-      const formattedShifts: ShiftOption[] = []
-      const idMapping: Record<string, number> = {}
-
-      data.forEach((shift: SupabaseShift) => {
-        if (!shift.name || !shift.start_time || !shift.end_time) {
-          const shiftKey = "none"
-          formattedShifts.push({
-            id: shiftKey,
-            label: "None",
-          })
-          idMapping[shiftKey] = shift.id
-        } else {
-          const shiftKey = shift.name.toLowerCase().replace(/\s+/g, "-")
-          const label = `${shift.name} (${formatTime(shift.start_time)} to ${formatTime(shift.end_time)})`
-          formattedShifts.push({
-            id: shiftKey,
-            label,
-          })
-          idMapping[shiftKey] = shift.id
-        }
-      })
-
-      setShifts(formattedShifts)
-      setShiftIdMap(idMapping)
-    }
-
-    fetchShifts()
-  }, [])
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       employeeId: "",
       password: "",
-      shift: "",
     },
   })
 
   const getTodayDateParam = () => {
-  const today = new Date()
-  const yyyy = today.getFullYear()
-  const mm = String(today.getMonth() + 1).padStart(2, "0")
-  const dd = String(today.getDate()).padStart(2, "0")
-  return `${yyyy}-${mm}-${dd}`
-}
+    const today = new Date()
+    const yyyy = today.getFullYear()
+    const mm = String(today.getMonth() + 1).padStart(2, "0")
+    const dd = String(today.getDate()).padStart(2, "0")
+    return `${yyyy}-${mm}-${dd}`
+  }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true)
@@ -280,7 +138,7 @@ const [shifts, setShifts] = useState<ShiftOption[]>([])
         name: userProfile.name || authData.user.email?.split("@")[0] || "User",
         role: normalizeRole(userProfile.role),
         employeeId: userProfile.emp_id || authData.user.email || "",
-        shift: values.shift,
+        shift: "",
         email: authData.user.email,
         phone: userProfile.phone_number,
         teamPriority: userProfile.team_priority,
@@ -304,8 +162,18 @@ const [shifts, setShifts] = useState<ShiftOption[]>([])
 
       setUser(userData)
 
-      // Insert attendance log
-      await insertAttendanceLog(userProfile.id, values.shift, shiftIdMap)
+      // Update user is_active flag
+      try {
+        const { error: updateError } = await supabase
+          .from("users")
+          .update({ is_active: true })
+          .eq("id", userProfile.id)
+        if (updateError) {
+          console.error("Failed to update user is_active flag:", updateError)
+        }
+      } catch (e) {
+        console.error("Failed to update user is_active:", e)
+      }
 
       toast.success("Login Successful!", {
         description: `Welcome back, ${userData.name}`,
@@ -381,30 +249,6 @@ const [shifts, setShifts] = useState<ShiftOption[]>([])
           )}
         />
 
-        <FormField
-          control={form.control}
-          name="shift"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Select Shift</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value} disabled={isLoading}>
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select Shift" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent className="w-full min-w-[var(--radix-select-trigger-width)]">
-                  {shifts.map((shift) => (
-                    <SelectItem key={shift.id} value={shift.id}>
-                      {shift.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
 
         <Button type="submit" className="w-full bg-gray-700 hover:bg-gray-800" disabled={isLoading}>
           {isLoading ? "Logging in..." : "Login"}
