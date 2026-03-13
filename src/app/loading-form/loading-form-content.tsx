@@ -268,7 +268,7 @@ export default function LoadingFormContent() {
         .insert([
           {
             do_id: Number(doId),
-            loading_date: new Date(),
+            loading_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
             // invoice_number: formData.invoiceNumber,
             bay_number: formData.bayNumber,
             planned_start_time: startDateTime.toISOString(),
@@ -447,18 +447,11 @@ export default function LoadingFormContent() {
                     <SelectValue placeholder="Select Bay" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="bay-1">1</SelectItem>
-                    <SelectItem value="bay-2">2</SelectItem>
-                    <SelectItem value="bay-3">3</SelectItem>
-                    <SelectItem value="bay-3">4</SelectItem>
-                    <SelectItem value="bay-3">5</SelectItem>
-                    <SelectItem value="bay-3">6</SelectItem>
-                    <SelectItem value="bay-1">7</SelectItem>
-                    <SelectItem value="bay-2">8</SelectItem>
-                    <SelectItem value="bay-3">9</SelectItem>
-                    <SelectItem value="bay-3">10</SelectItem>
-                    <SelectItem value="bay-3">11</SelectItem>
-                    <SelectItem value="bay-3">12</SelectItem>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
+                      <SelectItem key={bay} value={String(bay)}>
+                        {bay}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

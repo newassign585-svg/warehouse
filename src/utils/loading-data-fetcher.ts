@@ -173,8 +173,9 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
 
   // If we have a target date, also fetch completed tasks from other dates that were completed on the target date
   if (targetDate) {
-    const startOfDay = `${targetDate}T00:00:00.000Z`
-    const endOfDay = `${targetDate}T23:59:59.999Z`
+    // IST start/end converted to UTC ISO strings for timestamp comparison
+    const startOfDayIST = new Date(`${targetDate}T00:00:00+05:30`).toISOString()
+    const endOfDayIST = new Date(`${targetDate}T23:59:59.999+05:30`).toISOString()
 
     const completedTasksQuery = supabase
       .from("loading_tasks")
@@ -217,8 +218,8 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
       `)
       .eq("supervisor_id", supervisorId)
       .not("loading_task_submissions", "is", null) // Only get tasks with submissions
-      .gte("loading_task_submissions.submit_time", startOfDay)
-      .lte("loading_task_submissions.submit_time", endOfDay)
+      .gte("loading_task_submissions.submit_time", startOfDayIST)
+      .lte("loading_task_submissions.submit_time", endOfDayIST)
 
     const { data: completedTasks, error: completedError } = await completedTasksQuery
 
@@ -508,8 +509,9 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
 
     // If we have a target date, also fetch completed tasks from other dates that were completed on the target date
     if (targetDate) {
-      const startOfDay = `${targetDate}T00:00:00.000Z`
-      const endOfDay = `${targetDate}T23:59:59.999Z`
+      // IST start/end converted to UTC ISO strings for timestamp comparison
+      const startOfDayIST = new Date(`${targetDate}T00:00:00+05:30`).toISOString()
+      const endOfDayIST = new Date(`${targetDate}T23:59:59.999+05:30`).toISOString()
 
       const completedTasksQuery = supabase
         .from("loading_tasks")
@@ -552,8 +554,8 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           )
         `)
         .not("loading_task_submissions", "is", null) // Only get tasks with submissions
-        .gte("loading_task_submissions.submit_time", startOfDay)
-        .lte("loading_task_submissions.submit_time", endOfDay)
+        .gte("loading_task_submissions.submit_time", startOfDayIST)
+        .lte("loading_task_submissions.submit_time", endOfDayIST)
 
       const { data: completedTasks, error: completedError } = await completedTasksQuery
 

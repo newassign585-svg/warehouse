@@ -637,10 +637,11 @@ export default function LoadingDetailsContent() {
                   <div>
                     <Label className="text-gray-500 text-xs">Loading Date</Label>
                     <p className="text-sm font-medium">
-                      {new Date(taskData.loading_date).toLocaleDateString("en-US", {
+                      {new Date(taskData.loading_date).toLocaleDateString("en-IN", {
                         day: "numeric",
                         month: "short",
                         year: "numeric",
+                        timeZone: "Asia/Kolkata",
                       })}
                     </p>
                   </div>
@@ -655,23 +656,38 @@ export default function LoadingDetailsContent() {
                   <div>
                     <Label className="text-gray-500 text-xs">Start Time</Label>
                     <p className="text-sm font-medium">
-                      {new Date(taskData.planned_start_time).toLocaleTimeString("en-US", {
+                      {new Date(taskData.planned_start_time).toLocaleTimeString("en-IN", {
                         hour: "numeric",
                         minute: "2-digit",
                         hour12: true,
+                        timeZone: "Asia/Kolkata",
                       })}
                     </p>
                   </div>
                   <div>
-                    <Label className="text-gray-500 text-xs">End Time</Label>
-                    <p className="text-sm font-medium">
-                      {new Date(taskData.planned_end_time).toLocaleTimeString("en-US", {
+                    <Label className="text-gray-500 text-xs">Expected End</Label>
+                    <p className="text-sm font-medium text-blue-700">
+                      {new Date(taskData.planned_end_time).toLocaleTimeString("en-IN", {
                         hour: "numeric",
                         minute: "2-digit",
                         hour12: true,
+                        timeZone: "Asia/Kolkata",
                       })}
                     </p>
                   </div>
+                  {submission && (
+                    <div>
+                      <Label className="text-gray-500 text-xs">Actual End</Label>
+                      <p className="text-sm font-medium text-green-700">
+                        {new Date(submission.submit_time).toLocaleTimeString("en-IN", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                          hour12: true,
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <Label className="text-gray-500 text-xs">Status</Label>
                     <Badge

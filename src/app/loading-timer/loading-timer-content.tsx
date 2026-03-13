@@ -1237,7 +1237,7 @@ export default function LoadingTimerContent() {
                               value={product.selectedDate || ""}
                               onChange={(e) => handleProductDateChange(product.id, e.target.value)}
                               className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
-                              max={new Date().toISOString().split("T")[0]}
+                              max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
                             />
                           </div>
                           <div>
@@ -1810,7 +1810,7 @@ export default function LoadingTimerContent() {
                                           value={product.selectedDate || ""}
                                           onChange={(e) => handleProductDateChange(product.id, e.target.value)}
                                           className="w-full max-w-[140px] text-sm"
-                                          max={new Date().toISOString().split("T")[0]}
+                                          max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
                                         />
                                       </td>
                                       <td className="px-3 py-3">
