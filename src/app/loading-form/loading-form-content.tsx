@@ -39,13 +39,20 @@ interface DoData {
   [key: string]: unknown // For any additional fields
 }
 
+interface DoProduct {
+  product_id: number
+  quantity: number
+  product: {
+    unit: string
+    unit_weight: number
+  }
+}
+
 interface FormData {
   doNumber: string
   // invoiceNumber: string
   vehicleNo: string
   bayNumber: string
-  plannedStartTime: string
-  plannedEndTime: string
 }
 
 export default function LoadingFormContent() {
@@ -57,6 +64,8 @@ export default function LoadingFormContent() {
   const [doData, setDoData] = useState<DoData | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUser, setDbUser] = useState<number | null>(null)
+  const [doProducts, setDoProducts] = useState<DoProduct[]>([])
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState<number | null>(null)
 
   // Loaders state
   const [loaders, setLoaders] = useState<Loader[]>([])
@@ -70,8 +79,6 @@ export default function LoadingFormContent() {
     // invoiceNumber: "",
     vehicleNo: "",
     bayNumber: "",
-    plannedStartTime: "",
-    plannedEndTime: "",
   })
   const supabase = createClientComponentClient()
 
@@ -82,7 +89,7 @@ export default function LoadingFormContent() {
   //   year: "numeric",
   // })
 
-  // Fetch DO data with useCallback to avoid dependency issues
+  // Fetch DO data and its products for duration calculation
   const fetchDO = useCallback(async () => {
     if (!doId) return
 
@@ -93,13 +100,45 @@ export default function LoadingFormContent() {
       console.error("Error fetching DO data:", error.message)
     } else {
       setDoData(data as DoData)
-      // Pre-fill form data when DO data is loaded
       setFormData((prev) => ({
         ...prev,
         doNumber: data.do_number || "",
         vehicleNo: data.vehicle_no || "",
-        // invoiceNumber: data.invoice_number || "",
       }))
+
+      // Fetch products for this DO to calculate estimated loading duration
+      const { data: productRows, error: productError } = await supabase
+        .from("do_master_products")
+        .select(`
+          product_id,
+          quantity,
+          product:product_id (unit, unit_weight)
+        `)
+        .eq("do_master_id", data.id)
+
+      if (productError) {
+        console.error("Error fetching DO products:", productError.message)
+      } else if (productRows) {
+        const products = productRows.map((row) => ({
+          product_id: row.product_id,
+          quantity: row.quantity,
+          product: Array.isArray(row.product) ? row.product[0] : row.product,
+        })) as DoProduct[]
+
+        setDoProducts(products)
+
+        // Calculate estimated duration
+        // Box: 3 min/ton, Bag: 4.5 min/ton
+        const totalMins = products.reduce((sum, p) => {
+          if (!p.product) return sum
+          const tons = (p.quantity * p.product.unit_weight) / 1000
+          const unit = (p.product.unit || "").toLowerCase()
+          const rate = unit === "bag" || unit === "bags" ? 4.5 : 3 // default Box rate
+          return sum + tons * rate
+        }, 0)
+
+        setEstimatedDurationMins(Math.ceil(totalMins))
+      }
     }
     setLoading(false)
   }, [doId, supabase])
@@ -194,12 +233,12 @@ export default function LoadingFormContent() {
     e.preventDefault()
 
     // Validate required fields
-    if (!formData.bayNumber || !formData.plannedStartTime || !formData.plannedEndTime || selectedLoaders.length === 0) {
+    if (!formData.bayNumber || selectedLoaders.length === 0) {
       toast.error("Validation Error", {
         description:
           selectedLoaders.length === 0
             ? "Please select at least one team member."
-            : "Please fill in all required fields.",
+            : "Please select a bay.",
       })
       return
     }
@@ -214,11 +253,14 @@ export default function LoadingFormContent() {
     setIsSubmitting(true)
     let loadingTaskId: number | null = null
     try {
-      const today = new Date()
-      const startTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
-      const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000)
-      const endTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
-      const endDateTime = new Date(endTime.getTime() - endTime.getTimezoneOffset() * 60000)
+      // Start time = now in IST (Asia/Kolkata, UTC+5:30)
+      const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
+      // Store as UTC ISO string (offset already baked in via toLocaleString conversion)
+      const startDateTime = new Date(nowIST.getTime() - nowIST.getTimezoneOffset() * 60000)
+
+      // End time = start + estimated duration
+      const durationMins = estimatedDurationMins ?? 0
+      const endDateTime = new Date(startDateTime.getTime() + durationMins * 60 * 1000)
 
       // Step 1: Create loading task without team
       const { data: loadingTaskData, error: loadingTaskError } = await supabase
@@ -420,30 +462,43 @@ export default function LoadingFormContent() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="plannedStartTime">Planned Start Time</Label>
-                  <Input
-                    id="plannedStartTime"
-                    type="time"
-                    value={formData.plannedStartTime}
-                    onChange={(e) => handleInputChange("plannedStartTime", e.target.value)}
-                    disabled={isSubmitting}
-                    required
-                  />
+              {/* Estimated Duration Info Card */}
+              {estimatedDurationMins !== null && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm">
+                  <div className="flex items-center gap-2 text-blue-800">
+                    <span>⏱️</span>
+                    <span className="font-medium">Estimated Loading Duration:</span>
+                    <span className="font-bold">
+                      {estimatedDurationMins >= 60
+                        ? `${Math.floor(estimatedDurationMins / 60)}h ${estimatedDurationMins % 60}m`
+                        : `${estimatedDurationMins} min`}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-blue-600">
+                    Start time will be set automatically when you click &quot;Start&quot;.
+                  </p>
+                  {doProducts.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      {doProducts.map((p) => {
+                        if (!p.product) return null
+                        const tons = (p.quantity * p.product.unit_weight) / 1000
+                        const unit = (p.product.unit || "").toLowerCase()
+                        const rate = unit === "bag" || unit === "bags" ? 4.5 : 3
+                        return (
+                          <div key={p.product_id} className="text-xs text-blue-700">
+                            {p.quantity} {p.product.unit} ({tons.toFixed(2)} T) × {rate} min/ton
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <Label htmlFor="plannedEndTime">Planned End Time</Label>
-                  <Input
-                    id="plannedEndTime"
-                    type="time"
-                    value={formData.plannedEndTime}
-                    onChange={(e) => handleInputChange("plannedEndTime", e.target.value)}
-                    disabled={isSubmitting}
-                    required
-                  />
+              )}
+              {estimatedDurationMins === null && !loading && doProducts.length === 0 && doData && (
+                <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+                  ⚠️ No products found for this DO. Duration will default to 0 minutes.
                 </div>
-              </div>
+              )}
               {/* Team Selection */}
               <div>
                 <Label className="flex items-center gap-2">

@@ -109,7 +109,8 @@ interface Snapshot {
 export default function LoadingTimerContent() {
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
-  const [elapsedTime, setElapsedTime] = useState("00:00:00")
+  const [remainingTime, setRemainingTime] = useState("00:00:00")
+  const [isOvertime, setIsOvertime] = useState(false)
   const [loading, setLoading] = useState(true)
   const params = useSearchParams()
   const taskId = params.get("id")
@@ -568,32 +569,35 @@ export default function LoadingTimerContent() {
       .slice(0, 2)
   }
 
-  // Timer effect
+  // Countdown timer effect — counts down to planned_end_time; shows overtime when past
   useEffect(() => {
-    if (!taskData?.planned_start_time) return
+    if (!taskData?.planned_end_time) return
 
-    const timer = setInterval(() => {
-      const startTime = new Date(taskData.planned_start_time)
-      const currentTime = new Date()
-      const diffMs = currentTime.getTime() - startTime.getTime()
+    const tick = () => {
+      const endTime = new Date(taskData.planned_end_time).getTime()
+      const now = Date.now()
+      const diffMs = endTime - now
+      const absDiff = Math.abs(diffMs)
 
-      if (diffMs > 0) {
-        const hours = Math.floor(diffMs / (1000 * 60 * 60))
-        const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
-        const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
+      const hours = Math.floor(absDiff / (1000 * 60 * 60))
+      const minutes = Math.floor((absDiff % (1000 * 60 * 60)) / (1000 * 60))
+      const seconds = Math.floor((absDiff % (1000 * 60)) / 1000)
 
-        setElapsedTime(
-          `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds
-            .toString()
-            .padStart(2, "0")}`
-        )
+      const formatted = `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
+
+      if (diffMs <= 0) {
+        setIsOvertime(true)
+        setRemainingTime(`+${formatted}`)
       } else {
-        setElapsedTime("00:00:00")
+        setIsOvertime(false)
+        setRemainingTime(formatted)
       }
-    }, 1000)
+    }
 
+    tick() // run immediately to avoid 1-second blank
+    const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
-  }, [taskData?.planned_start_time])
+  }, [taskData?.planned_end_time])
 
   // Handle current input change
   const handleCurrentInputChange = (productId: string, newInput: number) => {
@@ -955,8 +959,9 @@ export default function LoadingTimerContent() {
                   <h1 className="text-sm font-bold text-white truncate">{do_master?.do_number}</h1>
                   <div className="text-xs text-blue-100 mt-0.5">Loading Task</div>
                 </div>
-                <div className="bg-white/20 backdrop-blur-sm px-3 py-2 rounded-xl border border-white/30">
-                  <div className="text-xs font-mono text-white font-bold">{elapsedTime}</div>
+<div className={`backdrop-blur-sm px-3 py-2 rounded-xl border ${isOvertime ? "bg-red-500/40 border-red-300/50" : "bg-white/20 border-white/30"}`}>
+                  <div className="text-[9px] text-white/80 mb-0.5 font-medium">{isOvertime ? "Overtime" : "Time Remaining"}</div>
+                  <div className={`text-xs font-mono font-bold ${isOvertime ? "text-red-100" : "text-white"}`}>{remainingTime}</div>
                 </div>
               </div>
             </div>
@@ -1536,10 +1541,10 @@ export default function LoadingTimerContent() {
                   <h2 className="text-2xl font-bold mb-2">Loading Task Details</h2>
                   <p className="text-blue-100">Track and manage your loading operations with team contributions</p>
                 </div>
-                <div className="bg-white/20 backdrop-blur-sm px-4 py-3 rounded-xl">
+<div className={`backdrop-blur-sm px-4 py-3 rounded-xl ${isOvertime ? "bg-red-500/30 border border-red-300/50" : "bg-white/20"}`}>
                   <div className="text-center">
-                    <p className="text-xs text-blue-100 font-medium">Elapsed Time</p>
-                    <p className="text-lg font-bold text-white">{elapsedTime}</p>
+                    <p className="text-xs font-medium" style={{color: isOvertime ? "#fecaca" : "#bfdbfe"}}>{isOvertime ? "⚠️ Overtime" : "Time Remaining"}</p>
+                    <p className={`text-lg font-bold ${isOvertime ? "text-red-200" : "text-white"}`}>{remainingTime}</p>
                   </div>
                 </div>
               </div>
