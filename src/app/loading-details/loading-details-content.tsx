@@ -15,7 +15,8 @@ import {
   UserPlus,
   UserX,
   FileText,
-  MapPin
+  MapPin,
+  Printer
 } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -155,7 +156,7 @@ interface AssignedLoader {
 }
 
 export default function LoadingDetailsContent() {
-  const { isWareHouseIncharge,isViewer } = useUser()
+  const { isWareHouseIncharge, isViewer } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
@@ -406,26 +407,26 @@ export default function LoadingDetailsContent() {
 
     // Group snapshots by product for rendering
     const groupedByProduct = new Map<number, ProductSnapshotsGroup>()
-    ;(snapshotData as SupabaseSnapshotResponse[])?.forEach((item) => {
-      const product = Array.isArray(item.product) ? item.product[0] : item.product
-      const shift = Array.isArray(item.shifts) ? item.shifts[0] : item.shifts
+      ; (snapshotData as SupabaseSnapshotResponse[])?.forEach((item) => {
+        const product = Array.isArray(item.product) ? item.product[0] : item.product
+        const shift = Array.isArray(item.shifts) ? item.shifts[0] : item.shifts
 
-      if (!groupedByProduct.has(item.product_id)) {
-        groupedByProduct.set(item.product_id, {
-          product_id: item.product_id,
-          product_name: product?.name || "Unknown Product",
-          unit: product?.unit || "Units", // Use product.unit or default
-          snapshots: [],
+        if (!groupedByProduct.has(item.product_id)) {
+          groupedByProduct.set(item.product_id, {
+            product_id: item.product_id,
+            product_name: product?.name || "Unknown Product",
+            unit: product?.unit || "Units", // Use product.unit or default
+            snapshots: [],
+          })
+        }
+        groupedByProduct.get(item.product_id)?.snapshots.push({
+          snapshot_id: item.id,
+          time: new Date(item.snapshot_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true }),
+          quantity: item.quantity,
+          date: new Date(item.snapshot_date).toLocaleDateString("en-GB"), // DD/MM/YYYY format
+          shift: shift?.name || "N/A",
         })
-      }
-      groupedByProduct.get(item.product_id)?.snapshots.push({
-        snapshot_id: item.id,
-        time: new Date(item.snapshot_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true }),
-        quantity: item.quantity,
-        date: new Date(item.snapshot_date).toLocaleDateString("en-GB"), // DD/MM/YYYY format
-        shift: shift?.name || "N/A",
       })
-    })
     setProductSnapshots(Array.from(groupedByProduct.values()))
   }
 
@@ -610,12 +611,31 @@ export default function LoadingDetailsContent() {
             )} */}
             </div>
             <div className="flex items-center gap-4">
-              {/* <button className="relative text-gray-500 hover:text-gray-700">
-              <BellIcon className="h-5 w-5" />
-              <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-red-500 flex items-center justify-center text-[10px] text-white">
-                1
-              </span>
-            </button> */}
+              <button
+                onClick={async () => {
+                  try {
+                    const res = await fetch("/api/generate-slip", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ loadingTaskId: Number(taskId) }),
+                    });
+                    if (!res.ok) throw new Error("Failed to generate PDF");
+                    const blob = await res.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `loading-slip-${taskId}.pdf`;
+                    a.click();
+                    window.URL.revokeObjectURL(url);
+                  } catch (err) {
+                    console.error("PDF download error:", err);
+                  }
+                }}
+                className="text-gray-500 hover:text-blue-600 transition-colors"
+                title="Print Loading Slip"
+              >
+                <Printer className="h-5 w-5" />
+              </button>
               <Link href="/account" className="text-blue-500 hover:text-blue-700">
                 <UserIcon className="h-5 w-5" />
               </Link>
@@ -727,16 +747,15 @@ export default function LoadingDetailsContent() {
                             {" - "}
                             {assignment.unassigned_at
                               ? new Date(assignment.unassigned_at).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
                               : "Active"}
                             <span
-                              className={`ml-1 px-1 py-0.5 rounded-full text-[10px] font-semibold ${
-                                assignment.status === "active"
+                              className={`ml-1 px-1 py-0.5 rounded-full text-[10px] font-semibold ${assignment.status === "active"
                                   ? "bg-green-100 text-green-700"
                                   : "bg-gray-100 text-gray-600"
-                              }`}
+                                }`}
                             >
                               {/* {assignment.status.charAt(0).toUpperCase() + assignment.status.slice(1)} */}
                             </span>
@@ -774,9 +793,8 @@ export default function LoadingDetailsContent() {
                       <div className="flex justify-between items-center text-sm">
                         <span className="text-gray-600">Variance:</span>
                         <span
-                          className={`font-bold ${
-                            totalActualTonnage > totalDoTonnage ? "text-orange-700" : "text-red-700"
-                          }`}
+                          className={`font-bold ${totalActualTonnage > totalDoTonnage ? "text-orange-700" : "text-red-700"
+                            }`}
                         >
                           {totalActualTonnage > totalDoTonnage ? "+" : ""}
                           {(totalActualTonnage - totalDoTonnage).toFixed(2)} T
@@ -968,13 +986,12 @@ export default function LoadingDetailsContent() {
                             <div className="bg-white border border-gray-200 rounded-lg p-4">
                               <div className="text-center">
                                 <div
-                                  className={`text-2xl font-bold mb-1 ${
-                                    timingAnalysis.status === "early"
+                                  className={`text-2xl font-bold mb-1 ${timingAnalysis.status === "early"
                                       ? "text-blue-600"
                                       : timingAnalysis.status === "on-time"
                                         ? "text-green-600"
                                         : "text-red-600"
-                                  }`}
+                                    }`}
                                 >
                                   {timingAnalysis.timeDifference}
                                 </div>
