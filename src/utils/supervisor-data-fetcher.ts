@@ -230,7 +230,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           const productData = normalizeSupabaseRelation(product?.product)
           const quantity = product?.quantity || 0
           const unitWeight = productData?.unit_weight || 0
-          return total + quantity * unitWeight
+          return total + quantity * unitWeight / 1000
         }, 0)
 
         // Calculate completed tonnage for this task
@@ -244,7 +244,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
                 const productData = normalizeSupabaseRelation(product?.product)
                 const quantity = product?.quantity || 0
                 const unitWeight = productData?.unit_weight || 0
-                return subTotal + quantity * unitWeight
+                return subTotal + quantity * unitWeight / 1000
               }, 0)
             )
           }, 0)
@@ -327,7 +327,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
           const productData = normalizeSupabaseRelation(product?.product)
           const quantity = product?.quantity || 0
           const unitWeight = productData?.unit_weight || 0
-          return total + quantity * unitWeight
+          return total + quantity * unitWeight / 1000
         }, 0)
 
         totalExpectedTonnage += taskExpectedTonnage
@@ -342,7 +342,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
                 const productData = normalizeSupabaseRelation(product?.product)
                 const quantity = product?.quantity || 0
                 const unitWeight = productData?.unit_weight || 0
-                return subTotal + quantity * unitWeight
+                return subTotal + quantity * unitWeight / 1000
               }, 0)
             )
           }, 0)
@@ -404,7 +404,7 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
       // Find next truck for this supervisor - vehicles that are assigned but not picked (from notifications)
       let nextTruck: string | null = null
       let nextDoNumber: string | null = null
-      
+
       if (typedPendingNotifications && supervisor?.id) {
         // Get the first pending notification for this supervisor
         const pendingNotif = typedPendingNotifications.find((notif) => notif.user_id === supervisorId)
@@ -423,12 +423,12 @@ export async function fetchSupervisorDashboardData(selectedDate: string): Promis
       const lastActivity =
         allContributions.length > 0
           ? allContributions
-              .sort((a, b) => {
-                const aTime = new Date(a.recorded_at || "").getTime()
-                const bTime = new Date(b.recorded_at || "").getTime()
-                return bTime - aTime
-              })
-              .find((contribution) => contribution.recorded_at)?.recorded_at || null
+            .sort((a, b) => {
+              const aTime = new Date(a.recorded_at || "").getTime()
+              const bTime = new Date(b.recorded_at || "").getTime()
+              return bTime - aTime
+            })
+            .find((contribution) => contribution.recorded_at)?.recorded_at || null
           : null
 
       // Count pending tasks from notifications

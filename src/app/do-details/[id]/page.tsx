@@ -319,7 +319,7 @@ export default function DODetailsPage() {
                       {i < products.length ? products[i].unit : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "8px" }}>
-                      {i < products.length ? `${products[i].planned_quantity} (${(products[i].planned_quantity * products[i].unit_weight).toFixed(2)} MT)` : ""}
+                      {i < products.length ? `${products[i].planned_quantity} (${(products[i].planned_quantity * products[i].unit_weight / 1000).toFixed(2)} MT)` : ""}
                     </td>
                   </tr>
                 ))}

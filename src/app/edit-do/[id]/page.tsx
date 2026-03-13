@@ -486,7 +486,7 @@ function EditDOPageContent() {
                                     .filter((product) => !products.some((p) => p.product_id === product.id))
                                     .map((product) => (
                                       <SelectItem key={product.id} value={product.id.toString()}>
-                                        {product.name} ({product.unit_weight}T)
+                                        {product.name} ({((product.unit_weight || 0) / 1000).toFixed(2)}T)
                                       </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -528,7 +528,7 @@ function EditDOPageContent() {
                             <div className="flex-1">
                               <div className="font-medium">{getProductName(product.product_id)}</div>
                               <div className="text-sm text-gray-500">
-                                Unit Weight: {getProductWeight(product.product_id)}T
+                                Unit Weight: {(getProductWeight(product.product_id) / 1000).toFixed(2)}T
                               </div>
                             </div>
                             <div className="w-32">
@@ -546,7 +546,7 @@ function EditDOPageContent() {
                               />
                             </div>
                             <div className="text-sm text-gray-600 w-20 text-right">
-                              {(product.quantity * getProductWeight(product.product_id)).toFixed(2)}T
+                              {(product.quantity * getProductWeight(product.product_id) / 1000).toFixed(2)}T
                             </div>
                             <Button
                               variant="outline"
@@ -581,11 +581,11 @@ function EditDOPageContent() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-gray-600">Total Weight:</span>
-                      <span className="font-medium">{calculateTotalTonnage().toFixed(2)} T</span>
+                      <span className="font-medium">{(calculateTotalTonnage() / 1000).toFixed(2)} T</span>
                     </div>
                     <div className="flex justify-between border-t pt-4">
-                      <span className="text-gray-600">Total Tonnage:</span>
-                      <span className="font-bold text-lg">{(calculateTotalTonnage() / 1000).toFixed(2)} tons</span>
+                      <span className="text-gray-600">Total Items:</span>
+                      <span className="font-bold text-lg">{products.reduce((sum, p) => sum + p.quantity, 0)}</span>
                     </div>
                   </CardContent>
                 </Card>

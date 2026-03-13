@@ -545,7 +545,7 @@ export const fetchSupervisorDODetails = async (supervisorId: number, date?: stri
             const product = normalizeRelation(productEntry.product)
             if (product) {
               const weight = product.unit_weight || 0
-              plannedTonnage += productEntry.quantity * weight
+              plannedTonnage += productEntry.quantity * weight / 1000
               products.push({
                 name: product.name,
                 planned_quantity: productEntry.quantity,
@@ -582,7 +582,7 @@ export const fetchSupervisorDODetails = async (supervisorId: number, date?: stri
               const product = normalizeRelation(productEntry.product)
               if (product) {
                 const weight = product.unit_weight || 0
-                actualTonnage += productEntry.quantity * weight
+                actualTonnage += productEntry.quantity * weight / 1000
 
                 // Update actual quantity in products array
                 const productIndex = products.findIndex((p) => p.name === product.name)

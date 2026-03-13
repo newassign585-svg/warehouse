@@ -179,13 +179,13 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
     }
 
     const dos = (doData as unknown as DOStatsResponse[]) || []
-    
-    console.log(`📋 Found ${dos.length} DOs created on ${selectedDate}:`, dos.map(d => ({ 
-      do_number: d.do_number, 
+
+    console.log(`📋 Found ${dos.length} DOs created on ${selectedDate}:`, dos.map(d => ({
+      do_number: d.do_number,
       created_at: d.created_at,
-      is_assigned: d.is_assigned 
+      is_assigned: d.is_assigned
     })))
-    
+
     let totalTonnage = 0
     let completedTonnage = 0
     let assignedDOs = 0
@@ -197,25 +197,25 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
       // Calculate planned tonnage for this DO
       const plannedTonnage = (doItem.do_master_products || []).reduce((sum: number, product: DOProductResponse) => {
         const unitWeight = product.product?.unit_weight || 0
-        return sum + (product.quantity * unitWeight)
+        return sum + (product.quantity * unitWeight / 1000)
       }, 0)
       totalTonnage += plannedTonnage
 
       if (doItem.is_assigned) {
         assignedDOs++
-        
+
         const loadingTasks = doItem.loading_tasks || []
         let hasCompletedTask = false
         let hasActiveTask = false
-        
+
         loadingTasks.forEach((task: LoadingTaskResponse) => {
           if (task.loading_task_submissions && task.loading_task_submissions.length > 0) {
             hasCompletedTask = true
-            
+
             // Calculate completed tonnage from snapshots
             const taskTonnage = (task.loading_snapshots || []).reduce((sum: number, snapshot: SnapshotResponse) => {
               const unitWeight = snapshot.product?.unit_weight || 0
-              return sum + (snapshot.quantity * unitWeight)
+              return sum + (snapshot.quantity * unitWeight / 1000)
             }, 0)
             completedTonnage += taskTonnage
           } else if (task.is_active) {
@@ -351,7 +351,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
               <div className="flex justify-between text-xs">
                 <span className="text-gray-600">Loader Efficiency</span>
                 <span className="font-medium">
-                  {loaderData.length > 0 
+                  {loaderData.length > 0
                     ? Math.round(loaderData.reduce((sum, l) => sum + l.recent_performance.performance_score, 0) / loaderData.length)
                     : 0
                   }%
@@ -439,7 +439,7 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
                       <span className="text-xs font-medium text-gray-900">{doItem.do_number}</span>
                     </div>
                     <div className="flex items-center space-x-1">
-                      <Badge 
+                      <Badge
                         variant={doItem.is_assigned ? "default" : "secondary"}
                         className="text-xs"
                       >
@@ -526,11 +526,10 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
                 .map((supervisor, index) => (
                   <div key={supervisor.supervisorId} className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                        index === 0 ? 'bg-yellow-100 text-yellow-600' : 
-                        index === 1 ? 'bg-gray-100 text-gray-600' : 
-                        'bg-orange-100 text-orange-600'
-                      }`}>
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${index === 0 ? 'bg-yellow-100 text-yellow-600' :
+                          index === 1 ? 'bg-gray-100 text-gray-600' :
+                            'bg-orange-100 text-orange-600'
+                        }`}>
                         {index + 1}
                       </div>
                       <span className="text-sm font-medium">{supervisor.supervisorName}</span>
@@ -693,11 +692,10 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
                 .map((loader, index) => (
                   <div key={loader.loader_id} className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                        index === 0 ? 'bg-yellow-100 text-yellow-600' : 
-                        index === 1 ? 'bg-gray-100 text-gray-600' : 
-                        'bg-orange-100 text-orange-600'
-                      }`}>
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${index === 0 ? 'bg-yellow-100 text-yellow-600' :
+                          index === 1 ? 'bg-gray-100 text-gray-600' :
+                            'bg-orange-100 text-orange-600'
+                        }`}>
                         {index + 1}
                       </div>
                       <span className="text-sm font-medium">{loader.loader_name}</span>
@@ -780,11 +778,10 @@ export default function ComprehensiveStatsDashboard({ selectedDate }: Comprehens
             <button
               key={section.key}
               onClick={() => setActiveSection(section.key as StatsSection)}
-              className={`flex items-center space-x-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                activeSection === section.key
+              className={`flex items-center space-x-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${activeSection === section.key
                   ? "bg-blue-100 text-blue-700 shadow-sm"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-              }`}
+                }`}
             >
               <section.icon className="h-3 w-3" />
               <span>{section.label}</span>

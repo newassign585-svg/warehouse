@@ -67,12 +67,12 @@ interface LoadingTask {
   is_active: boolean
   bay_number?: string
   users?:
-    | {
-        name: string
-      }
-    | Array<{
-        name: string
-      }>
+  | {
+    name: string
+  }
+  | Array<{
+    name: string
+  }>
   loading_snapshots?: Array<{
     product_id: number
     quantity: number
@@ -310,7 +310,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
 
               current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: SnapshotData) => {
                 const weight = snapshot.product?.unit_weight || 0
-                return sum + snapshot.quantity * weight
+                return sum + snapshot.quantity * weight / 1000
               }, 0)
             }
           } else if (latestTask.is_active === false) {
@@ -323,7 +323,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 current_tonnage = submission.loading_task_submission_products.reduce(
                   (sum: number, product: SubmissionProductData) => {
                     const weight = product.product?.unit_weight || 0
-                    return sum + product.quantity * weight
+                    return sum + product.quantity * weight / 1000
                   },
                   0,
                 )
@@ -353,7 +353,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             const name = productItem.product?.name || "Unknown Product"
 
             total_quantity += quantity
-            total_tonnage += quantity * unit_weight
+            total_tonnage += quantity * unit_weight / 1000
             product_count += 1
 
             products.push({
@@ -546,7 +546,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             </Badge>
             <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
               <CheckCircle2 className="h-3 w-3 mr-1" />
-              {row.current_tonnage} tons shipped
+              {(row.current_tonnage || 0).toFixed(2)} T shipped
             </Badge>
           </div>
         )
@@ -585,7 +585,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <div key={index} className="text-xs flex justify-between gap-2">
                   <span className="truncate">{product.name}</span>
                   <span className="text-gray-500 whitespace-nowrap">
-                    {product.quantity} × {product.unit_weight}T
+                    {product.quantity} × {(product.unit_weight / 1000).toFixed(2)}T
                   </span>
                 </div>
               ))}
@@ -690,7 +690,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 {row.loading_status === "in-progress" ? (
                   <div className="space-y-1">
                     <div className="text-sm font-medium">
-                      {row.current_tonnage}/{row.total_tonnage} tons
+                      {(row.current_tonnage || 0).toFixed(2)}/{row.total_tonnage.toFixed(2)} T
                     </div>
                     <div className="w-full bg-gray-200 rounded-full h-2">
                       <div
@@ -703,7 +703,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                   </div>
                 ) : (
                   <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold w-fit">
-                    {row.loading_status === "completed" ? row.current_tonnage : row.total_tonnage} tons
+                    {(row.loading_status === "completed" ? (row.current_tonnage || 0) : row.total_tonnage).toFixed(2)} T
                   </Badge>
                 )}
               </div>
@@ -849,12 +849,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                         ></div>
                       </div>
                       <span className="text-sm font-medium whitespace-nowrap">
-                        {row.current_tonnage}/{row.total_tonnage} tons
+                        {(row.current_tonnage || 0).toFixed(2)}/{row.total_tonnage.toFixed(2)} T
                       </span>
                     </div>
                   ) : (
                     <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">
-                      {row.loading_status === "completed" ? row.current_tonnage : row.total_tonnage} tons
+                      {(row.loading_status === "completed" ? (row.current_tonnage || 0) : row.total_tonnage).toFixed(2)} T
                     </Badge>
                   )}
                 </TableCell>

@@ -173,7 +173,7 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
           const productData = normalizeSupabaseRelation(product?.product)
           const quantity = product?.quantity || 0
           const unitWeight = productData?.unit_weight || 0
-          return total + quantity * unitWeight
+          return total + quantity * unitWeight / 1000
         }, 0)
 
         totalTonnagePlanned += taskPlannedTonnage
@@ -189,7 +189,7 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
                 const productData = normalizeSupabaseRelation(product?.product)
                 const quantity = product?.quantity || 0
                 const unitWeight = productData?.unit_weight || 0
-                return subTotal + quantity * unitWeight
+                return subTotal + quantity * unitWeight / 1000
               }, 0)
             )
           }, 0)
@@ -198,7 +198,7 @@ export async function fetchBayDashboardData(selectedDate: string): Promise<BayTa
             const productData = normalizeSupabaseRelation(contribution?.product)
             const quantityLoaded = contribution?.quantity_loaded || 0
             const unitWeight = productData?.unit_weight || 0
-            return total + quantityLoaded * unitWeight
+            return total + quantityLoaded * unitWeight / 1000
           }, 0)
         }
 
@@ -452,7 +452,7 @@ export async function fetchBayDetails(bayNumber: string, selectedDate: string): 
         const productData = normalizeSupabaseRelation(product?.product)
         const quantity = product?.quantity || 0
         const unitWeight = productData?.unit_weight || 0
-        return total + quantity * unitWeight
+        return total + quantity * unitWeight / 1000
       }, 0)
 
       let tonnageCompleted = 0
@@ -468,7 +468,7 @@ export async function fetchBayDetails(bayNumber: string, selectedDate: string): 
               const productData = normalizeSupabaseRelation(product?.product)
               const quantity = product?.quantity || 0
               const unitWeight = productData?.unit_weight || 0
-              return subTotal + quantity * unitWeight
+              return subTotal + quantity * unitWeight / 1000
             }, 0)
           )
         }, 0)
@@ -478,7 +478,7 @@ export async function fetchBayDetails(bayNumber: string, selectedDate: string): 
           const productData = normalizeSupabaseRelation(contribution?.product)
           const quantityLoaded = contribution?.quantity_loaded || 0
           const unitWeight = productData?.unit_weight || 0
-          return total + quantityLoaded * unitWeight
+          return total + quantityLoaded * unitWeight / 1000
         }, 0)
       }
 
@@ -637,7 +637,7 @@ export async function fetchBayStatsOverview(bayNumber: string, selectedDate: str
     let peakUtilizationTime: string | null = null
     if (tasks?.length) {
       const hourlyActivity: Record<string, number> = {}
-      
+
       tasks.forEach((task) => {
         const contributions = (task.loader_contributions as { recorded_at: string }[]) || []
         contributions.forEach((contribution) => {

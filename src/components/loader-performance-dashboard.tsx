@@ -129,7 +129,7 @@ export default function LoaderPerformanceDashboard() {
             ? contrib.shift[0]
             : contrib.shift
           : null
-        const weight = contrib.quantity_loaded * (product?.unit_weight || 1)
+        const weight = contrib.quantity_loaded * (product?.unit_weight || 1) / 1000
 
         if (!loaderMap.has(loaderId)) {
           loaderMap.set(loaderId, {
@@ -403,9 +403,9 @@ export default function LoaderPerformanceDashboard() {
                     <p className="text-3xl font-bold">
                       {performanceData.length > 0
                         ? Math.round(
-                            performanceData.reduce((sum, loader) => sum + loader.performance_score, 0) /
-                              performanceData.length,
-                          )
+                          performanceData.reduce((sum, loader) => sum + loader.performance_score, 0) /
+                          performanceData.length,
+                        )
                         : 0}
                       <span className="text-lg ml-1">%</span>
                     </p>

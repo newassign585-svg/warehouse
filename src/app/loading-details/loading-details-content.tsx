@@ -268,7 +268,7 @@ export default function LoadingDetailsContent() {
               product: product,
               do_quantity: doProduct.quantity,
               actual_quantity: null,
-              tonnage_do: doProduct.quantity * product.unit_weight,
+              tonnage_do: doProduct.quantity * product.unit_weight / 1000,
               tonnage_actual: 0,
             }
           }) || []
@@ -313,7 +313,7 @@ export default function LoadingDetailsContent() {
             return {
               ...doProduct,
               actual_quantity: actualQuantity,
-              tonnage_actual: actualQuantity ? actualQuantity * doProduct.product.unit_weight : 0,
+              tonnage_actual: actualQuantity ? actualQuantity * doProduct.product.unit_weight / 1000 : 0,
             }
           })
           setProducts(combinedProducts)

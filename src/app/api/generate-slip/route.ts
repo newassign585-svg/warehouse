@@ -175,7 +175,7 @@ function drawPage1(
         if (i < products.length) {
             txt(p, products[i].name, LM + 22, ry, font, 8);
             txt(p, products[i].unit, depC2 + 4, ry, font, 8);
-            const totalWt = (products[i].quantity * products[i].unitWeight).toFixed(2);
+            const totalWt = (products[i].quantity * products[i].unitWeight / 1000).toFixed(2);
             txt(p, `${products[i].quantity} (${totalWt} MT)`, depC3 + 4, ry, font, 8);
         }
         hl(p, LM, y - (i + 1) * prodRowH, R, 0.3);
