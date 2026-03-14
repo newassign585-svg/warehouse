@@ -21,6 +21,7 @@ interface DODetails {
 interface ProductData {
   id: number
   name: string
+  product_code: string
   unit_weight: number
   planned_quantity: number
   unit: string
@@ -30,8 +31,8 @@ interface DoMasterProductData {
   product_id: number
   quantity: number
   product:
-  | { id: number; name: string; unit_weight: number; unit: string | null }
-  | Array<{ id: number; name: string; unit_weight: number; unit: string | null }>
+  | { id: number; name: string; product_code: string; unit_weight: number; unit: string | null }
+  | Array<{ id: number; name: string; product_code: string; unit_weight: number; unit: string | null }>
 }
 
 export default function DODetailsPage() {
@@ -59,7 +60,7 @@ export default function DODetailsPage() {
             do_master_products (
               product_id,
               quantity,
-              product:product_id ( id, name, unit_weight, unit )
+              product:product_id ( id, name, product_code, unit_weight, unit )
             )
           `)
           .eq("id", doId)
@@ -79,6 +80,7 @@ export default function DODetailsPage() {
               processedProducts.push({
                 id: product.id,
                 name: product.name,
+                product_code: product.product_code || "",
                 unit_weight: product.unit_weight || 0,
                 planned_quantity: item.quantity,
                 unit: product.unit || "Bags",
@@ -161,7 +163,7 @@ export default function DODetailsPage() {
   ]
 
   const docChecks = ["Driving License", "Lorry Permit", "Insurance Receipt", "Tax Receipts", "Lorry Fitness Cert", "RTO Permit", "PUC Certificate", "", ""]
-  const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "", "", "", "", ""]
+  const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "Taken on - Date", "Taken on - Time", "", "", ""]
   const secRightLabels = ["Lorry Checked By -", "", "Security Officer/Supervisor", "", "Any Other Remarks", "", "", "", ""]
 
   if (loading) {
@@ -263,16 +265,16 @@ export default function DODetailsPage() {
                     A) Security Dept
                   </td>
                 </tr>
-                {secLeftLabels.slice(0, 5).map((label, i) => (
+                {secLeftLabels.slice(0, 7).map((label, i) => (
                   <tr key={i}>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "8px", width: "30%" }}>
-                      {label && <><span>{label}</span> <span className="ml-3">{secLeftVals[i]}</span></>}
+                      {label && <><span>{label}</span>{secLeftVals[i] && <span className="ml-3">{secLeftVals[i]}</span>}</>}
                     </td>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "25%" }}>
                       {docChecks[i] || ""}
                     </td>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "12%" }}>
-                      {i < 5 ? "Yes / No" : ""}
+                      {docChecks[i] ? "Yes / No" : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "33%" }}>
                       {secRightLabels[i]}
@@ -320,7 +322,9 @@ export default function DODetailsPage() {
                 {Array.from({ length: 8 }).map((_, i) => (
                   <tr key={i}>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "8px" }}>
-                      {letters[i]}) {i < products.length ? products[i].name : ""}
+                      {letters[i]}) {i < products.length ? (
+                        <><span style={{ fontWeight: "bold" }}>{products[i].product_code}</span> - {products[i].name}</>
+                      ) : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "8px" }}>
                       {i < products.length ? `${products[i].planned_quantity} ${products[i].unit}` : ""}
@@ -366,21 +370,25 @@ export default function DODetailsPage() {
             <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "-1px" }}>
               <thead>
                 <tr>
-                  {["BSR", "PRODUCT", "BAGS", "DATE/SHIFT", "PRODUCT", "BAGS", "DATE/SHIFT"].map((h, i) => (
-                    <td key={i} className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold" }}>{h}</td>
-                  ))}
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "8%" }}>BSR</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "18%" }}>PRODUCT</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "9%" }}>BAGS</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "15%" }}>DATE/SHIFT</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "18%" }}>PRODUCT</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "9%" }}>BAGS</td>
+                  <td className="border border-black px-1 py-0.5 text-center" style={{ fontSize: "7px", fontWeight: "bold", width: "23%" }}>DATE/SHIFT</td>
                 </tr>
               </thead>
               <tbody>
                 {Array.from({ length: Math.max(products.length, 13) }).map((_, i) => (
-                  <tr key={i} style={{ height: "18px" }}>
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
-                    <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
+                  <tr key={i} style={{ height: "16px" }}>
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
+                    <td className="border border-black" style={{ fontSize: "7px" }} />
                   </tr>
                 ))}
               </tbody>
@@ -390,32 +398,34 @@ export default function DODetailsPage() {
             <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "-1px" }}>
               <tbody>
                 <tr>
-                  {["LOADING SUPERVISOR", "SECURITY", "Transporter Sign.", "Driver's Sign."].map((s, i) => (
-                    <td key={i} className="border border-black px-2 py-1 text-center" style={{ fontSize: "7.5px" }}>{s}</td>
-                  ))}
+                  <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "7.5px", width: "28%" }}>LOADING SUPERVISOR</td>
+                  <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "7.5px", width: "20%" }}>SECURITY</td>
+                  <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "7.5px", width: "26%" }}>Transporter Sign.</td>
+                  <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "7.5px", width: "26%" }}>Driver&apos;s Sign.</td>
                 </tr>
                 <tr>
-                  {["", "", "", ""].map((_, i) => (
-                    <td key={i} className="border border-black" style={{ height: "30px" }}></td>
-                  ))}
+                  <td className="border border-black" style={{ height: "28px" }} />
+                  <td className="border border-black" />
+                  <td className="border border-black" />
+                  <td className="border border-black" />
                 </tr>
               </tbody>
             </table>
 
             {/* D) FG Loading */}
-            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "6px" }}>
+            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "-1px" }}>
               <tbody>
                 <tr>
-                  <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "33%" }}>
+                  <td className="border border-black px-2 py-1" style={{ fontSize: "7.5px", width: "33%" }}>
                     <div style={{ fontWeight: "bold" }}>D) FG Loading as per Slip :</div>
                     <div>Checked / Found</div>
                     <div>Correct</div>
                   </td>
-                  <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "33%" }}>
+                  <td className="border border-black px-2 py-1" style={{ fontSize: "7.5px", width: "33%" }}>
                     <div>Invoice Prepared &amp;</div>
                     <div>released at</div>
                   </td>
-                  <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "34%" }}>
+                  <td className="border border-black px-2 py-1" style={{ fontSize: "7.5px", width: "34%" }}>
                     <div>Invoice / Annx. No.</div>
                   </td>
                 </tr>

@@ -44,7 +44,7 @@ function fmtTime(d: string | null): string {
 function first(v: any) { return Array.isArray(v) ? (v.length > 0 ? v[0] : null) : v; }
 
 // ── Interfaces ──
-interface ProductRow { quantity: number; product: { id: number; name: string; unit_weight: number; unit: string } | { id: number; name: string; unit_weight: number; unit: string }[] | null; }
+interface ProductRow { quantity: number; product: { id: number; name: string; product_code: string; unit_weight: number; unit: string } | { id: number; name: string; product_code: string; unit_weight: number; unit: string }[] | null; }
 
 // ═══════════════════════════════════════════════════════════════
 //  DRAW PAGE 1 — FINISHED GOODS LOADING SLIP
@@ -54,7 +54,7 @@ function drawPage1(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     task: any, doMaster: any,
     clientName: string, transporterName: string, supervisorName: string,
-    products: { name: string; quantity: number; unit: string; unitWeight: number; id: number }[],
+    products: { name: string; product_code: string; quantity: number; unit: string; unitWeight: number; id: number }[],
     snapshotsByProduct: Map<number, { productName: string; entries: { bags: number; dateShift: string }[] }>,
     loaderNames: string[],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,33 +102,24 @@ function drawPage1(
     vl(p, secCol3, y, y - secRows * secRowH, 0.4);
 
     // Left column labels & values
-    const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", ""];
-    const secLeftVals = [s(doMaster?.vehicle_no), transporterName, "", "", ""];
+    const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "Taken on - Date", "Taken on - Time", ""];
+    const secLeftVals = [s(doMaster?.vehicle_no), transporterName, "", "", "", "", ""];
     // Middle column labels
     const secMidLabels = ["Driving License", "Lorry Permit", "Insurance Receipt", "Tax Receipts", "Lorry Fitness Cert", "RTO Permit", "PUC Certificate"];
     // Right column
     const secRightLabels = ["Lorry Checked By -", "", "Security Officer/Supervisor", "", "Any Other Remarks", "", ""];
 
-    for (let r = 0; r < 5; r++) {
+    for (let r = 0; r < secRows; r++) {
         const ry = y - r * secRowH - 11;
-        // Left
-        txt(p, secLeftLabels[r], LM + 4, ry, font, 8);
-        txt(p, secLeftVals[r], LM + 85, ry, font, 8);
-        // Middle (doc checklist + Yes/No)
-        txt(p, secMidLabels[r], secCol1 + 4, ry, font, 7.5);
-        txt(p, "Yes / No", secCol2 + 4, ry, font, 7.5);
+        // Left label + value (Date/Time rows have empty value so stay blank)
+        txt(p, secLeftLabels[r] || "", LM + 4, ry, font, 8);
+        if (secLeftVals[r]) txt(p, secLeftVals[r], LM + 85, ry, font, 8);
+        // Middle (doc checklist)
+        if (r < secMidLabels.length) txt(p, secMidLabels[r], secCol1 + 4, ry, font, 7.5);
+        // Yes/No for all rows that have a doc check item
+        if (r < secMidLabels.length) txt(p, "Yes / No", secCol2 + 4, ry, font, 7.5);
         // Right
-        txt(p, secRightLabels[r], secCol3 + 4, ry, font, 7.5);
-        // row line
-        if (r < secRows - 1) hl(p, LM, y - (r + 1) * secRowH, R, 0.3);
-    }
-    for (let r = 5; r < secRows; r++) {
-        const ry = y - r * secRowH - 11;
-        // Middle (doc checklist + Yes/No)
-        txt(p, secMidLabels[r], secCol1 + 4, ry, font, 7.5);
-        txt(p, "Yes / No", secCol2 + 4, ry, font, 7.5);
-        // Right
-        txt(p, secRightLabels[r], secCol3 + 4, ry, font, 7.5);
+        txt(p, secRightLabels[r] || "", secCol3 + 4, ry, font, 7.5);
         // row line
         if (r < secRows - 1) hl(p, LM, y - (r + 1) * secRowH, R, 0.3);
     }
@@ -183,7 +174,10 @@ function drawPage1(
         const ry = y - i * prodRowH - 10;
         txt(p, `${letters[i]})`, LM + 4, ry, font, 8);
         if (i < products.length) {
-            txt(p, products[i].name, LM + 22, ry, font, 8);
+            const codeText = products[i].product_code ? `${products[i].product_code} - ` : "";
+            const codeWidth = codeText ? bold.widthOfTextAtSize(codeText, 8) : 0;
+            txt(p, codeText, LM + 22, ry, bold, 8);
+            txt(p, products[i].name, LM + 22 + codeWidth, ry, font, 8);
             txt(p, `${products[i].quantity} ${products[i].unit}`, depC2 + 4, ry, font, 8);
             const totalWt = (products[i].quantity * products[i].unitWeight / 1000).toFixed(2);
             txt(p, `${totalWt} MT`, depC3 + 4, ry, font, 8);
@@ -476,13 +470,13 @@ export async function POST(req: Request) {
         // 2) Fetch DO products
         const { data: doProducts } = await supabase
             .from("do_master_products")
-            .select("quantity, product ( id, name, unit_weight, unit )")
+            .select("quantity, product ( id, name, product_code, unit_weight, unit )")
             .eq("do_master_id", doId);
 
-        const products: { name: string; quantity: number; unit: string; unitWeight: number; id: number }[] = [];
+        const products: { name: string; product_code: string; quantity: number; unit: string; unitWeight: number; id: number }[] = [];
         (doProducts as ProductRow[] | null)?.forEach((dp) => {
             const p = first(dp.product);
-            if (p) products.push({ id: p.id, name: s(p.name), quantity: dp.quantity, unit: s(p.unit) || "Bags", unitWeight: p.unit_weight || 0 });
+            if (p) products.push({ id: p.id, name: s(p.name), product_code: s(p.product_code), quantity: dp.quantity, unit: s(p.unit) || "Bags", unitWeight: p.unit_weight || 0 });
         });
 
         // Build a minimal task-like object with only DO creation data
