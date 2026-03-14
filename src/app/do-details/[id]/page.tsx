@@ -357,11 +357,13 @@ export default function DODetailsPage() {
                 </tr>
                 <tr><td className="border border-black px-2 py-2" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /></tr>
                 <tr><td className="border border-black px-2 py-2" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /></tr>
+                <tr><td className="border border-black px-2 py-2" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /></tr>
+                <tr><td className="border border-black px-2 py-2" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /></tr>
               </tbody>
             </table>
 
             {/* BSR Product Detail Table */}
-            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "4px" }}>
+            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "-1px" }}>
               <thead>
                 <tr>
                   {["BSR", "PRODUCT", "BAGS", "DATE/SHIFT", "PRODUCT", "BAGS", "DATE/SHIFT"].map((h, i) => (
@@ -370,8 +372,8 @@ export default function DODetailsPage() {
                 </tr>
               </thead>
               <tbody>
-                {Array.from({ length: Math.max(products.length, 4) }).map((_, i) => (
-                  <tr key={i}>
+                {Array.from({ length: Math.max(products.length, 13) }).map((_, i) => (
+                  <tr key={i} style={{ height: "18px" }}>
                     <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
                     <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
                     <td className="border border-black px-1 py-1" style={{ fontSize: "7px" }} />
@@ -385,11 +387,16 @@ export default function DODetailsPage() {
             </table>
 
             {/* Signatures */}
-            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "4px" }}>
+            <table className="w-full border border-black" style={{ borderCollapse: "collapse", marginTop: "-1px" }}>
               <tbody>
                 <tr>
                   {["LOADING SUPERVISOR", "SECURITY", "Transporter Sign.", "Driver's Sign."].map((s, i) => (
-                    <td key={i} className="border border-black px-2 text-center" style={{ fontSize: "7px", fontWeight: "bold", height: "26px", verticalAlign: "bottom", paddingBottom: "3px" }}>{s}</td>
+                    <td key={i} className="border border-black px-2 py-1 text-center" style={{ fontSize: "7.5px" }}>{s}</td>
+                  ))}
+                </tr>
+                <tr>
+                  {["", "", "", ""].map((_, i) => (
+                    <td key={i} className="border border-black" style={{ height: "30px" }}></td>
                   ))}
                 </tr>
               </tbody>

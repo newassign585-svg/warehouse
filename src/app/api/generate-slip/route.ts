@@ -203,7 +203,7 @@ function drawPage1(
     // ════════════════════════════════════════════
     const bsrHeaderH = 14;
     const bsrColHdrH = 14;
-    const bsrDataRows = 2;
+    const bsrDataRows = 4;
     const bsrRowH = 14;
     const bsrTopH = bsrHeaderH + bsrColHdrH + bsrDataRows * bsrRowH;
 
@@ -237,11 +237,10 @@ function drawPage1(
         hl(p, LM, y - (r + 1) * bsrRowH, R, 0.3);
     }
     y -= bsrDataRows * bsrRowH;
-    y -= 6;
 
     // ── BSR Product / Bags / Date-Shift detail table ──
-    const detailRowH = 14;
-    const detailDataRows = Math.max(products.length, 4);
+    const detailRowH = 18;
+    const detailDataRows = Math.max(products.length, 13);
     const detailH = detailRowH + detailDataRows * detailRowH; // header + data
 
     box(p, LM, y - detailH, CW, detailH, 0.8);
@@ -266,20 +265,23 @@ function drawPage1(
         hl(p, LM, dy - (i + 1) * detailRowH, R, 0.3);
     }
     y = dy - detailDataRows * detailRowH;
-    y -= 6;
 
     // ── Signatures row ──
-    const sigH = 28;
+    const sigHeaderH = 14;
+    const sigBlankH = 26;
+    const sigH = sigHeaderH + sigBlankH;
     box(p, LM, y - sigH, CW, sigH, 0.8);
+    hl(p, LM, y - sigHeaderH, R, 0.4);
+
     const sigW = CW / 4;
     const sigLabels = ["LOADING SUPERVISOR", "SECURITY", "Transporter Sign.", "Driver's Sign."];
     for (let i = 0; i < 4; i++) {
-        txt(p, sigLabels[i], LM + sigW * i + 6, y - sigH + 4, bold, 7);
+        txt(p, sigLabels[i], LM + sigW * i + 6, y - 10, font, 7.5);
         if (i > 0) vl(p, LM + sigW * i, y, y - sigH, 0.4);
     }
-    if (supervisorName) txt(p, supervisorName, LM + 6, y - 10, font, 7);
+    if (supervisorName) txt(p, supervisorName, LM + 6, y - sigHeaderH - 12, font, 7.5);
     y -= sigH;
-    y -= 8;
+    y -= 6;
 
     // ── D) FG Loading section ──
     const fgH = 36;
