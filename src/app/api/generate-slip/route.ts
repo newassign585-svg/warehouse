@@ -224,7 +224,7 @@ function drawPage1(
 
     // BSR data rows
     txt(p, s(task.bay_number), bsrC1 + 12, y - 10, font, 7.5);
-    txt(p, fmtTime(task.planned_start_time), bsrC2 + 8, y - 10, font, 7.5);
+    txt(p, "", bsrC2 + 8, y - 10, font, 7.5);
     txt(p, submission ? fmtTime(submission.submit_time) : "", bsrC3 + 8, y - 10, font, 7.5);
     txt(p, loaderNames.join(", "), bsrC4 + 8, y - 10, font, 6.5);
     for (let r = 0; r < bsrDataRows; r++) {
