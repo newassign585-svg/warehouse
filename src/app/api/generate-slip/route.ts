@@ -102,18 +102,28 @@ function drawPage1(
     vl(p, secCol3, y, y - secRows * secRowH, 0.4);
 
     // Left column labels & values
-    const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "Taken on - Date", "Taken on - Time", ""];
-    const secLeftVals = [s(doMaster?.vehicle_no), transporterName, "", "", fmtDate(task.loading_date), fmtTime(task.planned_start_time), ""];
+    const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", ""];
+    const secLeftVals = [s(doMaster?.vehicle_no), transporterName, "", "", ""];
     // Middle column labels
     const secMidLabels = ["Driving License", "Lorry Permit", "Insurance Receipt", "Tax Receipts", "Lorry Fitness Cert", "RTO Permit", "PUC Certificate"];
     // Right column
     const secRightLabels = ["Lorry Checked By -", "", "Security Officer/Supervisor", "", "Any Other Remarks", "", ""];
 
-    for (let r = 0; r < secRows; r++) {
+    for (let r = 0; r < 5; r++) {
         const ry = y - r * secRowH - 11;
         // Left
         txt(p, secLeftLabels[r], LM + 4, ry, font, 8);
         txt(p, secLeftVals[r], LM + 85, ry, font, 8);
+        // Middle (doc checklist + Yes/No)
+        txt(p, secMidLabels[r], secCol1 + 4, ry, font, 7.5);
+        txt(p, "Yes / No", secCol2 + 4, ry, font, 7.5);
+        // Right
+        txt(p, secRightLabels[r], secCol3 + 4, ry, font, 7.5);
+        // row line
+        if (r < secRows - 1) hl(p, LM, y - (r + 1) * secRowH, R, 0.3);
+    }
+    for (let r = 5; r < secRows; r++) {
+        const ry = y - r * secRowH - 11;
         // Middle (doc checklist + Yes/No)
         txt(p, secMidLabels[r], secCol1 + 4, ry, font, 7.5);
         txt(p, "Yes / No", secCol2 + 4, ry, font, 7.5);
@@ -174,9 +184,9 @@ function drawPage1(
         txt(p, `${letters[i]})`, LM + 4, ry, font, 8);
         if (i < products.length) {
             txt(p, products[i].name, LM + 22, ry, font, 8);
-            txt(p, products[i].unit, depC2 + 4, ry, font, 8);
+            txt(p, `${products[i].quantity} ${products[i].unit}`, depC2 + 4, ry, font, 8);
             const totalWt = (products[i].quantity * products[i].unitWeight / 1000).toFixed(2);
-            txt(p, `${products[i].quantity} (${totalWt} MT)`, depC3 + 4, ry, font, 8);
+            txt(p, `${totalWt} MT`, depC3 + 4, ry, font, 8);
         }
         hl(p, LM, y - (i + 1) * prodRowH, R, 0.3);
     }
@@ -185,7 +195,7 @@ function drawPage1(
     // Sign by Despatch Clerk / Date/Time of Slip Issued
     txt(p, "Sign  by Despatch Clerk:", LM + 4, y - 12, font, 7.5);
     txt(p, "Date / Time of Slip Issued:", LM + 280, y - 12, font, 7.5);
-    txt(p, `${fmtDate(task.loading_date)} ${fmtTime(task.planned_start_time)}`, LM + 410, y - 12, font, 7.5);
+    txt(p, `${fmtDate(task.loading_date || doMaster?.do_date)} ${fmtTime(task.planned_start_time || doMaster?.created_at)}`, LM + 410, y - 12, font, 7.5);
     y -= depotSignH;
 
     // ════════════════════════════════════════════

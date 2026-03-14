@@ -160,9 +160,9 @@ export default function DODetailsPage() {
     { text: "21) Vehicle documents (DL, FC, PUC, RC) ETC." },
   ]
 
-  const docChecks = ["Driving License", "Lorry Permit", "Insurance Receipt", "Tax Receipts", "Lorry Fitness Cert", "RTO Permit", "PUC Certificate"]
-  const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "Taken on - Date", "Taken on - Time", ""]
-  const secRightLabels = ["Lorry Checked By -", "", "Security Officer/Supervisor", "", "Any Other Remarks", "", ""]
+  const docChecks = ["Driving License", "Lorry Permit", "Insurance Receipt", "Tax Receipts", "Lorry Fitness Cert", "RTO Permit", "PUC Certificate", "", ""]
+  const secLeftLabels = ["Lorry No", "Transporter", "Driver Name", "Cleaner Name", "", "", "", "", ""]
+  const secRightLabels = ["Lorry Checked By -", "", "Security Officer/Supervisor", "", "Any Other Remarks", "", "", "", ""]
 
   if (loading) {
     return (
@@ -207,7 +207,7 @@ export default function DODetailsPage() {
   const secLeftVals = [
     doDetails.vehicle_no || "",
     doDetails.transporter_name || "",
-    "", "", doDate, doTime, "",
+    "", "", "", "", "", "", "",
   ]
 
   return (
@@ -263,7 +263,7 @@ export default function DODetailsPage() {
                     A) Security Dept
                   </td>
                 </tr>
-                {secLeftLabels.map((label, i) => (
+                {secLeftLabels.slice(0, 5).map((label, i) => (
                   <tr key={i}>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "8px", width: "30%" }}>
                       {label && <><span>{label}</span> <span className="ml-3">{secLeftVals[i]}</span></>}
@@ -272,7 +272,7 @@ export default function DODetailsPage() {
                       {docChecks[i] || ""}
                     </td>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "12%" }}>
-                      {i < 7 ? "Yes / No" : ""}
+                      {i < 5 ? "Yes / No" : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5" style={{ fontSize: "7.5px", width: "33%" }}>
                       {secRightLabels[i]}
@@ -323,10 +323,10 @@ export default function DODetailsPage() {
                       {letters[i]}) {i < products.length ? products[i].name : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "8px" }}>
-                      {i < products.length ? products[i].unit : ""}
+                      {i < products.length ? `${products[i].planned_quantity} ${products[i].unit}` : ""}
                     </td>
                     <td className="border border-black px-2 py-0.5 text-center" style={{ fontSize: "8px" }}>
-                      {i < products.length ? `${products[i].planned_quantity} (${(products[i].planned_quantity * products[i].unit_weight / 1000).toFixed(2)} MT)` : ""}
+                      {i < products.length ? `${(products[i].planned_quantity * products[i].unit_weight / 1000).toFixed(2)} MT` : ""}
                     </td>
                   </tr>
                 ))}
@@ -335,7 +335,7 @@ export default function DODetailsPage() {
                     Sign by Despatch Clerk:
                   </td>
                   <td colSpan={2} className="border border-black px-2 py-1 text-right" style={{ fontSize: "7.5px" }}>
-                    Date / Time of Slip Issued: <span className="ml-4">{doDate}</span>
+                    Date / Time of Slip Issued: <span className="ml-4">{doDate} {doTime}</span>
                   </td>
                 </tr>
               </tbody>
