@@ -303,7 +303,7 @@ function EditDOPageContent() {
 
   const getProductName = (productId: number): string => {
     const product = availableProducts.find((p) => p.id === productId)
-    return product ? product.name : "Unknown Product"
+    return product ? `${product.product_code} - ${product.name}` : "Unknown Product"
   }
 
   const getProductWeight = (productId: number): number => {
@@ -486,7 +486,7 @@ function EditDOPageContent() {
                                     .filter((product) => !products.some((p) => p.product_id === product.id))
                                     .map((product) => (
                                       <SelectItem key={product.id} value={product.id.toString()}>
-                                        {product.name} ({((product.unit_weight || 0) / 1000).toFixed(2)}T)
+                                        {product.product_code} - {product.name}
                                       </SelectItem>
                                     ))}
                                 </SelectContent>
