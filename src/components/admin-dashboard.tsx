@@ -237,7 +237,7 @@ function AdminDashboardContent() {
 
   // Simplified tab configuration
   const adminTabs = [
-    { id: "dos", label: "Delivery Orders", icon: Package },
+    { id: "dos", label: "Do", icon: Package },
     { id: "supervisors", label: "Supervisors", icon: Users },
     { id: "bays", label: "Bays", icon: MapPin },
     { id: "loaders", label: "Loaders", icon: Users },
