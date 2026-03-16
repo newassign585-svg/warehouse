@@ -571,7 +571,7 @@ export default function WarehouseLayoutSpectator({ selectedDate: propSelectedDat
                   <FileText className={`${compact ? "h-3 w-3" : "h-4 w-4"} text-blue-600`} />
                 </div>
                 <div>
-                  <h3 className={`${compact ? "text-xs" : "text-sm"} font-semibold text-gray-900`}>Delivery Orders</h3>
+                  <h3 className={`${compact ? "text-xs" : "text-sm"} font-semibold text-gray-900`}>Do</h3>
                   <p className={`${compact ? "text-xs" : "text-xs"} text-gray-500`}>Status overview</p>
                 </div>
               </div>
@@ -597,7 +597,7 @@ export default function WarehouseLayoutSpectator({ selectedDate: propSelectedDat
                 <div className="flex justify-between items-center py-1 border-b border-gray-100">
                   <div className="flex items-center gap-1">
                     <Clock className={`${compact ? "h-3 w-3" : "h-3 w-3"} text-orange-400`} />
-                    <span className={`${compact ? "text-xs" : "text-sm"} text-gray-600`}>Pending</span>
+                    <span className={`${compact ? "text-xs" : "text-sm"} text-gray-600`}>Assign</span>
                   </div>
                   <span className={`${compact ? "text-xs" : "text-sm"} font-medium text-orange-600`}>
                     {overallStats.pendingDO}
