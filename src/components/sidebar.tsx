@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye, UserPlus, Package, Database } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, Plus, Menu, X, Eye, UserPlus, Package, Database } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
@@ -83,13 +83,6 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       isLink: true,
     },
     {
-      id: "spectator",
-      label: "Spectator View",
-      icon: Eye,
-      href: `/spectator?date=${getTodayDateParam()}`,
-      isLink: true,
-    },
-    {
       id: "loader-performance-page",
       label: "Loader Performance",
       icon: TrendingUp,
@@ -110,13 +103,13 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       href: "/performance",
       isLink: true,
     },
-    {
-      id: "profile",
-      label: "Profile",
-      icon: User,
-      href: "/profile",
-      isLink: true,
-    },
+    // {
+    //   id: "profile",
+    //   label: "Profile",
+    //   icon: User,
+    //   href: "/profile",
+    //   isLink: true,
+    // },
     {
       id: "logout",
       label: "Logout",
@@ -136,24 +129,10 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       isLink: true,
     },
     {
-      id: "spectator",
-      label: "Spectator View",
-      icon: Eye,
-      href: `/spectator?date=${getTodayDateParam()}`,
-      isLink: true,
-    },
-    {
       id: "create-do",
       label: "Create DO",
       icon: Plus,
       href: "/create-do",
-      isLink: true,
-    },
-    {
-      id: "do-management",
-      label: "DO Management",
-      icon: FileText,
-      href: "/do-management",
       isLink: true,
     },
     {
@@ -163,13 +142,13 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       href: "/performance",
       isLink: true,
     },
-    {
-      id: "profile",
-      label: "Profile",
-      icon: User,
-      href: "/profile",
-      isLink: true,
-    },
+    // {
+    //   id: "profile",
+    //   label: "Profile",
+    //   icon: User,
+    //   href: "/profile",
+    //   isLink: true,
+    // },
     {
       id: "logout",
       label: "Logout",
@@ -190,13 +169,6 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       isLink: true,
     },
     {
-      id: "spectator",
-      label: "Spectator View",
-      icon: Eye,
-      href: `/spectator?date=${getTodayDateParam()}`,
-      isLink: true,
-    },
-    {
       id: "loader-performance-page",
       label: "Loader Performance",
       icon: TrendingUp,
@@ -210,13 +182,13 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       href: `/dashboard?tab=manage`,
       isLink: true,
     },
-    {
-      id: "profile",
-      label: "Profile",
-      icon: User,
-      href: "/profile",
-      isLink: true,
-    },
+    // {
+    //   id: "profile",
+    //   label: "Profile",
+    //   icon: User,
+    //   href: "/profile",
+    //   isLink: true,
+    // },
     {
       id: "logout",
       label: "Logout",
