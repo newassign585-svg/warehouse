@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, Plus, Menu, X, Eye, UserPlus, Package, Database } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, User, Plus, Menu, X, Eye, UserPlus, Package, Database } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
@@ -87,13 +87,6 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       label: "Loader Performance",
       icon: TrendingUp,
       href: `/loader-performance-page`,
-      isLink: true,
-    },
-    {
-      id: "unloading",
-      label: "Unloading Dashboard",
-      icon: Truck,
-      href: "#",
       isLink: true,
     },
     {
