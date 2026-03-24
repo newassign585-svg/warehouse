@@ -10,9 +10,10 @@ import SupervisorTable from "@/components/supervisor-table"
 import BayTable from "@/components/bay-table"
 import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
+import MasterDataManager from "@/components/master-data-manager"
 import Sidebar from "@/components/sidebar"
 import Link from "next/link"
-import { Calendar, RotateCcw, Users, MapPin, FileText, AlertCircle, PlayCircle, CheckCircle, Package, UserPlus } from "lucide-react"
+import { Calendar, RotateCcw, Users, MapPin, FileText, AlertCircle, PlayCircle, CheckCircle, Package, UserPlus, Database } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -242,6 +243,7 @@ function AdminDashboardContent() {
     { id: "bays", label: "Bays", icon: MapPin },
     { id: "loaders", label: "Loaders", icon: Users },
     { id: "statistics", label: "Statistics", icon: FileText },
+    { id: "manage", label: "Manage Data", icon: Database },
   ]
 
   // Stats cards data
@@ -362,12 +364,13 @@ function AdminDashboardContent() {
           </div>
 
           {/* Content - Mobile */}
-          <div className="px-4 py-2">
+          <div className={activeTab === "manage" ? "px-2 py-2" : "px-4 py-2"}>
             {activeTab === "dos" && <LoadingTable filterStatus={doFilter === "active" ? "in-progress" : doFilter} dateFilter={dateFilter} searchQuery="" assignedSubFilter="all" />}
             {activeTab === "supervisors" && <SupervisorTable dateFilter={dateFilter} searchQuery="" />}
             {activeTab === "bays" && <BayTable dateFilter={dateFilter} searchQuery="" />}
             {activeTab === "loaders" && <CompactLoaderTable dateFilter={dateFilter} searchQuery="" />}
             {activeTab === "statistics" && <ComprehensiveStatsDashboard selectedDate={dateFilter} />}
+            {activeTab === "manage" && <MasterDataManager />}
           </div>
 
           {/* Floating Create DO Button */}
@@ -613,6 +616,12 @@ function AdminDashboardContent() {
                   {activeTab === "statistics" && (
                     <div key="statistics">
                       <ComprehensiveStatsDashboard selectedDate={dateFilter} />
+                    </div>
+                  )}
+
+                  {activeTab === "manage" && (
+                    <div key="manage">
+                      <MasterDataManager />
                     </div>
                   )}
                 </div>

@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye, UserPlus, Package } from "lucide-react"
+import { LogOut, LayoutDashboard, TrendingUp, Truck, User, FileText, Plus, Menu, X, Eye, UserPlus, Package, Database } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 import { Button } from "@/components/ui/button"
 
@@ -180,7 +180,7 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     },
   ]
 
-  // Admin items (includes Create User and Create Product)
+  // Admin items
   const adminItems = [
     {
       id: "dashboard",
@@ -204,20 +204,11 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       isLink: true,
     },
     {
-      id: "create-user",
-      label: "Create User",
-      icon: UserPlus,
-      href: "#",
-      isLink: false,
-      action: onCreateUser,
-    },
-    {
-      id: "create-product",
-      label: "Create Product",
-      icon: Package,
-      href: "#",
-      isLink: false,
-      action: onCreateProduct,
+      id: "manage",
+      label: "Manage Data",
+      icon: Database,
+      href: `/dashboard?tab=manage`,
+      isLink: true,
     },
     {
       id: "profile",
