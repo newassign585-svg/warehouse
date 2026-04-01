@@ -123,7 +123,7 @@ function emptyForm(entity: EntityType): Record<string, string> {
     case "loader":
       return { name: "", status: "available", is_active: "true" }
     case "user":
-      return { name: "", emp_id: "", phone_number: "", role: "ReadOnly", password: "", is_active: "true", team_priority: "100" }
+      return { name: "", emp_id: "", phone_number: "", role: "ReadOnly", password: "" }
   }
 }
 
@@ -167,8 +167,6 @@ function entityToForm(entity: EntityType, row: AnyEntity): Record<string, string
         phone_number: r.phone_number ?? "",
         role: r.role ?? "ReadOnly",
         password: "", // never pre-fill password
-        is_active: String(r.is_active),
-        team_priority: String(r.team_priority ?? 100),
       }
     }
   }
@@ -376,21 +374,7 @@ function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium text-gray-700">Active</Label>
-            <Select value={form.is_active} onValueChange={(v) => onChange("is_active", v)} disabled={loading}>
-              <SelectTrigger className="border-gray-200 focus:ring-2 focus:ring-purple-500/20">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="true">Active</SelectItem>
-                <SelectItem value="false">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {inp("team_priority", "Team Priority", "number", "100")}
-        </div>
+
       </div>
     )
   }
@@ -569,8 +553,8 @@ function EntityTable({ entity }: EntityTableProps) {
           phone_number: form.phone_number?.trim() || null,
           role: form.role,
           password: form.password.trim(),
-          is_active: form.is_active === "true",
-          team_priority: parseInt(form.team_priority || "100", 10),
+          is_active: true,
+          team_priority: 100,
         }),
       })
       const json = await res.json()
@@ -601,8 +585,8 @@ function EntityTable({ entity }: EntityTableProps) {
           name: form.name.trim(),
           phone_number: form.phone_number?.trim() || null,
           role: form.role,
-          is_active: form.is_active === "true",
-          team_priority: parseInt(form.team_priority || "100", 10),
+          is_active: true,
+          team_priority: 100,
           password: form.password?.trim() || undefined,
         }),
       })
