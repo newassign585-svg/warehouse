@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown } from "lucide-react"
+import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown, UserCog, Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge"
 
 // ─────────────────────────── Types ───────────────────────────────────────────
 
-type EntityType = "client" | "product" | "transporter" | "loader"
+type EntityType = "client" | "product" | "transporter" | "loader" | "user"
 
 interface Client {
   id: number
@@ -42,7 +42,18 @@ interface Loader {
   is_active: boolean
 }
 
-type AnyEntity = Client | Product | Transporter | Loader
+interface AppUser {
+  id: number
+  name: string | null
+  emp_id: string | null
+  phone_number: string | null
+  role: string | null
+  is_active: boolean
+  team_priority: number | null
+  auth_id: string | null
+}
+
+type AnyEntity = Client | Product | Transporter | Loader | AppUser
 
 // ─────────────────────────── Config per entity ────────────────────────────────
 
@@ -75,6 +86,13 @@ const ENTITY_CONFIG = {
     color: "purple",
     columns: ["ID", "Name", "Status", "Active"],
   },
+  user: {
+    label: "Users",
+    icon: UserCog,
+    table: "users",
+    color: "rose",
+    columns: ["ID", "Name", "Email (Emp ID)", "Role", "Active"],
+  },
 } as const
 
 const STATUS_COLORS: Record<string, string> = {
@@ -82,6 +100,14 @@ const STATUS_COLORS: Record<string, string> = {
   busy: "bg-amber-100 text-amber-700 border-amber-200",
   on_break: "bg-blue-100 text-blue-700 border-blue-200",
   offline: "bg-gray-100 text-gray-600 border-gray-200",
+}
+
+const ROLE_COLORS: Record<string, string> = {
+  admin: "bg-red-100 text-red-700 border-red-200",
+  "DO Supervisor": "bg-blue-100 text-blue-700 border-blue-200",
+  "Warehouse Incharge": "bg-amber-100 text-amber-700 border-amber-200",
+  "Loading SV": "bg-emerald-100 text-emerald-700 border-emerald-200",
+  ReadOnly: "bg-gray-100 text-gray-600 border-gray-200",
 }
 
 // ─────────────────────────── Empty form defaults ─────────────────────────────
@@ -96,6 +122,8 @@ function emptyForm(entity: EntityType): Record<string, string> {
       return { name: "", phone: "", email: "", address: "" }
     case "loader":
       return { name: "", status: "available", is_active: "true" }
+    case "user":
+      return { name: "", emp_id: "", phone_number: "", role: "ReadOnly", password: "", is_active: "true", team_priority: "100" }
   }
 }
 
@@ -131,6 +159,18 @@ function entityToForm(entity: EntityType, row: AnyEntity): Record<string, string
         is_active: String(r.is_active),
       }
     }
+    case "user": {
+      const r = row as AppUser
+      return {
+        name: r.name ?? "",
+        emp_id: r.emp_id ?? "",
+        phone_number: r.phone_number ?? "",
+        role: r.role ?? "ReadOnly",
+        password: "", // never pre-fill password
+        is_active: String(r.is_active),
+        team_priority: String(r.team_priority ?? 100),
+      }
+    }
   }
 }
 
@@ -158,6 +198,16 @@ function formToInsert(entity: EntityType, form: Record<string, string>): Record<
         status: form.status,
         is_active: form.is_active === "true",
       }
+    case "user":
+      return {
+        name: form.name.trim(),
+        emp_id: form.emp_id.trim(),
+        phone_number: form.phone_number.trim() || null,
+        role: form.role,
+        password: form.password.trim(),
+        is_active: form.is_active === "true",
+        team_priority: parseInt(form.team_priority || "100", 10),
+      }
   }
 }
 
@@ -168,9 +218,12 @@ interface EntityFormProps {
   form: Record<string, string>
   onChange: (key: string, val: string) => void
   loading: boolean
+  isEdit?: boolean
 }
 
-function EntityForm({ entity, form, onChange, loading }: EntityFormProps) {
+function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps) {
+  const [showPassword, setShowPassword] = useState(false)
+
   const inp = (id: string, label: string, type = "text", placeholder = "") => (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-sm font-medium text-gray-700">{label}</Label>
@@ -257,6 +310,91 @@ function EntityForm({ entity, form, onChange, loading }: EntityFormProps) {
     )
   }
 
+  if (entity === "user") {
+    return (
+      <div className="space-y-4">
+        {inp("name", "Full Name *", "text", "e.g., Rajesh Sharma")}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="emp_id" className="text-sm font-medium text-gray-700">
+            Google Email (Login ID) *
+          </Label>
+          <Input
+            id="emp_id"
+            type="email"
+            value={form.emp_id ?? ""}
+            onChange={(e) => onChange("emp_id", e.target.value)}
+            placeholder="e.g., rajesh@gmail.com"
+            disabled={loading || isEdit} // cannot change email after creation
+            className="border-gray-200 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-400 disabled:bg-gray-50 disabled:text-gray-400"
+          />
+          {isEdit && (
+            <p className="text-xs text-gray-400">Email cannot be changed after account creation.</p>
+          )}
+        </div>
+
+        {inp("phone_number", "Phone Number", "tel", "e.g., 9876543210")}
+
+        <div className="space-y-1.5">
+          <Label className="text-sm font-medium text-gray-700">Role *</Label>
+          <Select value={form.role} onValueChange={(v) => onChange("role", v)} disabled={loading}>
+            <SelectTrigger className="border-gray-200 focus:ring-2 focus:ring-purple-500/20">
+              <SelectValue placeholder="Select role..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="admin">Admin</SelectItem>
+              <SelectItem value="DO Supervisor">DO Supervisor</SelectItem>
+              <SelectItem value="Warehouse Incharge">Warehouse Incharge</SelectItem>
+              <SelectItem value="Loading SV">Loading SV</SelectItem>
+              <SelectItem value="ReadOnly">ReadOnly (Spectator)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="password" className="text-sm font-medium text-gray-700">
+            {isEdit ? "New Password (leave blank to keep current)" : "Password *"}
+          </Label>
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              value={form.password ?? ""}
+              onChange={(e) => onChange("password", e.target.value)}
+              placeholder={isEdit ? "Leave blank to keep current" : "Set login password"}
+              disabled={loading}
+              className="border-gray-200 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-400 pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((p) => !p)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              tabIndex={-1}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium text-gray-700">Active</Label>
+            <Select value={form.is_active} onValueChange={(v) => onChange("is_active", v)} disabled={loading}>
+              <SelectTrigger className="border-gray-200 focus:ring-2 focus:ring-purple-500/20">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="true">Active</SelectItem>
+                <SelectItem value="false">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {inp("team_priority", "Team Priority", "number", "100")}
+        </div>
+      </div>
+    )
+  }
+
   return null
 }
 
@@ -278,6 +416,27 @@ function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDel
   } else if (entity === "transporter") {
     const r = row as Transporter
     cells = <>{cell(r.id)}{cell(r.name)}{cell(r.phone)}{cell(r.email)}{cell(r.address)}</>
+  } else if (entity === "user") {
+    const r = row as AppUser
+    cells = (
+      <>
+        {cell(r.id)}
+        {cell(<span className="font-medium text-gray-900">{r.name}</span>)}
+        {cell(<span className="font-mono text-xs text-blue-600">{r.emp_id}</span>)}
+        {cell(
+          r.role ? (
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${ROLE_COLORS[r.role] ?? "bg-gray-100 text-gray-600 border-gray-200"}`}>
+              {r.role}
+            </span>
+          ) : null
+        )}
+        {cell(
+          r.is_active
+            ? <span className="text-emerald-600 font-medium">✓ Active</span>
+            : <span className="text-gray-400">Inactive</span>
+        )}
+      </>
+    )
   } else {
     const r = row as Loader
     cells = (
@@ -390,7 +549,107 @@ function EntityTable({ entity }: EntityTableProps) {
     setForm((prev) => ({ ...prev, [key]: val }))
   }
 
+  // ── User-specific CRUD via API route ──────────────────────────────────────
+
+  const handleUserCreate = async () => {
+    if (!form.name?.trim()) { setFormError("Name is required."); return }
+    if (!form.emp_id?.trim()) { setFormError("Google Email is required."); return }
+    if (!form.password?.trim()) { setFormError("Password is required."); return }
+    if (!form.role) { setFormError("Role is required."); return }
+
+    setFormLoading(true)
+    setFormError(null)
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          emp_id: form.emp_id.trim(),
+          phone_number: form.phone_number?.trim() || null,
+          role: form.role,
+          password: form.password.trim(),
+          is_active: form.is_active === "true",
+          team_priority: parseInt(form.team_priority || "100", 10),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? "Failed to create user")
+      showToast("User created successfully!")
+      setFormOpen(false)
+      fetchData()
+    } catch (err: any) {
+      setFormError(err.message)
+    } finally {
+      setFormLoading(false)
+    }
+  }
+
+  const handleUserEdit = async () => {
+    if (!form.name?.trim()) { setFormError("Name is required."); return }
+    if (!form.role) { setFormError("Role is required."); return }
+
+    setFormLoading(true)
+    setFormError(null)
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: (editRow as AppUser).id,
+          auth_id: (editRow as AppUser).auth_id,
+          name: form.name.trim(),
+          phone_number: form.phone_number?.trim() || null,
+          role: form.role,
+          is_active: form.is_active === "true",
+          team_priority: parseInt(form.team_priority || "100", 10),
+          password: form.password?.trim() || undefined,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok && res.status !== 207) throw new Error(json.error ?? "Failed to update user")
+      if (res.status === 207) showToast(json.error, "error") // partial update
+      else showToast("User updated successfully!")
+      setFormOpen(false)
+      fetchData()
+    } catch (err: any) {
+      setFormError(err.message)
+    } finally {
+      setFormLoading(false)
+    }
+  }
+
+  const handleUserDelete = async () => {
+    if (!deleteRow) return
+    setDeleteLoading(true)
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: (deleteRow as AppUser).id, auth_id: (deleteRow as AppUser).auth_id }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? "Failed to delete user")
+      showToast("User deleted successfully!")
+      setDeleteRow(null)
+      fetchData()
+    } catch (err: any) {
+      showToast(err.message, "error")
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
+
+  // ── Generic CRUD (for non-user entities) ─────────────────────────────────
+
   const handleFormSubmit = async () => {
+    // Delegate to user-specific handlers
+    if (entity === "user") {
+      if (editRow) await handleUserEdit()
+      else await handleUserCreate()
+      return
+    }
+
     if (!form.name?.trim()) {
       setFormError("Name is required.")
       return
@@ -431,6 +690,10 @@ function EntityTable({ entity }: EntityTableProps) {
   }
 
   const handleDelete = async () => {
+    if (entity === "user") {
+      await handleUserDelete()
+      return
+    }
     if (!deleteRow) return
     setDeleteLoading(true)
     const { error: err } = await supabase
@@ -535,7 +798,7 @@ function EntityTable({ entity }: EntityTableProps) {
 
       {/* Form Dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="sm:max-w-[480px] bg-white">
+        <DialogContent className="sm:max-w-[480px] bg-white max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-gray-900">
               <Icon className="h-5 w-5 text-purple-600" />
@@ -549,6 +812,7 @@ function EntityTable({ entity }: EntityTableProps) {
               form={form}
               onChange={handleFormChange}
               loading={formLoading}
+              isEdit={!!editRow}
             />
           </div>
 
@@ -556,6 +820,13 @@ function EntityTable({ entity }: EntityTableProps) {
             <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3 py-2.5 rounded-lg text-sm">
               <AlertTriangle className="h-4 w-4 flex-none" />
               {formError}
+            </div>
+          )}
+
+          {entity === "user" && !editRow && (
+            <div className="flex items-start gap-2 bg-blue-50 border border-blue-200 text-blue-700 px-3 py-2.5 rounded-lg text-sm">
+              <span className="mt-0.5">ℹ️</span>
+              <span>The user will log in using their Google email and the password you set here.</span>
             </div>
           )}
 
@@ -590,9 +861,10 @@ function EntityTable({ entity }: EntityTableProps) {
           <p className="text-sm text-gray-600 py-2">
             Are you sure you want to delete{" "}
             <span className="font-semibold text-gray-900">
-              {deleteRow ? (deleteRow as any).name : ""}
+              {deleteRow ? ((deleteRow as AppUser).name || (deleteRow as AppUser).emp_id || (deleteRow as any).name) : ""}
             </span>
-            ? This action cannot be undone.
+            ?{entity === "user" && <span className="block mt-1 text-red-600 text-xs font-medium">⚠️ This will also delete their login account.</span>}
+            {entity !== "user" && " This action cannot be undone."}
           </p>
           <DialogFooter className="gap-2 pt-2">
             <Button variant="outline" onClick={() => setDeleteRow(null)} disabled={deleteLoading} className="border-gray-200 text-gray-700">
@@ -626,6 +898,7 @@ export default function MasterDataManager() {
     { id: "product", label: "Products", icon: Package, description: "Products & codes" },
     { id: "transporter", label: "Transporters", icon: Truck, description: "Transport companies" },
     { id: "loader", label: "Loaders", icon: UserCheck, description: "Warehouse loaders" },
+    { id: "user", label: "Users", icon: UserCog, description: "App user accounts" },
   ]
 
   return (
