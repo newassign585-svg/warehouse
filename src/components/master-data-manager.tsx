@@ -315,7 +315,7 @@ function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps
 
         <div className="space-y-1.5">
           <Label htmlFor="emp_id" className="text-sm font-medium text-gray-700">
-            Google Email (Login ID) *
+            Email (Login ID) *
           </Label>
           <Input
             id="emp_id"
@@ -537,7 +537,7 @@ function EntityTable({ entity }: EntityTableProps) {
 
   const handleUserCreate = async () => {
     if (!form.name?.trim()) { setFormError("Name is required."); return }
-    if (!form.emp_id?.trim()) { setFormError("Google Email is required."); return }
+    if (!form.emp_id?.trim()) { setFormError("Email is required."); return }
     if (!form.password?.trim()) { setFormError("Password is required."); return }
     if (!form.role) { setFormError("Role is required."); return }
 
@@ -807,12 +807,7 @@ function EntityTable({ entity }: EntityTableProps) {
             </div>
           )}
 
-          {entity === "user" && !editRow && (
-            <div className="flex items-start gap-2 bg-blue-50 border border-blue-200 text-blue-700 px-3 py-2.5 rounded-lg text-sm">
-              <span className="mt-0.5">ℹ️</span>
-              <span>The user will log in using their Google email and the password you set here.</span>
-            </div>
-          )}
+
 
           <DialogFooter className="gap-2 pt-2">
             <Button variant="outline" onClick={() => setFormOpen(false)} disabled={formLoading} className="border-gray-200 text-gray-700">
