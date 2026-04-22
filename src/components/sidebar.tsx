@@ -24,6 +24,7 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile")) return "profile"
     if (pathname.includes("/do-management")) return "do-management"
+    if (pathname.includes("/supervisor-create-do")) return "supervisor-create-do"
     if (pathname.includes("/create-do")) return "create-do"
     if (pathname.includes("/edit-do")) return "do-management"
     if (pathname.includes("/do-details")) return "dashboard"
@@ -80,6 +81,13 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       label: "Loading Dashboard",
       icon: LayoutDashboard,
       href: getDashboardUrl(),
+      isLink: true,
+    },
+    {
+      id: "supervisor-create-do",
+      label: "Create Loading Ticket",
+      icon: Plus,
+      href: "/supervisor-create-do",
       isLink: true,
     },
     {

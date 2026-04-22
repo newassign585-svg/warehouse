@@ -157,7 +157,10 @@ export interface LoadingTaskEntry {
   tonage: number
   status: "pending" | "in-progress" | "completed" | "inactive" | "assigned-not-picked"
   clientName: string
+  plannedEndTime?: string  // ISO string — used to show expected completion for active tasks
+  completedAt?: string     // ISO string — the actual submit_time for completed tasks
 }
+
 
 export interface Supervisor {
   id: number

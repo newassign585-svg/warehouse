@@ -767,10 +767,6 @@ export default function LoadingTable({
                                   </div>
                                   <div>
                                     <h3 className="font-bold text-gray-900 text-base">{row.vehicleNo}</h3>
-                                    <p className="text-xs text-gray-500 flex items-center mt-1">
-                                      <Building2 className="h-3 w-3 mr-1" />
-                                      Client: {row.clientName}
-                                    </p>
                                   </div>
                                 </div>
                                 <Badge
@@ -795,11 +791,31 @@ export default function LoadingTable({
                               <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                                 <div className="grid grid-cols-2 gap-3 text-sm">
                                   <div className="space-y-1">
-                                    <span className="text-gray-500 text-xs font-medium">Duration</span>
-                                    <p className="font-bold text-gray-900 flex items-center">
-                                      <Clock className="h-3 w-3 mr-1 text-blue-600" />
-                                      {row.duration}
-                                    </p>
+                                    {row.status === "in-progress" && row.plannedEndTime ? (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Est. Completion</span>
+                                        <p className="font-bold text-orange-600 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1" />
+                                          {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                        </p>
+                                      </>
+                                    ) : row.status === "completed" && row.completedAt ? (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Completed At</span>
+                                        <p className="font-bold text-green-700 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1" />
+                                          {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                        </p>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Duration</span>
+                                        <p className="font-bold text-gray-900 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1 text-blue-600" />
+                                          {row.duration}
+                                        </p>
+                                      </>
+                                    )}
                                   </div>
                                   <div className="space-y-1">
                                     <span className="text-gray-500 text-xs font-medium">Tonnage</span>
@@ -922,14 +938,8 @@ export default function LoadingTable({
                         </TableHead>
                         <TableHead className="font-bold text-white whitespace-nowrap">
                           <div className="flex items-center space-x-2">
-                            <User className="h-4 w-4" />
-                            <span>Client</span>
-                          </div>
-                        </TableHead>
-                        <TableHead className="font-bold text-white whitespace-nowrap">
-                          <div className="flex items-center space-x-2">
                             <Clock className="h-4 w-4" />
-                            <span>Duration</span>
+                            <span>Time</span>
                           </div>
                         </TableHead>
                         <TableHead className="font-bold text-white whitespace-nowrap">
@@ -1142,14 +1152,24 @@ export default function LoadingTable({
                             </TableCell>
                             <TableCell className="text-gray-700">
                               <div className="flex items-center space-x-2">
-                                <Building2 className="h-4 w-4 text-gray-400" />
-                                <span>{row.clientName}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-gray-700">
-                              <div className="flex items-center space-x-2">
                                 <Clock className="h-4 w-4 text-blue-500" />
-                                <span>{row.duration}</span>
+                                {row.status === "in-progress" && row.plannedEndTime ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
+                                    <span className="font-medium text-orange-600">
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                    </span>
+                                  </div>
+                                ) : row.status === "completed" && row.completedAt ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
+                                    <span className="font-medium text-green-700">
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-500">{row.duration}</span>
+                                )}
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">
@@ -1213,14 +1233,24 @@ export default function LoadingTable({
                             </TableCell>
                             <TableCell className="text-gray-700">
                               <div className="flex items-center space-x-2">
-                                <Building2 className="h-4 w-4 text-gray-400" />
-                                <span>{row.clientName}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-gray-700">
-                              <div className="flex items-center space-x-2">
                                 <Clock className="h-4 w-4 text-blue-500" />
-                                <span>{row.duration}</span>
+                                {row.status === "in-progress" && row.plannedEndTime ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
+                                    <span className="font-medium text-orange-600">
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                    </span>
+                                  </div>
+                                ) : row.status === "completed" && row.completedAt ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
+                                    <span className="font-medium text-green-700">
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-500">{row.duration}</span>
+                                )}
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">

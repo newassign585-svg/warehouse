@@ -435,9 +435,11 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
       id: form.id,
       vehicleNo: doMaster?.vehicle_no ?? "N/A",
       duration: formatDuration(durationMinutes),
-      tonage: Math.round(tonage * 100) / 100, // Round to 2 decimal places
+      tonage: Math.round(tonage * 100) / 100,
       status,
       clientName: doMaster?.client_name ?? "N/A",
+      plannedEndTime: planned_end_time || undefined,
+      completedAt: (status === "completed" && submit_time) ? submit_time : undefined,
     }
   })
 
@@ -692,6 +694,8 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           duration: formatDuration(durationMinutes),
           tonage: Math.round(tonage * 100) / 100,
           status: status,
+          plannedEndTime: task.planned_end_time || undefined,
+          completedAt: (status === "completed" && submitTime) ? submitTime : undefined,
         }
       }) || []
 
