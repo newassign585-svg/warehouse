@@ -1,5 +1,5 @@
 import type React from "react"
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Inter } from "next/font/google"
 import "./globals.css"
 import { UserProvider } from "@/lib/user-context"
@@ -11,7 +11,6 @@ export const metadata: Metadata = {
   title: "Warehouse Incharge",
   description: "Warehouse Management System for loading operations and task management",
   manifest: "/manifest.json",
-  themeColor: "#2563eb",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -31,6 +30,10 @@ export const metadata: Metadata = {
     title: "Warehouse Incharge",
     description: "Warehouse Management System for loading operations and task management",
   },
+}
+
+export const viewport: Viewport = {
+  themeColor: "#2563eb",
 }
 
 export default function RootLayout({

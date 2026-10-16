@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
 import {
   ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2,
 } from "lucide-react"
@@ -54,7 +54,7 @@ interface Loader {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function SimpleLoadingTaskPage() {
+function SimpleLoadingTaskContent() {
   const { user } = useUser()
   const router = useRouter()
   const supabase = createClientComponentClient()
@@ -577,5 +577,13 @@ export default function SimpleLoadingTaskPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function SimpleLoadingTaskPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>}>
+      <SimpleLoadingTaskContent />
+    </Suspense>
   )
 }
