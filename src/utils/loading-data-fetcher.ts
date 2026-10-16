@@ -1040,3 +1040,123 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
     }
   })
 }
+
+/**
+ * Fetch loading tasks created via the simplified workflow (no do_id).
+ * These are tasks where do_id IS NULL – created by the simple-loading-task form.
+ */
+export interface SimpleLoadingTaskSummary {
+  id: number
+  vehicle_no: string | null
+  quantity: string | null
+  weight: string | null
+  start_time: string | null
+  end_time: string | null
+  duration: string
+  supervisor_id: number | null
+  loaders: { name: string; id: number }[]
+  loading_date: string | null
+}
+
+export const fetchSimpleLoadingTasks = async (
+  supervisorId?: number,
+  targetDate?: string
+): Promise<SimpleLoadingTaskSummary[]> => {
+  const supabase = createClientComponentClient<Database>()
+
+  let query = supabase
+    .from("loading_tasks")
+    .select(`
+      id,
+      description,
+      planned_start_time,
+      planned_end_time,
+      loading_date,
+      supervisor_id,
+      loading_task_submissions (
+        id,
+        submit_time,
+        remark
+      ),
+      loading_task_assignments (
+        loader_id,
+        status,
+        loaders:loader_id (
+          id,
+          name
+        )
+      )
+    `)
+    .is("do_id", null)         // ONLY simple tasks (no delivery order)
+
+  if (supervisorId) {
+    query = query.eq("supervisor_id", supervisorId)
+  }
+
+  if (targetDate) {
+    query = query.eq("loading_date", targetDate)
+  }
+
+  const { data, error } = await query.order("created_at", { ascending: false })
+
+  if (error) {
+    console.error("Error fetching simple loading tasks:", error)
+    return []
+  }
+
+  return (data || []).map((task) => {
+    const submission = (task.loading_task_submissions as unknown as { id: number; submit_time: string; remark: string | null }[] | null)?.[0]
+
+    // Parse loaders
+    const loaders: { name: string; id: number }[] = []
+    const assignments = task.loading_task_assignments as unknown as {
+      loader_id: number
+      status: string
+      loaders: { id: number; name: string } | { id: number; name: string }[] | null
+    }[] | null
+    if (assignments) {
+      assignments.forEach((a) => {
+        if (!a.loaders) return
+        const loader = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+        if (loader) loaders.push({ id: loader.id, name: loader.name })
+      })
+    }
+
+    // Parse remark for quantity/weight
+    // Remark format: "Vehicle: MH12AB1234 | Qty: 120 | Weight: 5.4 T"
+    let quantity: string | null = null
+    let weight: string | null = null
+    if (submission?.remark) {
+      const qtyMatch = submission.remark.match(/Qty:\s*([\d.]+)/)
+      const wMatch = submission.remark.match(/Weight:\s*([\d.]+)/)
+      if (qtyMatch) quantity = qtyMatch[1]
+      if (wMatch) weight = wMatch[1]
+    }
+
+    // Vehicle number from description field
+    const vehicleNo = (task as Record<string, unknown>).description as string | null
+
+    // Duration
+    const startISO = task.planned_start_time as string | null
+    const endISO = (submission?.submit_time || task.planned_end_time) as string | null
+    let duration = "N/A"
+    if (startISO && endISO) {
+      const mins = Math.round((new Date(endISO).getTime() - new Date(startISO).getTime()) / 60000)
+      if (mins >= 0) duration = formatDuration(mins)
+    }
+
+    return {
+      id: task.id,
+      vehicle_no: vehicleNo,
+      quantity,
+      weight,
+      start_time: startISO,
+      end_time: submission?.submit_time || endISO,
+      duration,
+      supervisor_id: task.supervisor_id as number | null,
+      loaders,
+      loading_date: task.loading_date as string | null,
+    }
+  })
+}
+
