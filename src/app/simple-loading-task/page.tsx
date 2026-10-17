@@ -3,7 +3,7 @@
 import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
-  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin, HardHat,
+  ArrowLeft, X, Plus, Users, CheckCircle, Truck, Package, Trash2, MapPin, HardHat, Clock,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -76,23 +76,13 @@ function SimpleLoadingTaskContent() {
   const currentDate = dateUtils.getCurrentLocalDate()
   const currentTime = dateUtils.getCurrentLocalTime()
 
-  // ── Vehicle ────────────────────────────────────────────────────────────────
   const [vehicleNo, setVehicleNo] = useState("")
   const [vehicleError, setVehicleError] = useState("")
-
-  // ── Bay ────────────────────────────────────────────────────────────────────
   const [bayNumber, setBayNumber] = useState("")
-
-  // ── Loading Date ───────────────────────────────────────────────────────────
   const [loadingDate, setLoadingDate] = useState(currentDate)
-
-  // ── Times ──────────────────────────────────────────────────────────────────
-  const [startDate, setStartDate] = useState(currentDate)
   const [startTime, setStartTime] = useState(currentTime)
-  const [endDate, setEndDate] = useState(currentDate)
   const [endTime, setEndTime] = useState(currentTime)
 
-  // ── Products ───────────────────────────────────────────────────────────────
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
   const [products, setProducts] = useState<ProductRow[]>([
     { id: 1, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 },
@@ -100,23 +90,19 @@ function SimpleLoadingTaskContent() {
 
   const totalWeightTonnes = products.reduce((sum, p) => sum + (p.total_weight || 0), 0) / 1000
 
-  // ── Loaders ────────────────────────────────────────────────────────────────
   const [loaders, setLoaders] = useState<Loader[]>([])
   const [selectedLoaders, setSelectedLoaders] = useState<Loader[]>([])
   const [loadersLoading, setLoadersLoading] = useState(false)
   const [showLoaderSelector, setShowLoaderSelector] = useState(false)
 
-  // ── BOPTs ──────────────────────────────────────────────────────────────────
   const [bopts, setBopts] = useState<Bopt[]>([])
   const [selectedBopts, setSelectedBopts] = useState<Bopt[]>([])
   const [boptsLoading, setBoptsLoading] = useState(false)
   const [showBoptSelector, setShowBoptSelector] = useState(false)
 
-  // ── Misc ───────────────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUserId, setDbUserId] = useState<number | null>(null)
 
-  // ── fetchDbUser ────────────────────────────────────────────────────────────
   const fetchDbUser = useCallback(async () => {
     if (!user) return
     const { data, error } = await supabase.from("users").select("*").eq("auth_id", user.id).single()
@@ -126,7 +112,6 @@ function SimpleLoadingTaskContent() {
 
   useEffect(() => { fetchDbUser() }, [fetchDbUser])
 
-  // ── fetchProducts ──────────────────────────────────────────────────────────
   const fetchProducts = useCallback(async () => {
     const { data, error } = await supabase
       .from("product")
@@ -148,7 +133,6 @@ function SimpleLoadingTaskContent() {
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
 
-  // ── fetchLoaders ───────────────────────────────────────────────────────────
   const fetchLoaders = useCallback(async () => {
     setLoadersLoading(true)
     const { data, error } = await supabase
@@ -175,7 +159,6 @@ function SimpleLoadingTaskContent() {
     }
   }, [fetchLoaders])
 
-  // ── fetchBopts ─────────────────────────────────────────────────────────────
   const fetchBopts = useCallback(async () => {
     setBoptsLoading(true)
     const { data, error } = await supabase
@@ -193,14 +176,12 @@ function SimpleLoadingTaskContent() {
 
   useEffect(() => { fetchBopts() }, [fetchBopts])
 
-  // ── Vehicle handler ────────────────────────────────────────────────────────
   const handleVehicleChange = (raw: string) => {
     const formatted = formatVehicleNumber(raw)
     setVehicleError(getVehicleValidationError(formatted))
     setVehicleNo(formatted)
   }
 
-  // ── Product helpers ────────────────────────────────────────────────────────
   const addProductRow = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
     setProducts((prev) => [
@@ -237,7 +218,6 @@ function SimpleLoadingTaskContent() {
     }
   }
 
-  // ── Loader helpers ─────────────────────────────────────────────────────────
   const addLoader = (loader: Loader) => {
     if (!selectedLoaders.find((l) => l.id === loader.id)) {
       setSelectedLoaders([...selectedLoaders, loader])
@@ -248,7 +228,6 @@ function SimpleLoadingTaskContent() {
   const removeLoader = (loaderId: number) =>
     setSelectedLoaders(selectedLoaders.filter((l) => l.id !== loaderId))
 
-  // ── BOPT helpers ───────────────────────────────────────────────────────────
   const addBopt = (bopt: Bopt) => {
     if (!selectedBopts.find((b) => b.id === bopt.id)) {
       setSelectedBopts([...selectedBopts, bopt])
@@ -262,11 +241,9 @@ function SimpleLoadingTaskContent() {
   const getInitials = (name: string) =>
     name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
 
-  // ── ISO helper ─────────────────────────────────────────────────────────────
   const toISO = (date: string, time: string) =>
     new Date(`${date}T${time}:00+05:30`).toISOString()
 
-  // ── Submit ─────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
@@ -282,18 +259,17 @@ function SimpleLoadingTaskContent() {
 
     if (selectedLoaders.length === 0) { toast.error("Please select at least one team member"); return }
 
-    if (!startDate || !startTime || !endDate || !endTime) {
+    if (!loadingDate || !startTime || !endTime) {
       toast.error("Please fill in start and end times"); return
     }
-    const startISO = toISO(startDate, startTime)
-    const endISO = toISO(endDate, endTime)
+    const startISO = toISO(loadingDate, startTime)
+    const endISO = toISO(loadingDate, endTime)
     if (new Date(endISO) <= new Date(startISO)) { toast.error("End time must be after start time"); return }
 
     setIsSubmitting(true)
     let loadingTaskId: number | null = null
 
     try {
-      // Step 1: Create loading task
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
@@ -312,7 +288,6 @@ function SimpleLoadingTaskContent() {
       if (taskError) throw new Error(`Failed to create loading task: ${taskError.message}`)
       loadingTaskId = taskData.id
 
-      // Step 2: Assign loaders
       const loaderAssignments = selectedLoaders.map((l) => ({
         loading_task_id: loadingTaskId,
         loader_id: l.id,
@@ -323,7 +298,6 @@ function SimpleLoadingTaskContent() {
         toast.error(`Warning: loader assignment failed — ${assignError.message}`, { duration: 6000 })
       }
 
-      // Step 3: Assign BOPTs (if any selected)
       if (selectedBopts.length > 0) {
         const boptAssignments = selectedBopts.map((b) => ({
           loading_task_id: loadingTaskId,
@@ -335,7 +309,6 @@ function SimpleLoadingTaskContent() {
         }
       }
 
-      // Step 4: Build product summary remark
       const productSummary = validProducts
         .map((p) => `${p.productName || p.productCode} ×${p.quantity} ${p.unit} (${(p.total_weight / 1000).toFixed(2)}T)`)
         .join(", ")
@@ -344,7 +317,6 @@ function SimpleLoadingTaskContent() {
       const boptNames = selectedBopts.map((b) => b.name).join(", ")
       const remark = `Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | BOPT: ${boptNames || "None"} | Products: ${productSummary}`
 
-      // Step 5: Create submission — marks task as completed
       const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
         .insert([{
@@ -357,7 +329,6 @@ function SimpleLoadingTaskContent() {
 
       if (submissionError) throw new Error(`Failed to save completion record: ${submissionError.message}`)
 
-      // Step 6: Save submission products
       if (submissionData?.id) {
         const productCodes = validProducts.map((p) => p.productCode)
         const { data: productRows } = await supabase
@@ -406,223 +377,250 @@ function SimpleLoadingTaskContent() {
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <div className="flex-1 min-h-screen bg-gray-50 pb-24 md:pb-6">
+      <div className="flex-1 flex flex-col min-h-screen bg-gray-50">
 
         {/* ── Page header ── */}
-        <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3 sticky top-0 z-10">
+        <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
           <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <Truck className="h-5 w-5 text-purple-600" />
-          <h1 className="text-lg font-semibold text-gray-900">New Loading Task</h1>
-          <span className="ml-auto text-xs text-gray-400 hidden sm:block">
-            {toIndianDate(new Date())}
-          </span>
+          <Truck className="h-4 w-4 text-purple-600 flex-shrink-0" />
+          <h1 className="text-base font-semibold text-gray-900">New Loading Task</h1>
+          <span className="ml-auto text-xs text-gray-400 flex-shrink-0">{toIndianDate(new Date())}</span>
         </div>
 
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5">
-          <form onSubmit={handleSubmit} className="space-y-5">
+        {/* ── Form scrolls only when products > 1 ── */}
+        <div className="flex-1 overflow-y-auto pb-20 md:pb-4">
+          <div className="max-w-2xl mx-auto px-3 py-3">
+            <form onSubmit={handleSubmit} className="space-y-3">
 
-            {/* ── Vehicle + Bay row ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="vehicleNo" className="text-sm font-medium text-gray-700">
-                  Vehicle Number *
-                </Label>
-                <Input
-                  id="vehicleNo"
-                  value={vehicleNo}
-                  onChange={(e) => handleVehicleChange(e.target.value)}
-                  placeholder="MH 12 AB 1234"
-                  required
-                  disabled={isSubmitting}
-                  className={`mt-1 ${vehicleError ? "border-red-500 focus-visible:ring-red-400" : ""}`}
-                  maxLength={13}
-                />
-                {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
+              {/* ── Row 1: Vehicle + Bay ── */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
+                    Vehicle No *
+                  </Label>
+                  <Input
+                    id="vehicleNo"
+                    value={vehicleNo}
+                    onChange={(e) => handleVehicleChange(e.target.value)}
+                    placeholder="MH 12 AB 1234"
+                    required
+                    disabled={isSubmitting}
+                    className={`h-9 text-sm ${vehicleError ? "border-red-500 focus-visible:ring-red-400" : ""}`}
+                    maxLength={13}
+                  />
+                  {vehicleError && <p className="text-red-500 text-[10px] mt-0.5 leading-tight">{vehicleError}</p>}
+                </div>
+
+                <div>
+                  <Label htmlFor="bayNumber" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                    <MapPin className="h-3 w-3 text-gray-400" /> Bay *
+                  </Label>
+                  <Select value={bayNumber} onValueChange={setBayNumber} disabled={isSubmitting}>
+                    <SelectTrigger id="bayNumber" className="h-9 text-sm">
+                      <SelectValue placeholder="Select bay" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
+                        <SelectItem key={bay} value={String(bay)}>Bay {bay}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
-              <div>
-                <Label htmlFor="bayNumber" className="text-sm font-medium text-gray-700 flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-gray-400" /> Bay Number *
-                </Label>
-                <Select value={bayNumber} onValueChange={setBayNumber} disabled={isSubmitting}>
-                  <SelectTrigger id="bayNumber" className="mt-1">
-                    <SelectValue placeholder="Select bay" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
-                      <SelectItem key={bay} value={String(bay)}>
-                        Bay {bay}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <Label htmlFor="loadingDate" className="text-sm font-medium text-gray-700 flex items-center gap-1">
-                  <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Date *
-                </Label>
-                <Input
-                  id="loadingDate"
-                  type="date"
-                  value={loadingDate}
-                  onChange={(e) => setLoadingDate(e.target.value)}
-                  required
-                  disabled={isSubmitting}
-                  className="mt-1"
-                />
+              {/* ── Row 2: Date + Start Time + End Time (single row) ── */}
+              <div className="bg-white border border-gray-200 rounded-lg p-2.5">
+                <div className="flex items-center gap-1 mb-2">
+                  <Clock className="h-3.5 w-3.5 text-purple-500" />
+                  <span className="text-xs font-semibold text-gray-700">Loading Date & Time</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <Label className="text-[10px] text-gray-500 mb-1 block">Date *</Label>
+                    <Input
+                      type="date"
+                      value={loadingDate}
+                      onChange={(e) => setLoadingDate(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-gray-500 mb-1 block">Start Time *</Label>
+                    <Input
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-gray-500 mb-1 block">End Time *</Label>
+                    <Input
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
+                  </div>
+                </div>
                 {loadingDate && (
-                  <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(loadingDate + "T00:00")}</p>
-                )}
-              </div>
-            </div>
-
-            {/* ── Start / End Time ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white border border-gray-200 rounded-lg p-4">
-                <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
-                  <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Start *
-                </Label>
-                <div className="space-y-2">
-                  <div>
-                    <p className="text-xs text-gray-500 mb-1">Date</p>
-                    <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required disabled={isSubmitting} />
-                    {startDate && <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(startDate + "T00:00")}</p>}
-                  </div>
-                  <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required disabled={isSubmitting} />
-                </div>
-              </div>
-
-              <div className="bg-white border border-gray-200 rounded-lg p-4">
-                <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
-                  <CheckCircle className="h-3.5 w-3.5 text-gray-400" /> Loading End *
-                </Label>
-                <div className="space-y-2">
-                  <div>
-                    <p className="text-xs text-gray-500 mb-1">Date</p>
-                    <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required disabled={isSubmitting} />
-                    {endDate && <p className="text-xs text-green-600 mt-1 font-medium">{toIndianDate(endDate + "T00:00")}</p>}
-                  </div>
-                  <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required disabled={isSubmitting} />
-                </div>
-              </div>
-            </div>
-
-            {/* ── Products ── */}
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
-                  <Package className="h-4 w-4 text-gray-500" /> Products *
-                </h3>
-                {totalWeightTonnes > 0 && (
-                  <span className="text-sm font-semibold text-purple-700 bg-purple-50 px-3 py-1 rounded-full">
-                    Total: {totalWeightTonnes.toFixed(2)} T
-                  </span>
+                  <p className="text-[10px] text-purple-600 mt-1 font-medium">{toIndianDate(loadingDate + "T00:00")}</p>
                 )}
               </div>
 
-              <div className="space-y-3">
-                {products.map((product, index) => (
-                  <div key={product.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Product {index + 1}</span>
-                      {products.length > 1 && (
-                        <button type="button" onClick={() => removeProductRow(product.id)} disabled={isSubmitting} className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-1 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="mb-3">
-                      <Label className="text-xs text-gray-500 mb-1 block">Product Code</Label>
+              {/* ── Products ── */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs font-semibold text-gray-800 flex items-center gap-1.5">
+                    <Package className="h-3.5 w-3.5 text-gray-500" /> Products *
+                  </h3>
+                  {totalWeightTonnes > 0 && (
+                    <span className="text-xs font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">
+                      {totalWeightTonnes.toFixed(2)} T
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {products.map((product, index) => (
+                    <div key={product.id} className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Product {index + 1}</span>
+                        {products.length > 1 && (
+                          <button type="button" onClick={() => removeProductRow(product.id)} disabled={isSubmitting}
+                            className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-0.5 transition-colors">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {/* Product select */}
                       <Select value={product.productCode} onValueChange={(v) => updateProduct(product.id, "productCode", v)} disabled={isSubmitting}>
-                        <SelectTrigger><SelectValue placeholder="Select product" /></SelectTrigger>
+                        <SelectTrigger className="h-8 text-xs mb-2">
+                          <SelectValue placeholder="Select product" />
+                        </SelectTrigger>
                         <SelectContent>
                           {productOptions.map((opt) => (
                             <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mb-3">
-                      <div>
-                        <Label className="text-xs text-gray-500 mb-1 block">Product Name</Label>
-                        <Input value={product.productName} disabled className="bg-gray-50 text-gray-600 text-sm" placeholder="Auto-filled" />
-                      </div>
-                      <div>
-                        <Label className="text-xs text-gray-500 mb-1 block">Type / Unit</Label>
-                        <Input value={product.unit} disabled className="bg-gray-50 text-gray-600 text-sm" placeholder="Auto-filled" />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label className="text-xs text-gray-500 mb-1 block">Quantity *</Label>
-                        <Input type="number" min="1" value={product.quantity} onChange={(e) => updateProduct(product.id, "quantity", e.target.value)} placeholder="0" disabled={isSubmitting} className="text-sm" />
-                      </div>
-                      <div>
-                        <Label className="text-xs text-gray-500 mb-1 block">Weight (T)</Label>
-                        <Input value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"} disabled className="bg-gray-50 text-gray-600 text-sm font-mono" />
+                      {/* Qty + Unit + Weight in one row */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Qty *</Label>
+                          <Input type="number" min="1" value={product.quantity}
+                            onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
+                            placeholder="0" disabled={isSubmitting} className="h-8 text-xs" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Unit</Label>
+                          <Input value={product.unit} disabled className="h-8 bg-gray-50 text-gray-500 text-xs" placeholder="-" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Wt (T)</Label>
+                          <Input value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
+                            disabled className="h-8 bg-gray-50 text-gray-500 text-xs font-mono" />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={addProductRow} disabled={isSubmitting} className="mt-3 w-full border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600">
-                <Plus className="h-4 w-4 mr-1" /> Add Product Row
-              </Button>
-            </div>
-
-            {/* ── Team Members ── */}
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
-              <Label className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
-                <Users className="h-4 w-4 text-gray-500" />
-                Team Members <span className="text-red-500">*</span>
-              </Label>
-
-              {selectedLoaders.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {selectedLoaders.map((loader) => (
-                    <Badge key={loader.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5">
-                      <Avatar className="h-5 w-5">
-                        <AvatarFallback className="text-xs bg-purple-100 text-purple-700">{getInitials(loader.name)}</AvatarFallback>
-                      </Avatar>
-                      <span className="text-sm">{loader.name}</span>
-                      <button type="button" onClick={() => removeLoader(loader.id)} className="ml-1 hover:bg-gray-200 rounded-full p-0.5" disabled={isSubmitting}>
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
                   ))}
                 </div>
-              )}
+                <Button type="button" variant="outline" size="sm" onClick={addProductRow} disabled={isSubmitting}
+                  className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs hover:border-purple-400 hover:text-purple-600">
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Product
+                </Button>
+              </div>
 
-              <Button type="button" variant="outline" onClick={() => setShowLoaderSelector(!showLoaderSelector)} disabled={isSubmitting || loadersLoading} className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600">
-                <Plus className="h-4 w-4 mr-2" />
-                {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
-              </Button>
+              {/* ── Team Members + BOPT side by side ── */}
+              <div className="grid grid-cols-2 gap-2">
+                {/* Team Members */}
+                <div className="bg-white border border-gray-200 rounded-lg p-3">
+                  <Label className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 mb-2">
+                    <Users className="h-3.5 w-3.5 text-gray-500" /> Team <span className="text-red-500">*</span>
+                  </Label>
+                  {selectedLoaders.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mb-2">
+                      {selectedLoaders.map((loader) => (
+                        <Badge key={loader.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px]">
+                          <span>{loader.name.split(" ")[0]}</span>
+                          <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting}
+                            className="hover:bg-gray-200 rounded-full">
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  <Button type="button" variant="outline" size="sm"
+                    onClick={() => { setShowLoaderSelector(!showLoaderSelector); setShowBoptSelector(false) }}
+                    disabled={isSubmitting || loadersLoading}
+                    className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-purple-400 hover:text-purple-600">
+                    <Plus className="h-3 w-3 mr-1" />
+                    {selectedLoaders.length === 0 ? "Add Members" : "Add More"}
+                  </Button>
+                </div>
 
+                {/* BOPT */}
+                <div className="bg-white border border-gray-200 rounded-lg p-3">
+                  <Label className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 mb-2">
+                    <HardHat className="h-3.5 w-3.5 text-amber-500" /> BOPT
+                    <span className="text-[9px] font-normal text-gray-400">(opt)</span>
+                  </Label>
+                  {selectedBopts.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mb-2">
+                      {selectedBopts.map((bopt) => (
+                        <Badge key={bopt.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-amber-50 text-amber-800 border-amber-200">
+                          <span>{bopt.name.split(" ")[0]}</span>
+                          <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting}
+                            className="hover:bg-amber-200 rounded-full">
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  <Button type="button" variant="outline" size="sm"
+                    onClick={() => { setShowBoptSelector(!showBoptSelector); setShowLoaderSelector(false) }}
+                    disabled={isSubmitting || boptsLoading}
+                    className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
+                    <Plus className="h-3 w-3 mr-1" />
+                    {selectedBopts.length === 0 ? "Add BOPT" : "Add More"}
+                  </Button>
+                </div>
+              </div>
+
+              {/* ── Loader Selector Dropdown ── */}
               {showLoaderSelector && (
-                <Card className="border-2 border-purple-100 mt-3">
-                  <CardHeader className="pb-2 pt-3 px-4">
-                    <CardTitle className="text-sm text-gray-700">Available Team Members</CardTitle>
+                <Card className="border-2 border-purple-100">
+                  <CardHeader className="pb-1 pt-2 px-3">
+                    <CardTitle className="text-xs text-gray-700">Available Team Members</CardTitle>
                   </CardHeader>
-                  <CardContent className="pt-0 px-4 pb-3">
-                    <ScrollArea className="h-44">
+                  <CardContent className="pt-0 px-3 pb-2">
+                    <ScrollArea className="h-36">
                       {loadersLoading ? (
-                        <div className="flex items-center justify-center p-4">
+                        <div className="flex items-center justify-center p-3">
                           <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600" />
-                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                          <span className="ml-2 text-xs text-gray-600">Loading...</span>
                         </div>
                       ) : loaders.length === 0 ? (
-                        <p className="text-sm text-gray-500 text-center p-4">No team members available</p>
+                        <p className="text-xs text-gray-500 text-center p-3">No team members available</p>
                       ) : (
-                        <div className="space-y-1">
+                        <div className="space-y-0.5">
                           {loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).map((loader) => (
-                            <button key={loader.id} type="button" onClick={() => addLoader(loader)} className="w-full flex items-center gap-3 p-2 hover:bg-purple-50 rounded-lg transition-colors text-left">
-                              <Avatar className="h-8 w-8 flex-shrink-0">
-                                <AvatarFallback className="text-sm bg-purple-100 text-purple-700">{getInitials(loader.name)}</AvatarFallback>
+                            <button key={loader.id} type="button" onClick={() => addLoader(loader)}
+                              className="w-full flex items-center gap-2 p-1.5 hover:bg-purple-50 rounded-lg transition-colors text-left">
+                              <Avatar className="h-6 w-6 flex-shrink-0">
+                                <AvatarFallback className="text-[10px] bg-purple-100 text-purple-700">{getInitials(loader.name)}</AvatarFallback>
                               </Avatar>
-                              <p className="text-sm font-medium text-gray-800">{loader.name}</p>
+                              <p className="text-xs font-medium text-gray-800">{loader.name}</p>
                             </button>
                           ))}
                         </div>
@@ -632,61 +630,30 @@ function SimpleLoadingTaskContent() {
                 </Card>
               )}
 
-              {selectedLoaders.length > 0 && (
-                <p className="text-xs text-gray-500 mt-2">{selectedLoaders.length} team member{selectedLoaders.length > 1 ? "s" : ""} selected</p>
-              )}
-            </div>
-
-            {/* ── BOPT ── */}
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
-              <Label className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
-                <HardHat className="h-4 w-4 text-amber-500" />
-                BOPT <span className="text-xs font-normal text-gray-400 ml-1">(optional)</span>
-              </Label>
-
-              {selectedBopts.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {selectedBopts.map((bopt) => (
-                    <Badge key={bopt.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 text-amber-800 border border-amber-200">
-                      <Avatar className="h-5 w-5">
-                        <AvatarFallback className="text-xs bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
-                      </Avatar>
-                      <span className="text-sm">{bopt.name}</span>
-                      <button type="button" onClick={() => removeBopt(bopt.id)} className="ml-1 hover:bg-amber-200 rounded-full p-0.5" disabled={isSubmitting}>
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
-
-              <Button type="button" variant="outline" onClick={() => setShowBoptSelector(!showBoptSelector)} disabled={isSubmitting || boptsLoading} className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600">
-                <Plus className="h-4 w-4 mr-2" />
-                {selectedBopts.length === 0 ? "Add BOPT" : "Add More BOPT"}
-              </Button>
-
+              {/* ── BOPT Selector Dropdown ── */}
               {showBoptSelector && (
-                <Card className="border-2 border-amber-100 mt-3">
-                  <CardHeader className="pb-2 pt-3 px-4">
-                    <CardTitle className="text-sm text-gray-700">Available BOPTs</CardTitle>
+                <Card className="border-2 border-amber-100">
+                  <CardHeader className="pb-1 pt-2 px-3">
+                    <CardTitle className="text-xs text-gray-700">Available BOPTs</CardTitle>
                   </CardHeader>
-                  <CardContent className="pt-0 px-4 pb-3">
-                    <ScrollArea className="h-44">
+                  <CardContent className="pt-0 px-3 pb-2">
+                    <ScrollArea className="h-36">
                       {boptsLoading ? (
-                        <div className="flex items-center justify-center p-4">
+                        <div className="flex items-center justify-center p-3">
                           <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
-                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                          <span className="ml-2 text-xs text-gray-600">Loading...</span>
                         </div>
                       ) : bopts.length === 0 ? (
-                        <p className="text-sm text-gray-500 text-center p-4">No BOPTs found. Add them in Admin → Manage Data.</p>
+                        <p className="text-xs text-gray-500 text-center p-3">No BOPTs found. Add in Admin → Manage Data.</p>
                       ) : (
-                        <div className="space-y-1">
+                        <div className="space-y-0.5">
                           {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
-                            <button key={bopt.id} type="button" onClick={() => addBopt(bopt)} className="w-full flex items-center gap-3 p-2 hover:bg-amber-50 rounded-lg transition-colors text-left">
-                              <Avatar className="h-8 w-8 flex-shrink-0">
-                                <AvatarFallback className="text-sm bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                            <button key={bopt.id} type="button" onClick={() => addBopt(bopt)}
+                              className="w-full flex items-center gap-2 p-1.5 hover:bg-amber-50 rounded-lg transition-colors text-left">
+                              <Avatar className="h-6 w-6 flex-shrink-0">
+                                <AvatarFallback className="text-[10px] bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
                               </Avatar>
-                              <p className="text-sm font-medium text-gray-800">{bopt.name}</p>
+                              <p className="text-xs font-medium text-gray-800">{bopt.name}</p>
                             </button>
                           ))}
                         </div>
@@ -696,46 +663,42 @@ function SimpleLoadingTaskContent() {
                 </Card>
               )}
 
-              {selectedBopts.length > 0 && (
-                <p className="text-xs text-gray-500 mt-2">{selectedBopts.length} BOPT{selectedBopts.length > 1 ? "s" : ""} assigned</p>
-              )}
-            </div>
-
-            {/* ── Supervisor chip ── */}
-            {user && (
-              <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-2">
-                <Avatar className="h-7 w-7">
-                  <AvatarFallback className="text-xs bg-blue-100 text-blue-700">
-                    {getInitials(user.name || "SV")}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <p className="text-xs text-gray-500">Supervisor</p>
-                  <p className="text-sm font-medium text-gray-800">{user.name}</p>
+              {/* ── Supervisor chip ── */}
+              {user && (
+                <div className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 flex items-center gap-2">
+                  <Avatar className="h-6 w-6">
+                    <AvatarFallback className="text-[10px] bg-blue-100 text-blue-700">
+                      {getInitials(user.name || "SV")}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div>
+                    <p className="text-[10px] text-gray-500">Supervisor</p>
+                    <p className="text-xs font-medium text-gray-800">{user.name}</p>
+                  </div>
                 </div>
+              )}
+
+              {/* ── Actions ── */}
+              <div className="flex gap-2 pt-1">
+                <Button type="button" variant="outline" className="flex-1 h-10 text-sm" onClick={() => router.push("/dashboard")} disabled={isSubmitting}>
+                  Cancel
+                </Button>
+                <Button type="submit" className="flex-1 h-10 text-sm bg-purple-600 hover:bg-purple-700 text-white font-semibold" disabled={isSubmitting || !!vehicleError}>
+                  {isSubmitting ? (
+                    <span className="flex items-center gap-2">
+                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                      Saving…
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4" /> Save as Completed
+                    </span>
+                  )}
+                </Button>
               </div>
-            )}
 
-            {/* ── Actions ── */}
-            <div className="flex gap-3 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => router.push("/dashboard")} disabled={isSubmitting}>
-                Cancel
-              </Button>
-              <Button type="submit" className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold" disabled={isSubmitting || !!vehicleError}>
-                {isSubmitting ? (
-                  <span className="flex items-center gap-2">
-                    <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
-                    Saving…
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4" /> Save as Completed
-                  </span>
-                )}
-              </Button>
-            </div>
-
-          </form>
+            </form>
+          </div>
         </div>
 
         {/* ── Mobile bottom nav ── */}
