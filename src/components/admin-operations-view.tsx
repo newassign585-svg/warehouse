@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import {
   Truck, Loader2, Package, CheckCircle, Clock, Users,
-  ArrowUpFromLine, ArrowDownToLine, Search, X, ChevronRight,
+  ArrowUpFromLine, ArrowDownToLine, Search, X, ChevronRight, HardHat,
 } from "lucide-react"
 import { fetchAllOperations, type AdminOperation } from "@/utils/loading-data-fetcher"
 
@@ -204,6 +204,7 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
               <th className="text-right px-4 py-3 font-medium text-gray-500 text-xs uppercase tracking-wide">Weight (T)</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500 text-xs uppercase tracking-wide">Time</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500 text-xs uppercase tracking-wide">Team</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-500 text-xs uppercase tracking-wide">BOPT</th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
@@ -238,6 +239,16 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
                     <div className="flex items-center gap-1 text-xs text-gray-600">
                       <Users className="h-3 w-3 text-gray-400" />
                       {op.loaders.map(l => l.name).join(", ")}
+                    </div>
+                  ) : (
+                    <span className="text-gray-300 text-xs">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {op.bopts && op.bopts.length > 0 ? (
+                    <div className="flex items-center gap-1 text-xs text-amber-700">
+                      <HardHat className="h-3 w-3 text-amber-400" />
+                      {op.bopts.map(b => b.name).join(", ")}
                     </div>
                   ) : (
                     <span className="text-gray-300 text-xs">—</span>
@@ -319,13 +330,21 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
                   </div>
                 </div>
 
-                {/* Loaders */}
-                {op.loaders.length > 0 && (
-                  <div className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                    <Users className="h-3 w-3 text-gray-400" />
-                    {op.loaders.map(l => l.name).join(", ")}
-                  </div>
-                )}
+                {/* Loaders + BOPT */}
+                <div className="mt-2 space-y-1">
+                  {op.loaders.length > 0 && (
+                    <div className="flex items-center gap-1 text-xs text-gray-500">
+                      <Users className="h-3 w-3 text-gray-400" />
+                      {op.loaders.map(l => l.name).join(", ")}
+                    </div>
+                  )}
+                  {op.bopts && op.bopts.length > 0 && (
+                    <div className="flex items-center gap-1 text-xs text-amber-700">
+                      <HardHat className="h-3 w-3 text-amber-400" />
+                      BOPT: {op.bopts.map(b => b.name).join(", ")}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </Link>

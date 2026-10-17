@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown, UserCog, Eye, EyeOff } from "lucide-react"
+import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown, UserCog, Eye, EyeOff, HardHat } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge"
 
 // ─────────────────────────── Types ───────────────────────────────────────────
 
-type EntityType = "client" | "product" | "transporter" | "loader" | "user"
+type EntityType = "client" | "product" | "transporter" | "loader" | "user" | "bopt"
 
 interface Client {
   id: number
@@ -53,7 +53,13 @@ interface AppUser {
   auth_id: string | null
 }
 
-type AnyEntity = Client | Product | Transporter | Loader | AppUser
+interface Bopt {
+  id: number
+  name: string
+  is_active: boolean
+}
+
+type AnyEntity = Client | Product | Transporter | Loader | AppUser | Bopt
 
 // ─────────────────────────── Config per entity ────────────────────────────────
 
@@ -93,6 +99,13 @@ const ENTITY_CONFIG = {
     color: "rose",
     columns: ["ID", "Name", "Email (Emp ID)", "Role", "Active"],
   },
+  bopt: {
+    label: "BOPTs",
+    icon: HardHat,
+    table: "bopts",
+    color: "amber",
+    columns: ["ID", "Name", "Active"],
+  },
 } as const
 
 const STATUS_COLORS: Record<string, string> = {
@@ -124,6 +137,8 @@ function emptyForm(entity: EntityType): Record<string, string> {
       return { name: "", status: "available", is_active: "true" }
     case "user":
       return { name: "", emp_id: "", phone_number: "", role: "ReadOnly", password: "" }
+    case "bopt":
+      return { name: "", is_active: "true" }
   }
 }
 
@@ -166,8 +181,12 @@ function entityToForm(entity: EntityType, row: AnyEntity): Record<string, string
         emp_id: r.emp_id ?? "",
         phone_number: r.phone_number ?? "",
         role: r.role ?? "ReadOnly",
-        password: "", // never pre-fill password
+        password: "",
       }
+    }
+    case "bopt": {
+      const r = row as Bopt
+      return { name: r.name, is_active: String(r.is_active) }
     }
   }
 }
@@ -205,6 +224,11 @@ function formToInsert(entity: EntityType, form: Record<string, string>): Record<
         password: form.password.trim(),
         is_active: form.is_active === "true",
         team_priority: parseInt(form.team_priority || "100", 10),
+      }
+    case "bopt":
+      return {
+        name: form.name.trim(),
+        is_active: form.is_active === "true",
       }
   }
 }
@@ -379,6 +403,26 @@ function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps
     )
   }
 
+  if (entity === "bopt") {
+    return (
+      <div className="space-y-4">
+        {inp("name", "BOPT Name *", "text", "e.g., Rajesh Kumar")}
+        <div className="space-y-1.5">
+          <Label className="text-sm font-medium text-gray-700">Active</Label>
+          <Select value={form.is_active} onValueChange={(v) => onChange("is_active", v)} disabled={loading}>
+            <SelectTrigger className="border-gray-200 focus:ring-2 focus:ring-purple-500/20">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="true">Yes</SelectItem>
+              <SelectItem value="false">No</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    )
+  }
+
   return null
 }
 
@@ -421,7 +465,7 @@ function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDel
         )}
       </>
     )
-  } else {
+  } else if (entity === "loader") {
     const r = row as Loader
     cells = (
       <>
@@ -432,6 +476,23 @@ function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDel
             {r.status.replace("_", " ")}
           </span>
         )}
+        {cell(
+          r.is_active
+            ? <span className="text-emerald-600 font-medium">✓ Active</span>
+            : <span className="text-gray-400">Inactive</span>
+        )}
+      </>
+    )
+  }
+
+  // bopt shares the else branch above only if entity===loader which we handle above;
+  // actually need a separate branch:
+  if (entity === "bopt") {
+    const r = row as Bopt
+    cells = (
+      <>
+        {cell(r.id)}
+        {cell(<span className="font-medium text-gray-900">{r.name}</span>)}
         {cell(
           r.is_active
             ? <span className="text-emerald-600 font-medium">✓ Active</span>
@@ -878,6 +939,7 @@ export default function MasterDataManager() {
     { id: "transporter", label: "Transporters", icon: Truck, description: "Transport companies" },
     { id: "loader", label: "Loaders", icon: UserCheck, description: "Warehouse loaders" },
     { id: "user", label: "Users", icon: UserCog, description: "App user accounts" },
+    { id: "bopt", label: "BOPTs", icon: HardHat, description: "BOPT persons" },
   ]
 
   return (

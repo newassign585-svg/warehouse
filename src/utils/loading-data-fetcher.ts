@@ -1219,6 +1219,7 @@ export interface AdminOperation {
   end_time: string | null
   loading_date: string | null
   loaders: { id: number; name: string }[]
+  bopts: { id: number; name: string }[]
 }
 
 export const fetchAllOperations = async (targetDate?: string): Promise<AdminOperation[]> => {
@@ -1238,6 +1239,17 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       if (!a.loaders) continue
       const l = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
       if (l) result.push({ id: (l as { id: number }).id, name: (l as { name: string }).name })
+    }
+    return result
+  }
+
+  const extractBopts = (boptAssignments: unknown): { id: number; name: string }[] => {
+    if (!Array.isArray(boptAssignments)) return []
+    const result: { id: number; name: string }[] = []
+    for (const a of boptAssignments as { bopts?: unknown }[]) {
+      if (!a.bopts) continue
+      const b = Array.isArray(a.bopts) ? a.bopts[0] : a.bopts
+      if (b) result.push({ id: (b as { id: number }).id, name: (b as { name: string }).name })
     }
     return result
   }
@@ -1267,6 +1279,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     id, description, loading_date, planned_start_time, planned_end_time, bay_number, supervisor_id,
     users:supervisor_id ( id, name ),
     loading_task_assignments ( status, loader_id, loaders:loader_id ( id, name ) ),
+    loading_task_bopt_assignments ( bopt_id, bopts:bopt_id ( id, name ) ),
     loading_task_submissions (
       id, submit_time, remark,
       loading_task_submission_products ( quantity, product ( unit_weight ) )
@@ -1304,6 +1317,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       end_time: task.planned_end_time as string | null,
       loading_date: task.loading_date as string | null,
       loaders: extractLoaders(task.loading_task_assignments),
+      bopts: extractBopts(task.loading_task_bopt_assignments),
     })
   }
 
@@ -1330,6 +1344,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       end_time: task.planned_end_time as string | null,
       loading_date: task.loading_date as string | null,
       loaders: extractLoaders(task.loading_task_assignments),
+      bopts: extractBopts(task.loading_task_bopt_assignments),
     })
   }
 

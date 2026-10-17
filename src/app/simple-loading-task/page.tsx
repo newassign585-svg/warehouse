@@ -3,7 +3,7 @@
 import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
-  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin,
+  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin, HardHat,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -39,22 +39,25 @@ interface ProductRow {
   quantity: string
   unit: string
   unit_weight: number
-  total_weight: number // grams
+  total_weight: number
 }
 
 interface Loader {
   id: number
   name: string
-  phone?: string
-  email?: string
   is_active: boolean
   status?: string
   current_task_id?: number | null
 }
 
+interface Bopt {
+  id: number
+  name: string
+  is_active: boolean
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Format a date string or Date to Indian format dd/mm/yyyy */
 const toIndianDate = (iso: string | Date): string => {
   const d = typeof iso === "string" ? new Date(iso) : iso
   return d.toLocaleDateString("en-IN", {
@@ -63,14 +66,7 @@ const toIndianDate = (iso: string | Date): string => {
   })
 }
 
-/** Format an ISO datetime to Indian time HH:MM AM/PM */
-const toIndianTime = (iso: string): string =>
-  new Date(iso).toLocaleTimeString("en-IN", {
-    hour: "2-digit", minute: "2-digit", hour12: true,
-    timeZone: "Asia/Kolkata",
-  })
-
-// ─── Inner content (needs Suspense because Sidebar uses useSearchParams) ──────
+// ─── Inner content ────────────────────────────────────────────────────────────
 
 function SimpleLoadingTaskContent() {
   const { user } = useUser()
@@ -109,6 +105,12 @@ function SimpleLoadingTaskContent() {
   const [selectedLoaders, setSelectedLoaders] = useState<Loader[]>([])
   const [loadersLoading, setLoadersLoading] = useState(false)
   const [showLoaderSelector, setShowLoaderSelector] = useState(false)
+
+  // ── BOPTs ──────────────────────────────────────────────────────────────────
+  const [bopts, setBopts] = useState<Bopt[]>([])
+  const [selectedBopts, setSelectedBopts] = useState<Bopt[]>([])
+  const [boptsLoading, setBoptsLoading] = useState(false)
+  const [showBoptSelector, setShowBoptSelector] = useState(false)
 
   // ── Misc ───────────────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -173,6 +175,24 @@ function SimpleLoadingTaskContent() {
     }
   }, [fetchLoaders])
 
+  // ── fetchBopts ─────────────────────────────────────────────────────────────
+  const fetchBopts = useCallback(async () => {
+    setBoptsLoading(true)
+    const { data, error } = await supabase
+      .from("bopts")
+      .select("id, name, is_active")
+      .eq("is_active", true)
+      .order("name")
+    if (error) {
+      toast.error("Failed to load BOPT list")
+    } else {
+      setBopts(data || [])
+    }
+    setBoptsLoading(false)
+  }, [supabase])
+
+  useEffect(() => { fetchBopts() }, [fetchBopts])
+
   // ── Vehicle handler ────────────────────────────────────────────────────────
   const handleVehicleChange = (raw: string) => {
     const formatted = formatVehicleNumber(raw)
@@ -228,6 +248,17 @@ function SimpleLoadingTaskContent() {
   const removeLoader = (loaderId: number) =>
     setSelectedLoaders(selectedLoaders.filter((l) => l.id !== loaderId))
 
+  // ── BOPT helpers ───────────────────────────────────────────────────────────
+  const addBopt = (bopt: Bopt) => {
+    if (!selectedBopts.find((b) => b.id === bopt.id)) {
+      setSelectedBopts([...selectedBopts, bopt])
+    }
+    setShowBoptSelector(false)
+  }
+
+  const removeBopt = (boptId: number) =>
+    setSelectedBopts(selectedBopts.filter((b) => b.id !== boptId))
+
   const getInitials = (name: string) =>
     name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
 
@@ -266,13 +297,13 @@ function SimpleLoadingTaskContent() {
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
-          loading_date: loadingDate,  // use the chosen loading date
+          loading_date: loadingDate,
           planned_start_time: startISO,
           planned_end_time: endISO,
-          is_active: false,          // immediately completed
+          is_active: false,
           supervisor_id: dbUserId,
-          bay_number: bayNumber,     // ✅ save selected bay
-          description: cleanVehicle, // vehicle stored here for simple tasks
+          bay_number: bayNumber,
+          description: cleanVehicle,
           do_id: null,
         }])
         .select("id")
@@ -287,24 +318,33 @@ function SimpleLoadingTaskContent() {
         loader_id: l.id,
         status: "active",
       }))
-
-      const { error: assignError } = await supabase
-        .from("loading_task_assignments")
-        .insert(loaderAssignments)
-
+      const { error: assignError } = await supabase.from("loading_task_assignments").insert(loaderAssignments)
       if (assignError) {
         toast.error(`Warning: loader assignment failed — ${assignError.message}`, { duration: 6000 })
       }
 
-      // Step 3: Build product summary remark
+      // Step 3: Assign BOPTs (if any selected)
+      if (selectedBopts.length > 0) {
+        const boptAssignments = selectedBopts.map((b) => ({
+          loading_task_id: loadingTaskId,
+          bopt_id: b.id,
+        }))
+        const { error: boptError } = await supabase.from("loading_task_bopt_assignments").insert(boptAssignments)
+        if (boptError) {
+          toast.error(`Warning: BOPT assignment failed — ${boptError.message}`, { duration: 6000 })
+        }
+      }
+
+      // Step 4: Build product summary remark
       const productSummary = validProducts
         .map((p) => `${p.productName || p.productCode} ×${p.quantity} ${p.unit} (${(p.total_weight / 1000).toFixed(2)}T)`)
         .join(", ")
       const totalQty = validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
       const totalWtT = validProducts.reduce((s, p) => s + p.total_weight, 0) / 1000
-      const remark = `Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Products: ${productSummary}`
+      const boptNames = selectedBopts.map((b) => b.name).join(", ")
+      const remark = `Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | BOPT: ${boptNames || "None"} | Products: ${productSummary}`
 
-      // Step 4: Create submission — marks task as completed
+      // Step 5: Create submission — marks task as completed
       const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
         .insert([{
@@ -317,14 +357,8 @@ function SimpleLoadingTaskContent() {
 
       if (submissionError) throw new Error(`Failed to save completion record: ${submissionError.message}`)
 
-      // Step 5: Save submission products so the details page can display them properly
+      // Step 6: Save submission products
       if (submissionData?.id) {
-        const submissionProducts = validProducts.map((p) => ({
-          loading_task_submission_id: submissionData.id,
-          product_id: Number(p.productCode), // product_code is the product id here
-          quantity: Number(p.quantity),
-        }))
-        // Fetch product IDs by code first (productCode is the product_code field)
         const productCodes = validProducts.map((p) => p.productCode)
         const { data: productRows } = await supabase
           .from("product")
@@ -348,9 +382,7 @@ function SimpleLoadingTaskContent() {
             const { error: spError } = await supabase
               .from("loading_task_submission_products")
               .insert(submissionProds)
-            if (spError) {
-              console.error("Failed to save submission products:", spError.message)
-            }
+            if (spError) console.error("Failed to save submission products:", spError.message)
           }
         }
       }
@@ -383,7 +415,6 @@ function SimpleLoadingTaskContent() {
           </Link>
           <Truck className="h-5 w-5 text-purple-600" />
           <h1 className="text-lg font-semibold text-gray-900">New Loading Task</h1>
-          {/* IST date indicator */}
           <span className="ml-auto text-xs text-gray-400 hidden sm:block">
             {toIndianDate(new Date())}
           </span>
@@ -392,9 +423,8 @@ function SimpleLoadingTaskContent() {
         <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5">
           <form onSubmit={handleSubmit} className="space-y-5">
 
-            {/* ── Vehicle + Bay row (responsive grid) ── */}
+            {/* ── Vehicle + Bay row ── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Vehicle Number */}
               <div>
                 <Label htmlFor="vehicleNo" className="text-sm font-medium text-gray-700">
                   Vehicle Number *
@@ -412,7 +442,6 @@ function SimpleLoadingTaskContent() {
                 {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
               </div>
 
-              {/* Bay Number */}
               <div>
                 <Label htmlFor="bayNumber" className="text-sm font-medium text-gray-700 flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5 text-gray-400" /> Bay Number *
@@ -431,7 +460,6 @@ function SimpleLoadingTaskContent() {
                 </Select>
               </div>
 
-              {/* Loading Date */}
               <div className="sm:col-span-2">
                 <Label htmlFor="loadingDate" className="text-sm font-medium text-gray-700 flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Date *
@@ -453,66 +481,36 @@ function SimpleLoadingTaskContent() {
 
             {/* ── Start / End Time ── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Start Time */}
               <div className="bg-white border border-gray-200 rounded-lg p-4">
                 <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
                   <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Start *
                 </Label>
                 <div className="space-y-2">
                   <div>
-                    <p className="text-xs text-gray-500 mb-1">Date (DD/MM/YYYY)</p>
-                    <Input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                    />
-                    {startDate && (
-                      <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(startDate + "T00:00")}</p>
-                    )}
+                    <p className="text-xs text-gray-500 mb-1">Date</p>
+                    <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required disabled={isSubmitting} />
+                    {startDate && <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(startDate + "T00:00")}</p>}
                   </div>
-                  <Input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required disabled={isSubmitting} />
                 </div>
               </div>
 
-              {/* End Time */}
               <div className="bg-white border border-gray-200 rounded-lg p-4">
                 <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
                   <CheckCircle className="h-3.5 w-3.5 text-gray-400" /> Loading End *
                 </Label>
                 <div className="space-y-2">
                   <div>
-                    <p className="text-xs text-gray-500 mb-1">Date (DD/MM/YYYY)</p>
-                    <Input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                    />
-                    {endDate && (
-                      <p className="text-xs text-green-600 mt-1 font-medium">{toIndianDate(endDate + "T00:00")}</p>
-                    )}
+                    <p className="text-xs text-gray-500 mb-1">Date</p>
+                    <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required disabled={isSubmitting} />
+                    {endDate && <p className="text-xs text-green-600 mt-1 font-medium">{toIndianDate(endDate + "T00:00")}</p>}
                   </div>
-                  <Input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required disabled={isSubmitting} />
                 </div>
               </div>
             </div>
 
-            {/* ── Products — mobile-friendly cards ── */}
+            {/* ── Products ── */}
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
@@ -527,38 +525,19 @@ function SimpleLoadingTaskContent() {
 
               <div className="space-y-3">
                 {products.map((product, index) => (
-                  <div
-                    key={product.id}
-                    className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm"
-                  >
-                    {/* Card header */}
+                  <div key={product.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                        Product {index + 1}
-                      </span>
+                      <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Product {index + 1}</span>
                       {products.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeProductRow(product.id)}
-                          disabled={isSubmitting}
-                          className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-1 transition-colors"
-                        >
+                        <button type="button" onClick={() => removeProductRow(product.id)} disabled={isSubmitting} className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-1 transition-colors">
                           <Trash2 className="h-4 w-4" />
                         </button>
                       )}
                     </div>
-
-                    {/* Product select */}
                     <div className="mb-3">
                       <Label className="text-xs text-gray-500 mb-1 block">Product Code</Label>
-                      <Select
-                        value={product.productCode}
-                        onValueChange={(v) => updateProduct(product.id, "productCode", v)}
-                        disabled={isSubmitting}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select product" />
-                        </SelectTrigger>
+                      <Select value={product.productCode} onValueChange={(v) => updateProduct(product.id, "productCode", v)} disabled={isSubmitting}>
+                        <SelectTrigger><SelectValue placeholder="Select product" /></SelectTrigger>
                         <SelectContent>
                           {productOptions.map((opt) => (
                             <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
@@ -566,64 +545,30 @@ function SimpleLoadingTaskContent() {
                         </SelectContent>
                       </Select>
                     </div>
-
-                    {/* Name + Unit row */}
                     <div className="grid grid-cols-2 gap-3 mb-3">
                       <div>
                         <Label className="text-xs text-gray-500 mb-1 block">Product Name</Label>
-                        <Input
-                          value={product.productName}
-                          disabled
-                          className="bg-gray-50 text-gray-600 text-sm"
-                          placeholder="Auto-filled"
-                        />
+                        <Input value={product.productName} disabled className="bg-gray-50 text-gray-600 text-sm" placeholder="Auto-filled" />
                       </div>
                       <div>
                         <Label className="text-xs text-gray-500 mb-1 block">Type / Unit</Label>
-                        <Input
-                          value={product.unit}
-                          disabled
-                          className="bg-gray-50 text-gray-600 text-sm"
-                          placeholder="Auto-filled"
-                        />
+                        <Input value={product.unit} disabled className="bg-gray-50 text-gray-600 text-sm" placeholder="Auto-filled" />
                       </div>
                     </div>
-
-                    {/* Quantity + Weight row */}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <Label className="text-xs text-gray-500 mb-1 block">Quantity *</Label>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={product.quantity}
-                          onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                          placeholder="0"
-                          disabled={isSubmitting}
-                          className="text-sm"
-                        />
+                        <Input type="number" min="1" value={product.quantity} onChange={(e) => updateProduct(product.id, "quantity", e.target.value)} placeholder="0" disabled={isSubmitting} className="text-sm" />
                       </div>
                       <div>
                         <Label className="text-xs text-gray-500 mb-1 block">Weight (T)</Label>
-                        <Input
-                          value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
-                          disabled
-                          className="bg-gray-50 text-gray-600 text-sm font-mono"
-                        />
+                        <Input value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"} disabled className="bg-gray-50 text-gray-600 text-sm font-mono" />
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={addProductRow}
-                disabled={isSubmitting}
-                className="mt-3 w-full border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600"
-              >
+              <Button type="button" variant="outline" size="sm" onClick={addProductRow} disabled={isSubmitting} className="mt-3 w-full border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600">
                 <Plus className="h-4 w-4 mr-1" /> Add Product Row
               </Button>
             </div>
@@ -635,23 +580,15 @@ function SimpleLoadingTaskContent() {
                 Team Members <span className="text-red-500">*</span>
               </Label>
 
-              {/* Selected chips */}
               {selectedLoaders.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-3">
                   {selectedLoaders.map((loader) => (
                     <Badge key={loader.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5">
                       <Avatar className="h-5 w-5">
-                        <AvatarFallback className="text-xs bg-purple-100 text-purple-700">
-                          {getInitials(loader.name)}
-                        </AvatarFallback>
+                        <AvatarFallback className="text-xs bg-purple-100 text-purple-700">{getInitials(loader.name)}</AvatarFallback>
                       </Avatar>
                       <span className="text-sm">{loader.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeLoader(loader.id)}
-                        className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
-                        disabled={isSubmitting}
-                      >
+                      <button type="button" onClick={() => removeLoader(loader.id)} className="ml-1 hover:bg-gray-200 rounded-full p-0.5" disabled={isSubmitting}>
                         <X className="h-3 w-3" />
                       </button>
                     </Badge>
@@ -659,13 +596,7 @@ function SimpleLoadingTaskContent() {
                 </div>
               )}
 
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowLoaderSelector(!showLoaderSelector)}
-                disabled={isSubmitting || loadersLoading}
-                className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600"
-              >
+              <Button type="button" variant="outline" onClick={() => setShowLoaderSelector(!showLoaderSelector)} disabled={isSubmitting || loadersLoading} className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600">
                 <Plus className="h-4 w-4 mr-2" />
                 {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
               </Button>
@@ -680,29 +611,20 @@ function SimpleLoadingTaskContent() {
                       {loadersLoading ? (
                         <div className="flex items-center justify-center p-4">
                           <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600" />
-                          <span className="ml-2 text-sm text-gray-600">Loading team members...</span>
+                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
                         </div>
                       ) : loaders.length === 0 ? (
                         <p className="text-sm text-gray-500 text-center p-4">No team members available</p>
                       ) : (
                         <div className="space-y-1">
-                          {loaders
-                            .filter((loader) => !selectedLoaders.find((sl) => sl.id === loader.id))
-                            .map((loader) => (
-                              <button
-                                key={loader.id}
-                                type="button"
-                                onClick={() => addLoader(loader)}
-                                className="w-full flex items-center gap-3 p-2 hover:bg-purple-50 rounded-lg transition-colors text-left"
-                              >
-                                <Avatar className="h-8 w-8 flex-shrink-0">
-                                  <AvatarFallback className="text-sm bg-purple-100 text-purple-700">
-                                    {getInitials(loader.name)}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <p className="text-sm font-medium text-gray-800">{loader.name}</p>
-                              </button>
-                            ))}
+                          {loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).map((loader) => (
+                            <button key={loader.id} type="button" onClick={() => addLoader(loader)} className="w-full flex items-center gap-3 p-2 hover:bg-purple-50 rounded-lg transition-colors text-left">
+                              <Avatar className="h-8 w-8 flex-shrink-0">
+                                <AvatarFallback className="text-sm bg-purple-100 text-purple-700">{getInitials(loader.name)}</AvatarFallback>
+                              </Avatar>
+                              <p className="text-sm font-medium text-gray-800">{loader.name}</p>
+                            </button>
+                          ))}
                         </div>
                       )}
                     </ScrollArea>
@@ -711,9 +633,71 @@ function SimpleLoadingTaskContent() {
               )}
 
               {selectedLoaders.length > 0 && (
-                <p className="text-xs text-gray-500 mt-2">
-                  {selectedLoaders.length} team member{selectedLoaders.length > 1 ? "s" : ""} selected
-                </p>
+                <p className="text-xs text-gray-500 mt-2">{selectedLoaders.length} team member{selectedLoaders.length > 1 ? "s" : ""} selected</p>
+              )}
+            </div>
+
+            {/* ── BOPT ── */}
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <Label className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
+                <HardHat className="h-4 w-4 text-amber-500" />
+                BOPT <span className="text-xs font-normal text-gray-400 ml-1">(optional)</span>
+              </Label>
+
+              {selectedBopts.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {selectedBopts.map((bopt) => (
+                    <Badge key={bopt.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 text-amber-800 border border-amber-200">
+                      <Avatar className="h-5 w-5">
+                        <AvatarFallback className="text-xs bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm">{bopt.name}</span>
+                      <button type="button" onClick={() => removeBopt(bopt.id)} className="ml-1 hover:bg-amber-200 rounded-full p-0.5" disabled={isSubmitting}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <Button type="button" variant="outline" onClick={() => setShowBoptSelector(!showBoptSelector)} disabled={isSubmitting || boptsLoading} className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600">
+                <Plus className="h-4 w-4 mr-2" />
+                {selectedBopts.length === 0 ? "Add BOPT" : "Add More BOPT"}
+              </Button>
+
+              {showBoptSelector && (
+                <Card className="border-2 border-amber-100 mt-3">
+                  <CardHeader className="pb-2 pt-3 px-4">
+                    <CardTitle className="text-sm text-gray-700">Available BOPTs</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 px-4 pb-3">
+                    <ScrollArea className="h-44">
+                      {boptsLoading ? (
+                        <div className="flex items-center justify-center p-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
+                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                        </div>
+                      ) : bopts.length === 0 ? (
+                        <p className="text-sm text-gray-500 text-center p-4">No BOPTs found. Add them in Admin → Manage Data.</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
+                            <button key={bopt.id} type="button" onClick={() => addBopt(bopt)} className="w-full flex items-center gap-3 p-2 hover:bg-amber-50 rounded-lg transition-colors text-left">
+                              <Avatar className="h-8 w-8 flex-shrink-0">
+                                <AvatarFallback className="text-sm bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                              </Avatar>
+                              <p className="text-sm font-medium text-gray-800">{bopt.name}</p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
+
+              {selectedBopts.length > 0 && (
+                <p className="text-xs text-gray-500 mt-2">{selectedBopts.length} BOPT{selectedBopts.length > 1 ? "s" : ""} assigned</p>
               )}
             </div>
 
@@ -734,20 +718,10 @@ function SimpleLoadingTaskContent() {
 
             {/* ── Actions ── */}
             <div className="flex gap-3 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                onClick={() => router.push("/dashboard")}
-                disabled={isSubmitting}
-              >
+              <Button type="button" variant="outline" className="flex-1" onClick={() => router.push("/dashboard")} disabled={isSubmitting}>
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold"
-                disabled={isSubmitting || !!vehicleError}
-              >
+              <Button type="submit" className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold" disabled={isSubmitting || !!vehicleError}>
                 {isSubmitting ? (
                   <span className="flex items-center gap-2">
                     <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
@@ -767,10 +741,7 @@ function SimpleLoadingTaskContent() {
         {/* ── Mobile bottom nav ── */}
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-2 shadow-2xl z-50">
           <div className="flex justify-around items-center gap-1">
-            <Link
-              href="/dashboard"
-              className="flex flex-col items-center py-2 px-4 rounded-2xl text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-all"
-            >
+            <Link href="/dashboard" className="flex flex-col items-center py-2 px-4 rounded-2xl text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-all">
               <ArrowLeft className="h-4 w-4 mb-1" />
               <span className="text-[9px] font-medium">Back</span>
             </Link>
@@ -780,8 +751,6 @@ function SimpleLoadingTaskContent() {
     </div>
   )
 }
-
-// ─── Page with Suspense for useSearchParams in Sidebar ────────────────────────
 
 export default function SimpleLoadingTaskPage() {
   return (

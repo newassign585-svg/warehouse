@@ -3,7 +3,7 @@
 import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
-  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin,
+  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin, HardHat,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -49,6 +49,12 @@ interface Loader {
   is_active: boolean
   status?: string
   current_task_id?: number | null
+}
+
+interface Bopt {
+  id: number
+  name: string
+  is_active: boolean
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -101,6 +107,12 @@ function SimpleUnloadingTaskContent() {
   const [selectedLoaders, setSelectedLoaders] = useState<Loader[]>([])
   const [loadersLoading, setLoadersLoading] = useState(false)
   const [showLoaderSelector, setShowLoaderSelector] = useState(false)
+
+  // ── BOPTs ──────────────────────────────────────────────────────────────────
+  const [bopts, setBopts] = useState<Bopt[]>([])
+  const [selectedBopts, setSelectedBopts] = useState<Bopt[]>([])
+  const [boptsLoading, setBoptsLoading] = useState(false)
+  const [showBoptSelector, setShowBoptSelector] = useState(false)
 
   // ── Misc ───────────────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -158,6 +170,24 @@ function SimpleUnloadingTaskContent() {
 
   useEffect(() => { fetchLoaders() }, [fetchLoaders])
 
+  // ── fetchBopts ─────────────────────────────────────────────────────────────
+  const fetchBopts = useCallback(async () => {
+    setBoptsLoading(true)
+    const { data, error } = await supabase
+      .from("bopts")
+      .select("id, name, is_active")
+      .eq("is_active", true)
+      .order("name")
+    if (error) {
+      toast.error("Failed to load BOPT list")
+    } else {
+      setBopts(data || [])
+    }
+    setBoptsLoading(false)
+  }, [supabase])
+
+  useEffect(() => { fetchBopts() }, [fetchBopts])
+
   // ── Vehicle handler ────────────────────────────────────────────────────────
   const handleVehicleChange = (raw: string) => {
     const formatted = formatVehicleNumber(raw)
@@ -212,6 +242,17 @@ function SimpleUnloadingTaskContent() {
 
   const removeLoader = (loaderId: number) =>
     setSelectedLoaders(selectedLoaders.filter((l) => l.id !== loaderId))
+
+  // ── BOPT helpers ───────────────────────────────────────────────────────────
+  const addBopt = (bopt: Bopt) => {
+    if (!selectedBopts.find((b) => b.id === bopt.id)) {
+      setSelectedBopts([...selectedBopts, bopt])
+    }
+    setShowBoptSelector(false)
+  }
+
+  const removeBopt = (boptId: number) =>
+    setSelectedBopts(selectedBopts.filter((b) => b.id !== boptId))
 
   const getInitials = (name: string) =>
     name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
@@ -282,13 +323,26 @@ function SimpleUnloadingTaskContent() {
         toast.error(`Warning: loader assignment failed — ${assignError.message}`, { duration: 6000 })
       }
 
-      // Step 3: Build product summary remark
+      // Step 3: Assign BOPTs (if any)
+      if (selectedBopts.length > 0) {
+        const boptAssignments = selectedBopts.map((b) => ({
+          loading_task_id: unloadingTaskId,
+          bopt_id: b.id,
+        }))
+        const { error: boptError } = await supabase.from("loading_task_bopt_assignments").insert(boptAssignments)
+        if (boptError) {
+          toast.error(`Warning: BOPT assignment failed — ${boptError.message}`, { duration: 6000 })
+        }
+      }
+
+      // Step 4: Build product summary remark
       const productSummary = validProducts
         .map((p) => `${p.productName || p.productCode} ×${p.quantity} ${p.unit} (${(p.total_weight / 1000).toFixed(2)}T)`)
         .join(", ")
       const totalQty = validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
       const totalWtT = validProducts.reduce((s, p) => s + p.total_weight, 0) / 1000
-      const remark = `[Unloading] Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Products: ${productSummary}`
+      const boptNames = selectedBopts.map((b) => b.name).join(", ")
+      const remark = `[Unloading] Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | BOPT: ${boptNames || "None"} | Products: ${productSummary}`
 
       // Step 4: Create submission — marks task as completed
       const { data: submissionData, error: submissionError } = await supabase
@@ -693,6 +747,70 @@ function SimpleUnloadingTaskContent() {
                 <p className="text-xs text-gray-500 mt-2">
                   {selectedLoaders.length} team member{selectedLoaders.length > 1 ? "s" : ""} selected
                 </p>
+              )}
+            </div>
+
+            {/* ── BOPT ── */}
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <Label className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
+                <HardHat className="h-4 w-4 text-amber-500" />
+                BOPT <span className="text-xs font-normal text-gray-400 ml-1">(optional)</span>
+              </Label>
+
+              {selectedBopts.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {selectedBopts.map((bopt) => (
+                    <Badge key={bopt.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 text-amber-800 border border-amber-200">
+                      <Avatar className="h-5 w-5">
+                        <AvatarFallback className="text-xs bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm">{bopt.name}</span>
+                      <button type="button" onClick={() => removeBopt(bopt.id)} className="ml-1 hover:bg-amber-200 rounded-full p-0.5" disabled={isSubmitting}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <Button type="button" variant="outline" onClick={() => setShowBoptSelector(!showBoptSelector)} disabled={isSubmitting || boptsLoading} className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600">
+                <Plus className="h-4 w-4 mr-2" />
+                {selectedBopts.length === 0 ? "Add BOPT" : "Add More BOPT"}
+              </Button>
+
+              {showBoptSelector && (
+                <Card className="border-2 border-amber-100 mt-3">
+                  <CardHeader className="pb-2 pt-3 px-4">
+                    <CardTitle className="text-sm text-gray-700">Available BOPTs</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 px-4 pb-3">
+                    <ScrollArea className="h-44">
+                      {boptsLoading ? (
+                        <div className="flex items-center justify-center p-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
+                          <span className="ml-2 text-sm text-gray-600">Loading...</span>
+                        </div>
+                      ) : bopts.length === 0 ? (
+                        <p className="text-sm text-gray-500 text-center p-4">No BOPTs found. Add them in Admin → Manage Data.</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
+                            <button key={bopt.id} type="button" onClick={() => addBopt(bopt)} className="w-full flex items-center gap-3 p-2 hover:bg-amber-50 rounded-lg transition-colors text-left">
+                              <Avatar className="h-8 w-8 flex-shrink-0">
+                                <AvatarFallback className="text-sm bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                              </Avatar>
+                              <p className="text-sm font-medium text-gray-800">{bopt.name}</p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
+
+              {selectedBopts.length > 0 && (
+                <p className="text-xs text-gray-500 mt-2">{selectedBopts.length} BOPT{selectedBopts.length > 1 ? "s" : ""} assigned</p>
               )}
             </div>
 
