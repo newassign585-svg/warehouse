@@ -743,7 +743,7 @@ function LoadingDashboardContent() {
         </div>
       )
     } else {
-      // Loading Supervisor: just 2 tabs – Completed & a link-tab for Start Loading
+      // Loading Supervisor: 3 tabs – Loading + Unloading + History
       return (
         <div className="bg-gray-100 p-1 rounded-xl mb-6">
           <div className="flex items-center gap-1">
@@ -752,16 +752,25 @@ function LoadingDashboardContent() {
                 className="w-full flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all bg-purple-600 text-white shadow-sm hover:bg-purple-700"
               >
                 <Plus className="h-4 w-4 mb-1" />
-                <span className="text-[10px] font-medium">Start Loading</span>
+                <span className="text-[10px] font-medium">Loading</span>
+              </button>
+            </Link>
+            <Link href="/simple-unloading-task" className="flex-1">
+              <button
+                className="w-full flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all bg-orange-600 text-white shadow-sm hover:bg-orange-700"
+              >
+                <Plus className="h-4 w-4 mb-1" />
+                <span className="text-[10px] font-medium">Unloading</span>
               </button>
             </Link>
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex-1 flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all ${activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
+              className={`flex-1 flex flex-col items-center justify-center py-2 px-3 text-xs font-medium rounded-lg transition-all ${
+                activeTab === "completed" ? "bg-green-100 text-green-700 shadow-sm" : "text-gray-600 hover:bg-gray-50"
                 }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[10px] font-medium">Completed</span>
+              <span className="text-[10px] font-medium">History</span>
             </button>
           </div>
         </div>
@@ -772,29 +781,39 @@ function LoadingDashboardContent() {
 
 
   const renderMobileBottomNav = () => {
-    // For Loading Supervisors, show only 2 nav items: Start Loading + Completed
+    // For Loading Supervisors, show 3 nav items: Loading + Unloading + History
     if (!isWareHouseIncharge && !isViewer) {
       return (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-4 py-2 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto gap-3">
+          <div className="flex justify-around items-center max-w-full mx-auto gap-2">
             <Link href="/simple-loading-task" className="flex-1">
               <button
                 className="w-full flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 bg-gradient-to-t from-purple-600 to-purple-500 text-white shadow-lg"
               >
                 <Plus className="h-4 w-4 mb-1" />
-                <span className="text-[9px] font-medium leading-tight">Start Loading</span>
+                <span className="text-[9px] font-medium leading-tight">Loading</span>
+              </button>
+            </Link>
+
+            <Link href="/simple-unloading-task" className="flex-1">
+              <button
+                className="w-full flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 bg-gradient-to-t from-orange-600 to-orange-500 text-white shadow-lg"
+              >
+                <Plus className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Unloading</span>
               </button>
             </Link>
 
             <button
               onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex-1 flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 relative ${activeTab === "completed"
-                ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
-                : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              className={`flex-1 flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 relative ${
+                activeTab === "completed"
+                  ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
                 }`}
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">Completed</span>
+              <span className="text-[9px] font-medium leading-tight">History</span>
             </button>
           </div>
         </div>

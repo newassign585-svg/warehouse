@@ -34,8 +34,9 @@ interface SupabaseLoadingTaskResponse {
   loading_date: string
   planned_start_time: string
   planned_end_time: string
-  bay_number: string
-  invoice_number: string
+  bay_number: string | null
+  invoice_number: string | null
+  description: string | null
   is_active: boolean
   do_master: {
     id: number
@@ -90,15 +91,16 @@ interface LoadingTaskData {
   loading_date: string
   planned_start_time: string
   planned_end_time: string
-  bay_number: string
-  invoice_number: string
+  bay_number: string | null
+  invoice_number: string | null
   is_active: boolean
+  description: string | null   // vehicle number for simple tasks
   do_master: {
     id: number
     do_number: string
     vehicle_no: string
     do_date: string
-  }
+  } | null  // null for simple (no-DO) tasks
 }
 
 interface ProductData {
@@ -155,11 +157,21 @@ interface AssignedLoader {
   }
 }
 
+// Simple task submission product (from loading_task_submission_products)
+interface SimpleProductEntry {
+  product_id: number
+  quantity: number
+  product_name: string
+  unit: string
+  unit_weight: number
+}
+
 export default function LoadingDetailsContent() {
   const { isWareHouseIncharge, isViewer } = useUser()
   const router = useRouter()
   const [taskData, setTaskData] = useState<LoadingTaskData | null>(null)
   const [products, setProducts] = useState<ProductData[]>([])
+  const [simpleProducts, setSimpleProducts] = useState<SimpleProductEntry[]>([])
   const [submission, setSubmission] = useState<SubmissionData | null>(null)
   const [timingAnalysis, setTimingAnalysis] = useState<TimingAnalysis | null>(null)
   const [loading, setLoading] = useState(true)
@@ -168,6 +180,10 @@ export default function LoadingDetailsContent() {
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [assignedLoaders, setAssignedLoaders] = useState<AssignedLoader[]>([])
   const [showSubmissionSummary, setShowSubmissionSummary] = useState(false) // New state for submission summary visibility
+
+  // Detect if this is an unloading task (description starts with "UNLOADING:")
+  const isUnloadingTask = !taskData?.do_master && typeof taskData?.description === 'string' && taskData.description.startsWith('UNLOADING:')
+  const taskTypeLabel = isUnloadingTask ? 'Unloading' : 'Loading'
 
   const searchParams = useSearchParams()
   const taskId = searchParams.get("id")
@@ -181,23 +197,24 @@ export default function LoadingDetailsContent() {
         .from("loading_tasks")
         .select(
           `
-      id,
-      loading_date,
-      planned_start_time,
-      planned_end_time,
-      bay_number,
-      invoice_number,
-      is_active,
-      do_master:do_id (
-        id,
-        do_number,
-        vehicle_no,
-        do_date
+          id,
+          loading_date,
+          planned_start_time,
+          planned_end_time,
+          bay_number,
+          invoice_number,
+          description,
+          is_active,
+          do_master:do_id (
+            id,
+            do_number,
+            vehicle_no,
+            do_date
+          )
+        `,
       )
-    `,
-        )
-        .eq("id", taskId)
-        .single()
+      .eq("id", taskId)
+      .single()
 
       if (taskError) {
         throw new Error(taskError.message)
@@ -208,16 +225,14 @@ export default function LoadingDetailsContent() {
 
       const taskResponse = task as SupabaseLoadingTaskResponse
       // Handle both array and single object responses from Supabase
-      let doMaster
+      // do_master can be null for simple tasks (no delivery order)
+      let doMaster: LoadingTaskData["do_master"] = null
       if (Array.isArray(taskResponse.do_master)) {
-        if (taskResponse.do_master.length === 0) {
-          throw new Error("DO Master data not found")
+        if (taskResponse.do_master.length > 0) {
+          doMaster = taskResponse.do_master[0]
         }
-        doMaster = taskResponse.do_master[0]
       } else if (taskResponse.do_master) {
         doMaster = taskResponse.do_master
-      } else {
-        throw new Error("DO Master data not found")
       }
 
       const validatedTask: LoadingTaskData = {
@@ -227,52 +242,57 @@ export default function LoadingDetailsContent() {
         planned_end_time: taskResponse.planned_end_time,
         bay_number: taskResponse.bay_number,
         invoice_number: taskResponse.invoice_number,
+        description: taskResponse.description,
         is_active: taskResponse.is_active,
         do_master: doMaster,
       }
       setTaskData(validatedTask)
 
-      // Fetch DO products (original quantities)
-      const { data: doProducts, error: doProductsError } = await supabase
-        .from("do_master_products")
-        .select(
-          `
-      id,
-      quantity,
-      product (
+      // Fetch DO products (original quantities) — only if DO master exists
+      const validDoProducts: ProductData[] = []
+      if (doMaster) {
+        const { data: doProducts, error: doProductsError } = await supabase
+          .from("do_master_products")
+          .select(
+            `
         id,
-        name,
-        unit_weight,
-        unit
-      )
-    `,
+        quantity,
+        product (
+          id,
+          name,
+          unit_weight,
+          unit
         )
-        .eq("do_master_id", doMaster.id)
+      `,
+          )
+          .eq("do_master_id", doMaster.id)
 
-      if (doProductsError) {
-        throw new Error(doProductsError.message)
+        if (doProductsError) {
+          throw new Error(doProductsError.message)
+        }
+
+        // Validate and transform DO products
+        const transformed: ProductData[] =
+          (doProducts as SupabaseDoProductResponse[])
+            ?.filter((doProduct) => {
+              if (Array.isArray(doProduct.product)) {
+                return doProduct.product.length > 0
+              }
+              return doProduct.product != null
+            })
+            .map((doProduct) => {
+              const product = Array.isArray(doProduct.product) ? doProduct.product[0] : doProduct.product
+              return {
+                id: doProduct.id,
+                product: product,
+                do_quantity: doProduct.quantity,
+                actual_quantity: null,
+                tonnage_do: doProduct.quantity * product.unit_weight / 1000,
+                tonnage_actual: 0,
+              }
+            }) || []
+        validDoProducts.push(...transformed)
       }
-
-      // Validate and transform DO products - handle both array and single object responses
-      const validDoProducts: ProductData[] =
-        (doProducts as SupabaseDoProductResponse[])
-          ?.filter((doProduct) => {
-            if (Array.isArray(doProduct.product)) {
-              return doProduct.product.length > 0
-            }
-            return doProduct.product != null
-          })
-          .map((doProduct) => {
-            const product = Array.isArray(doProduct.product) ? doProduct.product[0] : doProduct.product
-            return {
-              id: doProduct.id,
-              product: product,
-              do_quantity: doProduct.quantity,
-              actual_quantity: null,
-              tonnage_do: doProduct.quantity * product.unit_weight / 1000,
-              tonnage_actual: 0,
-            }
-          }) || []
 
       // Fetch submission data if exists
       const { data: submissionData, error: submissionError } = await supabase
@@ -291,7 +311,7 @@ export default function LoadingDetailsContent() {
       if (!submissionError && submissionData) {
         setSubmission(submissionData)
 
-        // Analyze timing
+        // Analyze timing: for simple tasks use planned_start → planned_end
         const timing = analyzeSubmissionTiming(submissionData.submit_time, validatedTask.planned_end_time)
         setTimingAnalysis(timing)
 
@@ -301,29 +321,49 @@ export default function LoadingDetailsContent() {
           .select(
             `
         product_id,
-        quantity
+        quantity,
+        product:product_id (
+          name,
+          unit,
+          unit_weight
+        )
       `,
           )
           .eq("loading_task_submission_id", submissionData.id)
 
-        if (!submissionProductsError && submissionProducts) {
-          // Combine DO products with actual quantities using product.id
-          const combinedProducts = validDoProducts.map((doProduct) => {
-            const actualProduct = submissionProducts.find((sp) => sp.product_id === doProduct.product.id)
-            const actualQuantity = actualProduct ? actualProduct.quantity : null
-            return {
-              ...doProduct,
-              actual_quantity: actualQuantity,
-              tonnage_actual: actualQuantity ? actualQuantity * doProduct.product.unit_weight / 1000 : 0,
-            }
-          })
-          setProducts(combinedProducts)
+        if (!submissionProductsError && submissionProducts && submissionProducts.length > 0) {
+          if (doMaster) {
+            // DO task: Combine DO products with actual quantities using product.id
+            const combinedProducts = validDoProducts.map((doProduct) => {
+              const actualProduct = submissionProducts.find((sp) => sp.product_id === doProduct.product.id)
+              const actualQuantity = actualProduct ? actualProduct.quantity : null
+              return {
+                ...doProduct,
+                actual_quantity: actualQuantity,
+                tonnage_actual: actualQuantity ? actualQuantity * doProduct.product.unit_weight / 1000 : 0,
+              }
+            })
+            setProducts(combinedProducts)
+          } else {
+            // Simple task: display submission products directly
+            const simpleEntries: SimpleProductEntry[] = submissionProducts.map((sp) => {
+              const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product
+              return {
+                product_id: sp.product_id,
+                quantity: sp.quantity,
+                product_name: prod?.name ?? "Unknown",
+                unit: prod?.unit ?? "",
+                unit_weight: prod?.unit_weight ?? 0,
+              }
+            })
+            setSimpleProducts(simpleEntries)
+          }
         } else {
-          setProducts(validDoProducts)
+          if (doMaster) setProducts(validDoProducts)
         }
       } else {
         // No submission yet, just show DO quantities
-        setProducts(validDoProducts)
+        if (doMaster) setProducts(validDoProducts)
       }
 
       // Fetch snapshots and assigned loaders
@@ -602,7 +642,7 @@ export default function LoadingDetailsContent() {
               <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
                 <ArrowLeft className="h-5 w-5" />
               </Link>
-              <h1 className="text-xl font-semibold text-gray-900 whitespace-nowrap">Loading Details</h1>
+              <h1 className="text-xl font-semibold text-gray-900 whitespace-nowrap">{taskTypeLabel} Details</h1>
               {/* {submission && (
               <Badge className="bg-green-100 text-green-800 hover:bg-green-100 ml-2">
                 <CheckCircle className="h-3 w-3 mr-1" />
@@ -624,16 +664,18 @@ export default function LoadingDetailsContent() {
                   <div>
                     <Label className="text-gray-500 text-xs">DO Date</Label>
                     <p className="text-sm font-medium">
-                      {new Date(taskData.do_master.do_date).toLocaleDateString("en-US", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {taskData.do_master
+                        ? new Date(taskData.do_master.do_date).toLocaleDateString("en-US", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })
+                        : "—"}
                     </p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">DO No</Label>
-                    <p className="text-sm font-medium">{taskData.do_master.do_number}</p>
+                    <p className="text-sm font-medium">{taskData.do_master?.do_number ?? "—"}</p>
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">Loading Date</Label>
@@ -648,7 +690,9 @@ export default function LoadingDetailsContent() {
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">Vehicle No</Label>
-                    <p className="text-sm font-medium">{taskData.do_master.vehicle_no}</p>
+                    <p className="text-sm font-medium">
+                      {taskData.do_master?.vehicle_no ?? taskData.description ?? "—"}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -704,7 +748,7 @@ export default function LoadingDetailsContent() {
                   </div>
                   <div>
                     <Label className="text-gray-500 text-xs">Bay No</Label>
-                    <p className="text-sm font-medium">{taskData.bay_number}</p>
+                    <p className="text-sm font-medium">{taskData.bay_number ?? "—"}</p>
                   </div>
                 </div>
               </div>
@@ -764,105 +808,152 @@ export default function LoadingDetailsContent() {
 
             {/* Products Table */}
             <div className="mb-6 sm:mb-8">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
-                <h2 className="text-lg font-medium flex items-center gap-2 mb-2 sm:mb-0">
-                  <Package className="h-5 w-5" />
-                  Product Details
-                </h2>
-                <div className="bg-white/70 backdrop-blur-xl rounded-2xl p-4 shadow-xl border border-white/50">
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="text-gray-600">Loaded / Required:</span>
-                      <span className="font-bold text-gray-900">
-                        {submission && <span className="text-green-700">{totalActualTonnage.toFixed(2)} T</span>}
-                        {!submission && <span className="text-gray-500">Pending</span>}
-                        {" / "}
-                        <span className="text-blue-700">{totalDoTonnage.toFixed(2)} T</span>
-                      </span>
+              {/* ── Simple task view (no DO) ── */}
+              {!taskData.do_master ? (
+                <div>
+                  <h2 className="text-lg font-medium flex items-center gap-2 mb-4">
+                    <Package className="h-5 w-5" />
+                    Products {isUnloadingTask ? 'Unloaded' : 'Loaded'}
+                  </h2>
+                  {simpleProducts.length > 0 ? (
+                    <div className="border rounded-md overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b bg-gray-50">
+                            <th className="px-4 py-3 text-left font-medium text-gray-500">Product</th>
+                            <th className="px-4 py-3 text-center font-medium text-gray-500">Quantity</th>
+                            <th className="px-4 py-3 text-center font-medium text-gray-500">Tonnage (T)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {simpleProducts.map((sp, index) => {
+                            const tonnage = (sp.quantity * sp.unit_weight) / 1000
+                            return (
+                              <tr key={sp.product_id} className={index < simpleProducts.length - 1 ? "border-b hover:bg-gray-25" : "hover:bg-gray-25"}>
+                                <td className="px-4 py-3 font-medium">{sp.product_name}</td>
+                                <td className="px-4 py-3 text-center">{sp.quantity} {sp.unit}</td>
+                                <td className="px-4 py-3 text-center text-green-700 font-semibold">{tonnage.toFixed(3)}</td>
+                              </tr>
+                            )
+                          })}
+                          {/* Totals row */}
+                          <tr className="border-t bg-gray-50 font-semibold">
+                            <td className="px-4 py-3 text-gray-700">Total</td>
+                            <td className="px-4 py-3 text-center text-gray-700">
+                              {simpleProducts.reduce((s, p) => s + p.quantity, 0)}
+                            </td>
+                            <td className="px-4 py-3 text-center text-green-700">
+                              {simpleProducts.reduce((s, p) => s + (p.quantity * p.unit_weight) / 1000, 0).toFixed(3)} T
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
-                    {submission && Math.abs(totalActualTonnage - totalDoTonnage) > 0.01 && (
-                      <div className="flex justify-between items-center text-sm">
-                        <span className="text-gray-600">Variance:</span>
-                        <span
-                          className={`font-bold ${totalActualTonnage > totalDoTonnage ? "text-orange-700" : "text-red-700"
-                            }`}
-                        >
-                          {totalActualTonnage > totalDoTonnage ? "+" : ""}
-                          {(totalActualTonnage - totalDoTonnage).toFixed(2)} T
-                        </span>
+                  ) : (
+                    <p className="text-sm text-gray-500 italic">No product data saved for this task.</p>
+                  )}
+                </div>
+              ) : (
+                // ── DO-based task view ──
+                <div>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
+                    <h2 className="text-lg font-medium flex items-center gap-2 mb-2 sm:mb-0">
+                      <Package className="h-5 w-5" />
+                      Product Details
+                    </h2>
+                    <div className="bg-white/70 backdrop-blur-xl rounded-2xl p-4 shadow-xl border border-white/50">
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-gray-600">Loaded / Required:</span>
+                          <span className="font-bold text-gray-900">
+                            {submission && <span className="text-green-700">{totalActualTonnage.toFixed(2)} T</span>}
+                            {!submission && <span className="text-gray-500">Pending</span>}
+                            {" / "}
+                            <span className="text-blue-700">{totalDoTonnage.toFixed(2)} T</span>
+                          </span>
+                        </div>
+                        {submission && Math.abs(totalActualTonnage - totalDoTonnage) > 0.01 && (
+                          <div className="flex justify-between items-center text-sm">
+                            <span className="text-gray-600">Variance:</span>
+                            <span
+                              className={`font-bold ${totalActualTonnage > totalDoTonnage ? "text-orange-700" : "text-red-700"
+                                }`}
+                            >
+                              {totalActualTonnage > totalDoTonnage ? "+" : ""}
+                              {(totalActualTonnage - totalDoTonnage).toFixed(2)} T
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
+                  </div>
+                  <div className="border rounded-md overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b bg-gray-50">
+                          <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Product</th>
+                          <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
+                            <div className="flex flex-col">
+                              <span>Quantity</span>
+                              <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
+                            </div>
+                          </th>
+                          <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
+                            <div className="flex flex-col">
+                              <span>Tonnage</span>
+                              <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
+                            </div>
+                          </th>
+                          <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {products.map((product, index) => {
+                          const status = getQuantityStatus(product.do_quantity, product.actual_quantity)
+                          return (
+                            <tr
+                              key={product.id}
+                              className={index < products.length - 1 ? "border-b hover:bg-gray-25" : "hover:bg-gray-25"}
+                            >
+                              <td className="px-4 py-3 font-medium">{product.product.name}</td>
+                              <td className="px-4 py-3 text-center">
+                                {renderRatio(product.actual_quantity, product.do_quantity, product.product.unit)}
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                {renderRatio(product.tonnage_actual, product.tonnage_do, "T")}
+                              </td>
+                              <td className="px-4 py-3">{getStatusBadge(status)}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {/* Legend */}
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-500">
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-blue-50 border border-blue-200 rounded"></div>
+                      <span>Original DO</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-green-50 border border-green-200 rounded"></div>
+                      <span>Perfect Match</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-red-50 border border-red-200 rounded"></div>
+                      <span>Shortage</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-orange-50 border border-orange-200 rounded"></div>
+                      <span>Excess</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-gray-100 border border-gray-200 rounded"></div>
+                      <span>Pending</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="border rounded-md overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-gray-50">
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Product</th>
-                      <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
-                        <div className="flex flex-col">
-                          <span>Quantity</span>
-                          <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
-                        </div>
-                      </th>
-                      {/* <th className="px-4 py-3 text-left font-medium text-gray-500">Unit</th> */}
-                      <th className="px-4 py-3 text-center font-medium text-gray-500 w-[25%]">
-                        <div className="flex flex-col">
-                          <span>Tonnage</span>
-                          <span className="text-xs text-gray-600 font-normal">(Loaded/Required)</span>
-                        </div>
-                      </th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 w-[25%]">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.map((product, index) => {
-                      const status = getQuantityStatus(product.do_quantity, product.actual_quantity)
-                      return (
-                        <tr
-                          key={product.id}
-                          className={index < products.length - 1 ? "border-b hover:bg-gray-25" : "hover:bg-gray-25"}
-                        >
-                          <td className="px-4 py-3 font-medium">{product.product.name}</td>
-                          {/* Quantity (Loaded/Required) */}
-                          <td className="px-4 py-3 text-center">
-                            {renderRatio(product.actual_quantity, product.do_quantity, product.product.unit)}
-                          </td>
-                          {/* Tonnage (Loaded/Required) */}
-                          <td className="px-4 py-3 text-center">
-                            {renderRatio(product.tonnage_actual, product.tonnage_do, "T")}
-                          </td>
-                          <td className="px-4 py-3">{getStatusBadge(status)}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {/* Legend */}
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-500">
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-blue-50 border border-blue-200 rounded"></div>
-                  <span>Original DO</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-green-50 border border-green-200 rounded"></div>
-                  <span>Perfect Match</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-red-50 border border-red-200 rounded"></div>
-                  <span>Shortage</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-orange-50 border border-orange-200 rounded"></div>
-                  <span>Excess</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 bg-gray-100 border border-gray-200 rounded"></div>
-                  <span>Pending</span>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Loading Progress Snapshots - Grouped by Product */}
@@ -936,16 +1027,16 @@ export default function LoadingDetailsContent() {
               </div>
             )}
 
-            {/* Enhanced Submission Details - Now Toggleable */}
-            {submission && timingAnalysis && (
+            {/* Task Summary - simplified data-input summary for simple tasks */}
+            {submission && (
               <div className="mb-6 sm:mb-8">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-medium flex items-center gap-2">
                     <CheckCircle className="h-5 w-5 text-green-600" />
-                    Task Completion Summary
+                    Task Summary
                   </h2>
                   <Button
-                    variant="secondary" // Consistent styling with timeline button
+                    variant="secondary"
                     size="sm"
                     onClick={() => setShowSubmissionSummary(!showSubmissionSummary)}
                     className="text-sm"
@@ -960,120 +1051,172 @@ export default function LoadingDetailsContent() {
                         <div className="bg-green-100 p-2 rounded-full">
                           <CheckCircle className="h-5 w-5 text-green-600" />
                         </div>
-                        <span>Submission Overview</span> {/* Changed title for clarity */}
-                        <div className="mt-2 sm:mt-0">{getTimingBadge(timingAnalysis.status)}</div>
+                        <span>{taskTypeLabel} Completed</span>
+                        <Badge className="bg-green-100 text-green-800 hover:bg-green-100 mt-1 sm:mt-0">
+                          <CheckCircle className="h-3 w-3 mr-1" /> Done
+                        </Badge>
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="p-4 sm:p-6">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-                        {/* Left Column */}
-                        <div className="space-y-6">
-                          {/* Timing Analysis */}
+                      {/* Simple task summary - just show the data that was entered */}
+                      {!taskData.do_master ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
                           <div className="space-y-3">
                             <div className="flex items-center gap-2">
                               <Clock className="h-4 w-4 text-gray-500" />
-                              <span className="text-sm font-medium text-gray-700">Timing Analysis</span>
-                            </div>
-                            <div className="bg-white border border-gray-200 rounded-lg p-4">
-                              <div className="text-center">
-                                <div
-                                  className={`text-2xl font-bold mb-1 ${timingAnalysis.status === "early"
-                                    ? "text-blue-600"
-                                    : timingAnalysis.status === "on-time"
-                                      ? "text-green-600"
-                                      : "text-red-600"
-                                    }`}
-                                >
-                                  {timingAnalysis.timeDifference}
-                                </div>
-                                <div className="text-xs text-gray-500">
-                                  {timingAnalysis.status === "early"
-                                    ? "Ahead of schedule"
-                                    : timingAnalysis.status === "on-time"
-                                      ? "Perfect timing"
-                                      : "Behind schedule"}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Submission Info */}
-                          <div className="space-y-3">
-                            <div className="flex items-center gap-2">
-                              <Package className="h-4 w-4 text-gray-500" />
-                              <span className="text-sm font-medium text-gray-700">Submission Info</span>
+                              <span className="text-sm font-medium text-gray-700">Time Details</span>
                             </div>
                             <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
                               <div>
-                                <span className="text-gray-600">Submitted At:</span>
+                                <span className="text-gray-600">Start Time:</span>
                                 <p className="font-medium text-gray-900">
-                                  {new Date(submission.submit_time).toLocaleString("en-US", {
-                                    day: "numeric",
-                                    month: "short",
-                                    year: "numeric",
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                    hour12: true,
+                                  {new Date(taskData.planned_start_time).toLocaleString("en-IN", {
+                                    day: "numeric", month: "short", year: "numeric",
+                                    hour: "numeric", minute: "2-digit", hour12: true,
+                                    timeZone: "Asia/Kolkata",
                                   })}
                                 </p>
                               </div>
                               <div>
-                                <span className="text-gray-600">Planned End:</span>
+                                <span className="text-gray-600">End Time:</span>
                                 <p className="font-medium text-gray-900">
-                                  {new Date(taskData.planned_end_time).toLocaleString("en-US", {
-                                    day: "numeric",
-                                    month: "short",
-                                    year: "numeric",
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                    hour12: true,
+                                  {new Date(taskData.planned_end_time).toLocaleString("en-IN", {
+                                    day: "numeric", month: "short", year: "numeric",
+                                    hour: "numeric", minute: "2-digit", hour12: true,
+                                    timeZone: "Asia/Kolkata",
                                   })}
+                                </p>
+                              </div>
+                              <div>
+                                <span className="text-gray-600">Duration:</span>
+                                <p className="font-medium text-gray-900">
+                                  {(() => {
+                                    const diffMs = new Date(taskData.planned_end_time).getTime() - new Date(taskData.planned_start_time).getTime()
+                                    const mins = Math.round(diffMs / 60000)
+                                    return mins >= 60 ? `${Math.floor(mins/60)}h ${mins%60}m` : `${mins}m`
+                                  })()}
                                 </p>
                               </div>
                             </div>
                           </div>
-                        </div>
-
-                        {/* Right Column: Performance Metrics */}
-                        <div className="space-y-3">
-                          <div className="flex items-center gap-2">
-                            <TrendingUp className="h-4 w-4 text-gray-500" />
-                            <span className="text-sm font-medium text-gray-700">Performance</span>
-                          </div>
-                          <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
-                            <div>
-                              <span className="text-gray-600">Total Products:</span>
-                              <p className="font-medium text-gray-900">{products.length} items</p>
+                          <div className="space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Package className="h-4 w-4 text-gray-500" />
+                              <span className="text-sm font-medium text-gray-700">Cargo Summary</span>
                             </div>
-                            <div>
-                              <span className="text-gray-600">Tonnage Accuracy:</span>
-                              <p className="font-medium text-gray-900">
-                                {totalDoTonnage === totalActualTonnage ? (
-                                  <span className="text-green-600">100% Match</span>
-                                ) : (
-                                  <span
-                                    className={totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}
-                                  >
-                                    {((totalActualTonnage / totalDoTonnage) * 100).toFixed(1)}%
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="text-gray-600">Efficiency:</span>
-                              <p className="font-medium text-gray-900">
-                                {timingAnalysis.status === "early" ? (
-                                  <span className="text-blue-600">Excellent</span>
-                                ) : timingAnalysis.status === "on-time" ? (
-                                  <span className="text-green-600">Good</span>
-                                ) : (
-                                  <span className="text-red-600">Needs Improvement</span>
-                                )}
-                              </p>
+                            <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
+                              <div>
+                                <span className="text-gray-600">Total Products:</span>
+                                <p className="font-medium text-gray-900">{simpleProducts.length} item{simpleProducts.length !== 1 ? 's' : ''}</p>
+                              </div>
+                              <div>
+                                <span className="text-gray-600">Total Qty:</span>
+                                <p className="font-medium text-gray-900">
+                                  {simpleProducts.reduce((s, p) => s + p.quantity, 0)} units
+                                </p>
+                              </div>
+                              <div>
+                                <span className="text-gray-600">Total Weight:</span>
+                                <p className="font-medium text-green-700">
+                                  {simpleProducts.reduce((s, p) => s + (p.quantity * p.unit_weight) / 1000, 0).toFixed(3)} T
+                                </p>
+                              </div>
+                              <div>
+                                <span className="text-gray-600">Team Members:</span>
+                                <p className="font-medium text-gray-900">{assignedLoaders.length} loader{assignedLoaders.length !== 1 ? 's' : ''}</p>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
+                      ) : (
+                        // DO task: show timing analysis + performance
+                        timingAnalysis && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+                            <div className="space-y-6">
+                              <div className="space-y-3">
+                                <div className="flex items-center gap-2">
+                                  <Clock className="h-4 w-4 text-gray-500" />
+                                  <span className="text-sm font-medium text-gray-700">Timing Analysis</span>
+                                </div>
+                                <div className="bg-white border border-gray-200 rounded-lg p-4">
+                                  <div className="text-center">
+                                    <div className={`text-2xl font-bold mb-1 ${
+                                      timingAnalysis.status === "early" ? "text-blue-600"
+                                      : timingAnalysis.status === "on-time" ? "text-green-600"
+                                      : "text-red-600"
+                                    }`}>
+                                      {timingAnalysis.timeDifference}
+                                    </div>
+                                    <div className="text-xs text-gray-500">
+                                      {timingAnalysis.status === "early" ? "Ahead of schedule"
+                                        : timingAnalysis.status === "on-time" ? "Perfect timing"
+                                        : "Behind schedule"}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="space-y-3">
+                                <div className="flex items-center gap-2">
+                                  <Package className="h-4 w-4 text-gray-500" />
+                                  <span className="text-sm font-medium text-gray-700">Submission Info</span>
+                                </div>
+                                <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
+                                  <div>
+                                    <span className="text-gray-600">Submitted At:</span>
+                                    <p className="font-medium text-gray-900">
+                                      {new Date(submission.submit_time).toLocaleString("en-US", {
+                                        day: "numeric", month: "short", year: "numeric",
+                                        hour: "numeric", minute: "2-digit", hour12: true,
+                                      })}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span className="text-gray-600">Planned End:</span>
+                                    <p className="font-medium text-gray-900">
+                                      {new Date(taskData.planned_end_time).toLocaleString("en-US", {
+                                        day: "numeric", month: "short", year: "numeric",
+                                        hour: "numeric", minute: "2-digit", hour12: true,
+                                      })}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="space-y-3">
+                              <div className="flex items-center gap-2">
+                                <TrendingUp className="h-4 w-4 text-gray-500" />
+                                <span className="text-sm font-medium text-gray-700">Performance</span>
+                              </div>
+                              <div className="space-y-2 text-sm bg-white border border-gray-200 rounded-lg p-4">
+                                <div>
+                                  <span className="text-gray-600">Total Products:</span>
+                                  <p className="font-medium text-gray-900">{products.length} items</p>
+                                </div>
+                                <div>
+                                  <span className="text-gray-600">Tonnage Accuracy:</span>
+                                  <p className="font-medium text-gray-900">
+                                    {totalDoTonnage === totalActualTonnage ? (
+                                      <span className="text-green-600">100% Match</span>
+                                    ) : (
+                                      <span className={totalActualTonnage > totalDoTonnage ? "text-orange-600" : "text-red-600"}>
+                                        {((totalActualTonnage / totalDoTonnage) * 100).toFixed(1)}%
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className="text-gray-600">Efficiency:</span>
+                                  <p className="font-medium text-gray-900">
+                                    {timingAnalysis.status === "early" ? <span className="text-blue-600">Excellent</span>
+                                      : timingAnalysis.status === "on-time" ? <span className="text-green-600">Good</span>
+                                      : <span className="text-red-600">Needs Improvement</span>}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -1110,37 +1253,30 @@ export default function LoadingDetailsContent() {
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation - Supervisor: All/Pending/Active/Completed */}
+      {/* Mobile Bottom Navigation - Supervisor: 3-tab with Loading + Unloading */}
       {!isWareHouseIncharge && !isViewer && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
           <div className="flex justify-around items-center max-w-full mx-auto gap-1">
             <Link
-              href="/dashboard?tab=all"
-              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            >
-              <Package className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">All</span>
-            </Link>
-            <Link
-              href="/dashboard?tab=pending"
-              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-            >
-              <Clock className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">Pending</span>
-            </Link>
-            <Link
-              href="/dashboard?tab=active"
-              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              href="/simple-loading-task"
+              className="flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[70px] bg-purple-600 text-white shadow-lg"
             >
               <PlayCircle className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">Active</span>
+              <span className="text-[9px] font-medium leading-tight">Loading</span>
             </Link>
             <Link
-              href="/dashboard?tab=completed"
-              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
+              href="/simple-unloading-task"
+              className="flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[70px] bg-orange-600 text-white shadow-lg"
+            >
+              <PlayCircle className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight">Unloading</span>
+            </Link>
+            <Link
+              href="/dashboard"
+              className="flex flex-col items-center py-2 px-3 rounded-2xl transition-all duration-300 min-w-[70px] bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg"
             >
               <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">Completed</span>
+              <span className="text-[9px] font-medium leading-tight">History</span>
             </Link>
           </div>
         </div>

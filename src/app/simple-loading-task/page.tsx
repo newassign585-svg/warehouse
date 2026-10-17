@@ -3,7 +3,7 @@
 import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
-  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2,
+  ArrowLeft, X, Plus, Users, Clock, CheckCircle, Truck, Package, Trash2, MapPin,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -52,7 +52,25 @@ interface Loader {
   current_task_id?: number | null
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Format a date string or Date to Indian format dd/mm/yyyy */
+const toIndianDate = (iso: string | Date): string => {
+  const d = typeof iso === "string" ? new Date(iso) : iso
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    timeZone: "Asia/Kolkata",
+  })
+}
+
+/** Format an ISO datetime to Indian time HH:MM AM/PM */
+const toIndianTime = (iso: string): string =>
+  new Date(iso).toLocaleTimeString("en-IN", {
+    hour: "2-digit", minute: "2-digit", hour12: true,
+    timeZone: "Asia/Kolkata",
+  })
+
+// ─── Inner content (needs Suspense because Sidebar uses useSearchParams) ──────
 
 function SimpleLoadingTaskContent() {
   const { user } = useUser()
@@ -65,6 +83,12 @@ function SimpleLoadingTaskContent() {
   // ── Vehicle ────────────────────────────────────────────────────────────────
   const [vehicleNo, setVehicleNo] = useState("")
   const [vehicleError, setVehicleError] = useState("")
+
+  // ── Bay ────────────────────────────────────────────────────────────────────
+  const [bayNumber, setBayNumber] = useState("")
+
+  // ── Loading Date ───────────────────────────────────────────────────────────
+  const [loadingDate, setLoadingDate] = useState(currentDate)
 
   // ── Times ──────────────────────────────────────────────────────────────────
   const [startDate, setStartDate] = useState(currentDate)
@@ -80,7 +104,7 @@ function SimpleLoadingTaskContent() {
 
   const totalWeightTonnes = products.reduce((sum, p) => sum + (p.total_weight || 0), 0) / 1000
 
-  // ── Loaders — same state pattern as loading-form-content.tsx ───────────────
+  // ── Loaders ────────────────────────────────────────────────────────────────
   const [loaders, setLoaders] = useState<Loader[]>([])
   const [selectedLoaders, setSelectedLoaders] = useState<Loader[]>([])
   const [loadersLoading, setLoadersLoading] = useState(false)
@@ -90,7 +114,7 @@ function SimpleLoadingTaskContent() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUserId, setDbUserId] = useState<number | null>(null)
 
-  // ── fetchDbUser — identical to loading-form-content.tsx ───────────────────
+  // ── fetchDbUser ────────────────────────────────────────────────────────────
   const fetchDbUser = useCallback(async () => {
     if (!user) return
     const { data, error } = await supabase.from("users").select("*").eq("auth_id", user.id).single()
@@ -122,7 +146,7 @@ function SimpleLoadingTaskContent() {
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
 
-  // ── fetchLoaders — IDENTICAL to loading-form-content.tsx ─────────────────
+  // ── fetchLoaders ───────────────────────────────────────────────────────────
   const fetchLoaders = useCallback(async () => {
     setLoadersLoading(true)
     const { data, error } = await supabase
@@ -133,10 +157,8 @@ function SimpleLoadingTaskContent() {
       .is("current_task_id", null)
       .order("name")
     if (error) {
-      console.log("Error fetching available loaders:", error)
       toast.error("Failed to load available team members")
     } else {
-      console.log("Available loaders fetched:", data?.length)
       setLoaders(data || [])
     }
     setLoadersLoading(false)
@@ -144,15 +166,8 @@ function SimpleLoadingTaskContent() {
 
   useEffect(() => {
     fetchLoaders()
-
-    // Listen for loader status changes and refresh — identical to loading-form-content.tsx
-    const handleLoaderStatusChange = (event: Event) => {
-      console.log("Loader status change event received:", event.type, (event as CustomEvent).detail)
-      fetchLoaders()
-    }
-
+    const handleLoaderStatusChange = () => fetchLoaders()
     dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
-
     return () => {
       dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
     }
@@ -165,16 +180,13 @@ function SimpleLoadingTaskContent() {
     setVehicleNo(formatted)
   }
 
-  // ── Product table helpers (mirrors create-do/page.tsx exactly) ─────────────
+  // ── Product helpers ────────────────────────────────────────────────────────
   const addProductRow = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
     setProducts((prev) => [
       ...prev,
       { id: newId, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 },
     ])
-    setTimeout(() => {
-      document.querySelector(`tr[data-product-id="${newId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" })
-    }, 100)
   }
 
   const removeProductRow = (id: number) => {
@@ -205,7 +217,7 @@ function SimpleLoadingTaskContent() {
     }
   }
 
-  // ── Loader helpers — identical to loading-form-content.tsx ────────────────
+  // ── Loader helpers ─────────────────────────────────────────────────────────
   const addLoader = (loader: Loader) => {
     if (!selectedLoaders.find((l) => l.id === loader.id)) {
       setSelectedLoaders([...selectedLoaders, loader])
@@ -232,6 +244,8 @@ function SimpleLoadingTaskContent() {
     const vErr = getVehicleValidationError(cleanVehicle)
     if (vErr) { setVehicleError(vErr); toast.error(`Invalid vehicle number: ${vErr}`); return }
 
+    if (!bayNumber) { toast.error("Please select a bay"); return }
+
     const validProducts = products.filter((p) => p.productCode && p.quantity)
     if (validProducts.length === 0) { toast.error("Please add at least one product with quantity"); return }
 
@@ -248,17 +262,17 @@ function SimpleLoadingTaskContent() {
     let loadingTaskId: number | null = null
 
     try {
-      // Step 1: Create loading task — vehicle stored in `description` (no vehicle_no column)
+      // Step 1: Create loading task
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
-          loading_date: startDate,
+          loading_date: loadingDate,  // use the chosen loading date
           planned_start_time: startISO,
           planned_end_time: endISO,
           is_active: false,          // immediately completed
           supervisor_id: dbUserId,
-          bay_number: null,
-          description: cleanVehicle,
+          bay_number: bayNumber,     // ✅ save selected bay
+          description: cleanVehicle, // vehicle stored here for simple tasks
           do_id: null,
         }])
         .select("id")
@@ -267,7 +281,7 @@ function SimpleLoadingTaskContent() {
       if (taskError) throw new Error(`Failed to create loading task: ${taskError.message}`)
       loadingTaskId = taskData.id
 
-      // Step 2: Assign loaders — "active" is the only valid status per DB CHECK constraint
+      // Step 2: Assign loaders
       const loaderAssignments = selectedLoaders.map((l) => ({
         loading_task_id: loadingTaskId,
         loader_id: l.id,
@@ -279,7 +293,6 @@ function SimpleLoadingTaskContent() {
         .insert(loaderAssignments)
 
       if (assignError) {
-        console.error("Loader assignment error:", assignError.message)
         toast.error(`Warning: loader assignment failed — ${assignError.message}`, { duration: 6000 })
       }
 
@@ -289,21 +302,61 @@ function SimpleLoadingTaskContent() {
         .join(", ")
       const totalQty = validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
       const totalWtT = validProducts.reduce((s, p) => s + p.total_weight, 0) / 1000
-      const remark = `Vehicle: ${cleanVehicle} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Products: ${productSummary}`
+      const remark = `Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Products: ${productSummary}`
 
-      // Step 4: Create submission — marks the task as completed
-      const { error: submissionError } = await supabase
+      // Step 4: Create submission — marks task as completed
+      const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
         .insert([{
           loading_task_id: loadingTaskId,
           submit_time: endISO,
           remark,
         }])
+        .select("id")
+        .single()
 
       if (submissionError) throw new Error(`Failed to save completion record: ${submissionError.message}`)
 
+      // Step 5: Save submission products so the details page can display them properly
+      if (submissionData?.id) {
+        const submissionProducts = validProducts.map((p) => ({
+          loading_task_submission_id: submissionData.id,
+          product_id: Number(p.productCode), // product_code is the product id here
+          quantity: Number(p.quantity),
+        }))
+        // Fetch product IDs by code first (productCode is the product_code field)
+        const productCodes = validProducts.map((p) => p.productCode)
+        const { data: productRows } = await supabase
+          .from("product")
+          .select("id, product_code")
+          .in("product_code", productCodes)
+
+        if (productRows && productRows.length > 0) {
+          const submissionProds = validProducts
+            .map((p) => {
+              const matched = productRows.find((r) => r.product_code === p.productCode)
+              if (!matched) return null
+              return {
+                loading_task_submission_id: submissionData.id,
+                product_id: matched.id,
+                quantity: Number(p.quantity),
+              }
+            })
+            .filter(Boolean)
+
+          if (submissionProds.length > 0) {
+            const { error: spError } = await supabase
+              .from("loading_task_submission_products")
+              .insert(submissionProds)
+            if (spError) {
+              console.error("Failed to save submission products:", spError.message)
+            }
+          }
+        }
+      }
+
       toast.success("Loading task saved!", {
-        description: `Vehicle ${cleanVehicle} — ${totalWtT.toFixed(2)}T, ${validProducts.length} product(s). Marked Completed.`,
+        description: `Vehicle ${cleanVehicle} · Bay ${bayNumber} · ${totalWtT.toFixed(2)}T · Marked Completed.`,
       })
 
       setTimeout(() => router.push("/dashboard?tab=completed"), 1200)
@@ -321,257 +374,405 @@ function SimpleLoadingTaskContent() {
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <div className="flex-1 min-h-screen bg-gray-50 p-4 pb-24 md:pb-4">
-        <div className="max-w-3xl mx-auto">
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+      <div className="flex-1 min-h-screen bg-gray-50 pb-24 md:pb-6">
 
-            {/* Header */}
-            <div className="flex items-center gap-3 border-b border-gray-200 px-6 py-4">
-              <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
-                <ArrowLeft className="h-5 w-5" />
-              </Link>
-              <Truck className="h-5 w-5 text-blue-600" />
-              <h1 className="text-xl font-semibold text-gray-900">Loading Task</h1>
-            </div>
-
-            <div className="p-6">
-              <form onSubmit={handleSubmit} className="space-y-6">
-
-                {/* Vehicle Number */}
-                <div>
-                  <Label htmlFor="vehicleNo">Vehicle Number *</Label>
-                  <Input
-                    id="vehicleNo"
-                    value={vehicleNo}
-                    onChange={(e) => handleVehicleChange(e.target.value)}
-                    placeholder="MH 12 AB 1234"
-                    required
-                    disabled={isSubmitting}
-                    className={vehicleError ? "border-red-500" : ""}
-                    maxLength={13}
-                  />
-                  {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
-                </div>
-
-                {/* Products Table */}
-                <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-base font-medium text-gray-900 flex items-center gap-2">
-                      <Package className="h-4 w-4" /> Products *
-                    </h3>
-                    {totalWeightTonnes > 0 && (
-                      <span className="text-sm font-semibold text-blue-700 bg-blue-50 px-3 py-1 rounded-full">
-                        Total: {totalWeightTonnes.toFixed(2)} T
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="border border-gray-200 rounded-lg overflow-x-auto">
-                    <table className="w-full min-w-[620px]">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Type</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Weight (T)</th>
-                          <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Del</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-200">
-                        {products.map((product) => (
-                          <tr key={product.id} data-product-id={product.id} className="hover:bg-gray-50">
-                            <td className="px-4 py-3">
-                              <Select
-                                value={product.productCode}
-                                onValueChange={(v) => updateProduct(product.id, "productCode", v)}
-                                disabled={isSubmitting}
-                              >
-                                <SelectTrigger className="w-full">
-                                  <SelectValue placeholder="Select product" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {productOptions.map((opt) => (
-                                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input value={product.productName} disabled className="bg-gray-50 text-gray-600" placeholder="Auto-filled" />
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input value={product.unit} disabled className="bg-gray-50 text-gray-600" placeholder="Auto-filled" />
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input
-                                type="number" min="1"
-                                value={product.quantity}
-                                onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                                placeholder="0" disabled={isSubmitting}
-                              />
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input
-                                value={product.total_weight ? (product.total_weight / 1000).toFixed(2) : "0.00"}
-                                disabled className="bg-gray-50 text-gray-600" placeholder="Auto-calc"
-                              />
-                            </td>
-                            <td className="px-4 py-3 text-center">
-                              {products.length > 1 && (
-                                <Button type="button" variant="ghost" size="sm"
-                                  onClick={() => removeProductRow(product.id)} disabled={isSubmitting}
-                                  className="text-red-500 hover:text-red-700 hover:bg-red-50">
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="mt-3 flex justify-center">
-                    <Button type="button" variant="outline" size="sm" onClick={addProductRow} disabled={isSubmitting}>
-                      <Plus className="h-4 w-4 mr-1" /> Add Row
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Start Time */}
-                <div>
-                  <Label className="flex items-center gap-1 mb-2">
-                    <Clock className="h-4 w-4 text-gray-500" /> Loading Start Time *
-                  </Label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required disabled={isSubmitting} />
-                    <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required disabled={isSubmitting} />
-                  </div>
-                </div>
-
-                {/* End Time */}
-                <div>
-                  <Label className="flex items-center gap-1 mb-2">
-                    <CheckCircle className="h-4 w-4 text-gray-500" /> Loading End Time *
-                  </Label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required disabled={isSubmitting} />
-                    <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required disabled={isSubmitting} />
-                  </div>
-                </div>
-
-                {/* Team Members — identical structure to loading-form-content.tsx */}
-                <div>
-                  <Label className="flex items-center gap-2">
-                    <Users className="h-4 w-4" />
-                    Select Team Members <span className="text-red-500">*</span>
-                  </Label>
-                  <div className="mt-2 space-y-2">
-                    {selectedLoaders.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {selectedLoaders.map((loader) => (
-                          <Badge key={loader.id} variant="secondary" className="flex items-center gap-2 px-3 py-1">
-                            <Avatar className="h-5 w-5">
-                              <AvatarFallback className="text-xs">{getInitials(loader.name)}</AvatarFallback>
-                            </Avatar>
-                            <span className="text-sm">{loader.name}</span>
-                            <button type="button" onClick={() => removeLoader(loader.id)}
-                              className="ml-1 hover:bg-gray-200 rounded-full p-0.5" disabled={isSubmitting}>
-                              <X className="h-3 w-3" />
-                            </button>
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setShowLoaderSelector(!showLoaderSelector)}
-                      disabled={isSubmitting || loadersLoading}
-                      className="w-full justify-center"
-                    >
-                      <Plus className="h-4 w-4 mr-2" />
-                      {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
-                    </Button>
-
-                    {showLoaderSelector && (
-                      <Card className="border-2 border-blue-200">
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm">Available Team Members</CardTitle>
-                        </CardHeader>
-                        <CardContent className="pt-0">
-                          <ScrollArea className="h-48">
-                            {loadersLoading ? (
-                              <div className="flex items-center justify-center p-4">
-                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600" />
-                                <span className="ml-2 text-sm text-gray-600">Loading team members...</span>
-                              </div>
-                            ) : loaders.length === 0 ? (
-                              <p className="text-sm text-gray-500 text-center p-4">No team members available</p>
-                            ) : (
-                              <div className="space-y-2">
-                                {loaders
-                                  .filter((loader) => !selectedLoaders.find((sl) => sl.id === loader.id))
-                                  .map((loader) => (
-                                    <button
-                                      key={loader.id}
-                                      type="button"
-                                      onClick={() => addLoader(loader)}
-                                      className="w-full flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
-                                    >
-                                      <Avatar className="h-8 w-8">
-                                        <AvatarFallback className="text-sm">{getInitials(loader.name)}</AvatarFallback>
-                                      </Avatar>
-                                      <div className="flex-1 text-left">
-                                        <p className="text-sm font-medium">{loader.name}</p>
-                                      </div>
-                                    </button>
-                                  ))}
-                              </div>
-                            )}
-                          </ScrollArea>
-                        </CardContent>
-                      </Card>
-                    )}
-
-                    {selectedLoaders.length > 0 && (
-                      <p className="text-xs text-gray-500">{selectedLoaders.length} team member(s) selected</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Supervisor */}
-                {user && (
-                  <div className="bg-gray-50 rounded-lg px-4 py-3">
-                    <p className="text-xs text-gray-500">
-                      Supervisor: <span className="font-medium text-gray-700">{user.name}</span>
-                    </p>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="flex justify-end gap-3 pt-2 border-t border-gray-200">
-                  <Button type="button" variant="outline" onClick={() => router.push("/dashboard")} disabled={isSubmitting}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={isSubmitting || !!vehicleError}>
-                    {isSubmitting ? "Saving..." : "Save as Completed"}
-                  </Button>
-                </div>
-
-              </form>
-            </div>
-          </div>
+        {/* ── Page header ── */}
+        <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3 sticky top-0 z-10">
+          <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <Truck className="h-5 w-5 text-purple-600" />
+          <h1 className="text-lg font-semibold text-gray-900">New Loading Task</h1>
+          {/* IST date indicator */}
+          <span className="ml-auto text-xs text-gray-400 hidden sm:block">
+            {toIndianDate(new Date())}
+          </span>
         </div>
 
-        {/* Mobile nav */}
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto gap-1">
-            <Link href="/dashboard"
-              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5">
+          <form onSubmit={handleSubmit} className="space-y-5">
+
+            {/* ── Vehicle + Bay row (responsive grid) ── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Vehicle Number */}
+              <div>
+                <Label htmlFor="vehicleNo" className="text-sm font-medium text-gray-700">
+                  Vehicle Number *
+                </Label>
+                <Input
+                  id="vehicleNo"
+                  value={vehicleNo}
+                  onChange={(e) => handleVehicleChange(e.target.value)}
+                  placeholder="MH 12 AB 1234"
+                  required
+                  disabled={isSubmitting}
+                  className={`mt-1 ${vehicleError ? "border-red-500 focus-visible:ring-red-400" : ""}`}
+                  maxLength={13}
+                />
+                {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
+              </div>
+
+              {/* Bay Number */}
+              <div>
+                <Label htmlFor="bayNumber" className="text-sm font-medium text-gray-700 flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-gray-400" /> Bay Number *
+                </Label>
+                <Select value={bayNumber} onValueChange={setBayNumber} disabled={isSubmitting}>
+                  <SelectTrigger id="bayNumber" className="mt-1">
+                    <SelectValue placeholder="Select bay" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
+                      <SelectItem key={bay} value={String(bay)}>
+                        Bay {bay}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Loading Date */}
+              <div className="sm:col-span-2">
+                <Label htmlFor="loadingDate" className="text-sm font-medium text-gray-700 flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Date *
+                </Label>
+                <Input
+                  id="loadingDate"
+                  type="date"
+                  value={loadingDate}
+                  onChange={(e) => setLoadingDate(e.target.value)}
+                  required
+                  disabled={isSubmitting}
+                  className="mt-1"
+                />
+                {loadingDate && (
+                  <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(loadingDate + "T00:00")}</p>
+                )}
+              </div>
+            </div>
+
+            {/* ── Start / End Time ── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Start Time */}
+              <div className="bg-white border border-gray-200 rounded-lg p-4">
+                <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
+                  <Clock className="h-3.5 w-3.5 text-gray-400" /> Loading Start *
+                </Label>
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-xs text-gray-500 mb-1">Date (DD/MM/YYYY)</p>
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                    />
+                    {startDate && (
+                      <p className="text-xs text-purple-600 mt-1 font-medium">{toIndianDate(startDate + "T00:00")}</p>
+                    )}
+                  </div>
+                  <Input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+              </div>
+
+              {/* End Time */}
+              <div className="bg-white border border-gray-200 rounded-lg p-4">
+                <Label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-3">
+                  <CheckCircle className="h-3.5 w-3.5 text-gray-400" /> Loading End *
+                </Label>
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-xs text-gray-500 mb-1">Date (DD/MM/YYYY)</p>
+                    <Input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                    />
+                    {endDate && (
+                      <p className="text-xs text-green-600 mt-1 font-medium">{toIndianDate(endDate + "T00:00")}</p>
+                    )}
+                  </div>
+                  <Input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* ── Products — mobile-friendly cards ── */}
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+                  <Package className="h-4 w-4 text-gray-500" /> Products *
+                </h3>
+                {totalWeightTonnes > 0 && (
+                  <span className="text-sm font-semibold text-purple-700 bg-purple-50 px-3 py-1 rounded-full">
+                    Total: {totalWeightTonnes.toFixed(2)} T
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                {products.map((product, index) => (
+                  <div
+                    key={product.id}
+                    className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm"
+                  >
+                    {/* Card header */}
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                        Product {index + 1}
+                      </span>
+                      {products.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeProductRow(product.id)}
+                          disabled={isSubmitting}
+                          className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-1 transition-colors"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Product select */}
+                    <div className="mb-3">
+                      <Label className="text-xs text-gray-500 mb-1 block">Product Code</Label>
+                      <Select
+                        value={product.productCode}
+                        onValueChange={(v) => updateProduct(product.id, "productCode", v)}
+                        disabled={isSubmitting}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select product" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {productOptions.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {/* Name + Unit row */}
+                    <div className="grid grid-cols-2 gap-3 mb-3">
+                      <div>
+                        <Label className="text-xs text-gray-500 mb-1 block">Product Name</Label>
+                        <Input
+                          value={product.productName}
+                          disabled
+                          className="bg-gray-50 text-gray-600 text-sm"
+                          placeholder="Auto-filled"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-gray-500 mb-1 block">Type / Unit</Label>
+                        <Input
+                          value={product.unit}
+                          disabled
+                          className="bg-gray-50 text-gray-600 text-sm"
+                          placeholder="Auto-filled"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Quantity + Weight row */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label className="text-xs text-gray-500 mb-1 block">Quantity *</Label>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={product.quantity}
+                          onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
+                          placeholder="0"
+                          disabled={isSubmitting}
+                          className="text-sm"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-gray-500 mb-1 block">Weight (T)</Label>
+                        <Input
+                          value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
+                          disabled
+                          className="bg-gray-50 text-gray-600 text-sm font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addProductRow}
+                disabled={isSubmitting}
+                className="mt-3 w-full border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600"
+              >
+                <Plus className="h-4 w-4 mr-1" /> Add Product Row
+              </Button>
+            </div>
+
+            {/* ── Team Members ── */}
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <Label className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
+                <Users className="h-4 w-4 text-gray-500" />
+                Team Members <span className="text-red-500">*</span>
+              </Label>
+
+              {/* Selected chips */}
+              {selectedLoaders.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {selectedLoaders.map((loader) => (
+                    <Badge key={loader.id} variant="secondary" className="flex items-center gap-2 px-3 py-1.5">
+                      <Avatar className="h-5 w-5">
+                        <AvatarFallback className="text-xs bg-purple-100 text-purple-700">
+                          {getInitials(loader.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm">{loader.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeLoader(loader.id)}
+                        className="ml-1 hover:bg-gray-200 rounded-full p-0.5"
+                        disabled={isSubmitting}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowLoaderSelector(!showLoaderSelector)}
+                disabled={isSubmitting || loadersLoading}
+                className="w-full justify-center border-dashed border-gray-300 text-gray-600 hover:border-purple-400 hover:text-purple-600"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                {selectedLoaders.length === 0 ? "Add Team Members" : "Add More Members"}
+              </Button>
+
+              {showLoaderSelector && (
+                <Card className="border-2 border-purple-100 mt-3">
+                  <CardHeader className="pb-2 pt-3 px-4">
+                    <CardTitle className="text-sm text-gray-700">Available Team Members</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 px-4 pb-3">
+                    <ScrollArea className="h-44">
+                      {loadersLoading ? (
+                        <div className="flex items-center justify-center p-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600" />
+                          <span className="ml-2 text-sm text-gray-600">Loading team members...</span>
+                        </div>
+                      ) : loaders.length === 0 ? (
+                        <p className="text-sm text-gray-500 text-center p-4">No team members available</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {loaders
+                            .filter((loader) => !selectedLoaders.find((sl) => sl.id === loader.id))
+                            .map((loader) => (
+                              <button
+                                key={loader.id}
+                                type="button"
+                                onClick={() => addLoader(loader)}
+                                className="w-full flex items-center gap-3 p-2 hover:bg-purple-50 rounded-lg transition-colors text-left"
+                              >
+                                <Avatar className="h-8 w-8 flex-shrink-0">
+                                  <AvatarFallback className="text-sm bg-purple-100 text-purple-700">
+                                    {getInitials(loader.name)}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <p className="text-sm font-medium text-gray-800">{loader.name}</p>
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              )}
+
+              {selectedLoaders.length > 0 && (
+                <p className="text-xs text-gray-500 mt-2">
+                  {selectedLoaders.length} team member{selectedLoaders.length > 1 ? "s" : ""} selected
+                </p>
+              )}
+            </div>
+
+            {/* ── Supervisor chip ── */}
+            {user && (
+              <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-2">
+                <Avatar className="h-7 w-7">
+                  <AvatarFallback className="text-xs bg-blue-100 text-blue-700">
+                    {getInitials(user.name || "SV")}
+                  </AvatarFallback>
+                </Avatar>
+                <div>
+                  <p className="text-xs text-gray-500">Supervisor</p>
+                  <p className="text-sm font-medium text-gray-800">{user.name}</p>
+                </div>
+              </div>
+            )}
+
+            {/* ── Actions ── */}
+            <div className="flex gap-3 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                onClick={() => router.push("/dashboard")}
+                disabled={isSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold"
+                disabled={isSubmitting || !!vehicleError}
+              >
+                {isSubmitting ? (
+                  <span className="flex items-center gap-2">
+                    <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                    Saving…
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4" /> Save as Completed
+                  </span>
+                )}
+              </Button>
+            </div>
+
+          </form>
+        </div>
+
+        {/* ── Mobile bottom nav ── */}
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-2 shadow-2xl z-50">
+          <div className="flex justify-around items-center gap-1">
+            <Link
+              href="/dashboard"
+              className="flex flex-col items-center py-2 px-4 rounded-2xl text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-all"
+            >
               <ArrowLeft className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">Back</span>
+              <span className="text-[9px] font-medium">Back</span>
             </Link>
           </div>
         </div>
@@ -580,9 +781,15 @@ function SimpleLoadingTaskContent() {
   )
 }
 
+// ─── Page with Suspense for useSearchParams in Sidebar ────────────────────────
+
 export default function SimpleLoadingTaskPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>}>
+    <Suspense fallback={
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600" />
+      </div>
+    }>
       <SimpleLoadingTaskContent />
     </Suspense>
   )

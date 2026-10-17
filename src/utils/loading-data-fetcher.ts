@@ -462,6 +462,7 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
         planned_start_time,
         planned_end_time,
         is_active,
+        description,
         do_master:do_id (
           id,
           do_number,
@@ -478,6 +479,7 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
         loading_task_submissions (
           id,
           submit_time,
+          remark,
           loading_task_submission_products (
             quantity,
             product (
@@ -490,6 +492,10 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           status,
           assigned_at,
           unassigned_at
+        ),
+        users:supervisor_id (
+          id,
+          name
         )
       `)
 
@@ -525,6 +531,7 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           planned_start_time,
           planned_end_time,
           is_active,
+          description,
           do_master:do_id (
             id,
             do_number,
@@ -541,6 +548,7 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           loading_task_submissions (
             id,
             submit_time,
+            remark,
             loading_task_submission_products (
               quantity,
               product (
@@ -553,6 +561,10 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
             status,
             assigned_at,
             unassigned_at
+          ),
+          users:supervisor_id (
+            id,
+            name
           )
         `)
         .not("loading_task_submissions", "is", null) // Only get tasks with submissions
@@ -604,6 +616,16 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
       typedData?.map((task: AllLoadingTasksResponse) => {
         const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
         const progressSnapshots = snapshotsByTask[task.id] || []
+        // Simple task = no DO master (description field holds vehicle number)
+        const isSimpleTask = !doMaster
+        const description = task.description
+        const submissionRemark = task.loading_task_submissions?.[0]?.remark ?? null
+
+        // Supervisor name from joined users
+        const supervisorUser = task.users
+        const supervisorName = supervisorUser
+          ? Array.isArray(supervisorUser) ? (supervisorUser[0]?.name ?? '') : supervisorUser.name
+          : ''
 
         // Derive status from related data with proper typing
         let status: "pending" | "in-progress" | "completed" | "inactive"
@@ -632,8 +654,12 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
         let tonage = 0
         const submissionProducts = task.loading_task_submissions?.[0]?.loading_task_submission_products || []
 
-        if (status === "completed" && submissionProducts.length > 0) {
-          // For completed tasks, use actual submission products
+        if (isSimpleTask) {
+          // For simple tasks: parse weight from remark "Weight: X.XX T"
+          const wMatch = submissionRemark?.match(/Weight:\s*([\d.]+)/)
+          if (wMatch) tonage = parseFloat(wMatch[1]) || 0
+        } else if (status === "completed" && submissionProducts.length > 0) {
+          // For completed DO tasks, use actual submission products
           submissionProducts.forEach((productEntry: SupabaseSubmissionProduct) => {
             let weight = 0
             if (Array.isArray(productEntry.product)) {
@@ -687,10 +713,23 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
           durationMinutes = end.diff(start, "minute")
         }
 
+        // vehicleNo: prefer DO master, fallback to description (simple task)
+        // For simple tasks, description may be "UNLOADING:MH12AB1234" — strip prefix
+        const isUnloading = isSimpleTask && typeof description === 'string' && description.startsWith('UNLOADING:')
+        const rawVehicle = isSimpleTask && typeof description === 'string'
+          ? (isUnloading ? description.replace(/^UNLOADING:/, '') : description)
+          : null
+        const vehicleNo = doMaster?.vehicle_no || rawVehicle || "N/A"
+        // clientName: prefer DO master client, fallback to type label for simple tasks
+        const taskLabel = isUnloading ? 'Unloading' : 'Loading'
+        const clientName = isSimpleTask
+          ? (supervisorName ? `${taskLabel} · ${supervisorName}` : taskLabel)
+          : extractClientName(doMaster?.client)
+
         return {
           id: task.id,
-          vehicleNo: doMaster?.vehicle_no || "N/A",
-          clientName: extractClientName(doMaster?.client),
+          vehicleNo,
+          clientName,
           duration: formatDuration(durationMinutes),
           tonage: Math.round(tonage * 100) / 100,
           status: status,
@@ -1160,3 +1199,139 @@ export const fetchSimpleLoadingTasks = async (
   })
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unified Operations View – for Admin Panel
+// Returns both DO-based loading tasks AND simple no-DO loading/unloading tasks.
+// ─────────────────────────────────────────────────────────────────────────────
+export interface AdminOperation {
+  id: number
+  task_type: 'loading' | 'unloading'
+  vehicle_no: string
+  supervisor_name: string
+  supervisor_id: number | null
+  bay_no: string | null
+  status: 'not-picked' | 'in-progress' | 'completed'
+  loading_task_id: number | null
+  do_number: string | null
+  weight: number | null
+  start_time: string | null
+  end_time: string | null
+  loading_date: string | null
+  loaders: { id: number; name: string }[]
+}
+
+export const fetchAllOperations = async (targetDate?: string): Promise<AdminOperation[]> => {
+  const supabase = createClientComponentClient<Database>()
+
+  const extractSup = (users: unknown): { name: string; id: number | null } => {
+    if (!users) return { name: '', id: null }
+    if (Array.isArray(users)) return { name: (users[0] as { name: string })?.name ?? '', id: (users[0] as { id: number })?.id ?? null }
+    const u = users as { name: string; id: number }
+    return { name: u.name ?? '', id: u.id ?? null }
+  }
+
+  const extractLoaders = (assignments: unknown): { id: number; name: string }[] => {
+    if (!Array.isArray(assignments)) return []
+    const result: { id: number; name: string }[] = []
+    for (const a of assignments as { loaders?: unknown }[]) {
+      if (!a.loaders) continue
+      const l = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+      if (l) result.push({ id: (l as { id: number }).id, name: (l as { name: string }).name })
+    }
+    return result
+  }
+
+  const deriveStatus = (assignments: unknown, submissions: unknown): 'not-picked' | 'in-progress' | 'completed' => {
+    const subs = Array.isArray(submissions) ? submissions : []
+    if (subs.length > 0) return 'completed'
+    const asns = Array.isArray(assignments) ? assignments as { status: string }[] : []
+    if (asns.some(a => a.status === 'active')) return 'in-progress'
+    return 'not-picked'
+  }
+
+  const calcWeight = (submissionProds: unknown): number | null => {
+    const prods = Array.isArray(submissionProds) ? submissionProds as { quantity: number; product: unknown }[] : []
+    if (!prods.length) return null
+    let w = 0
+    prods.forEach(p => {
+      const uw = Array.isArray(p.product)
+        ? (p.product[0] as { unit_weight: number })?.unit_weight
+        : (p.product as { unit_weight: number })?.unit_weight
+      w += (uw || 0) * (p.quantity || 0)
+    })
+    return Math.round(w * 100) / 100
+  }
+
+  const baseFields = `
+    id, description, loading_date, planned_start_time, planned_end_time, bay_number, supervisor_id,
+    users:supervisor_id ( id, name ),
+    loading_task_assignments ( status, loader_id, loaders:loader_id ( id, name ) ),
+    loading_task_submissions (
+      id, submit_time, remark,
+      loading_task_submission_products ( quantity, product ( unit_weight ) )
+    )
+  `
+
+  let doQ = supabase.from('loading_tasks').select(baseFields + ', do_master:do_id ( id, do_number, vehicle_no )').not('do_id', 'is', null)
+  if (targetDate) doQ = doQ.eq('loading_date', targetDate)
+  const { data: doTasks } = await doQ.order('created_at', { ascending: false })
+
+  let simQ = supabase.from('loading_tasks').select(baseFields).is('do_id', null)
+  if (targetDate) simQ = simQ.eq('loading_date', targetDate)
+  const { data: simpleTasks } = await simQ.order('created_at', { ascending: false })
+
+  const ops: AdminOperation[] = []
+
+  for (const task of ((doTasks || []) as unknown as Record<string, unknown>[]) ) {
+    const sup = extractSup(task.users)
+    const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : (task.do_master as Record<string, unknown> | null)
+    const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
+    const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
+    const status = deriveStatus(task.loading_task_assignments, task.loading_task_submissions)
+    ops.push({
+      id: task.id as number,
+      task_type: 'loading',
+      vehicle_no: (doMaster?.vehicle_no as string) || 'N/A',
+      supervisor_name: sup.name,
+      supervisor_id: sup.id,
+      bay_no: task.bay_number as string | null,
+      status,
+      loading_task_id: task.id as number,
+      do_number: (doMaster?.do_number as string) || null,
+      weight: status === 'completed' ? calcWeight(submissionProds) : null,
+      start_time: task.planned_start_time as string | null,
+      end_time: task.planned_end_time as string | null,
+      loading_date: task.loading_date as string | null,
+      loaders: extractLoaders(task.loading_task_assignments),
+    })
+  }
+
+  for (const task of (simpleTasks || []) as Record<string, unknown>[]) {
+    const desc = task.description as string | null
+    const isUnloading = typeof desc === 'string' && desc.startsWith('UNLOADING:')
+    const vehicleRaw = isUnloading ? (desc as string).replace(/^UNLOADING:/, '') : desc
+    const sup = extractSup(task.users)
+    const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
+    const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
+    const status = deriveStatus(task.loading_task_assignments, task.loading_task_submissions)
+    ops.push({
+      id: task.id as number,
+      task_type: isUnloading ? 'unloading' : 'loading',
+      vehicle_no: vehicleRaw || 'N/A',
+      supervisor_name: sup.name,
+      supervisor_id: sup.id,
+      bay_no: task.bay_number as string | null,
+      status,
+      loading_task_id: task.id as number,
+      do_number: null,
+      weight: status === 'completed' ? calcWeight(submissionProds) : null,
+      start_time: task.planned_start_time as string | null,
+      end_time: task.planned_end_time as string | null,
+      loading_date: task.loading_date as string | null,
+      loaders: extractLoaders(task.loading_task_assignments),
+    })
+  }
+
+  return ops
+}
