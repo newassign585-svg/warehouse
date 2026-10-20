@@ -4,6 +4,7 @@ import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
   ArrowLeft, X, Plus, Users, CheckCircle, Truck, Package, Trash2, MapPin, HardHat, Clock,
+  ChevronDown, ChevronUp,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -67,6 +68,44 @@ const toIndianDate = (iso: string | Date): string => {
   })
 }
 
+// ─── Collapsible Section ──────────────────────────────────────────────────────
+
+function Section({
+  title, icon, badge, accentClass = "text-orange-600", children, defaultOpen = true,
+}: {
+  title: string
+  icon: React.ReactNode
+  badge?: string
+  accentClass?: string
+  children: React.ReactNode
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 transition-colors"
+      >
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
+          <span className={accentClass}>{icon}</span>
+          {title}
+          {badge && (
+            <span className="ml-1 bg-orange-100 text-orange-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+              {badge}
+            </span>
+          )}
+        </span>
+        {open
+          ? <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
+          : <ChevronDown className="h-3.5 w-3.5 text-gray-400" />}
+      </button>
+      {open && <div className="px-3 pb-3 pt-1 border-t border-gray-100">{children}</div>}
+    </div>
+  )
+}
+
 // ─── Inner content ────────────────────────────────────────────────────────────
 
 function SimpleUnloadingTaskContent() {
@@ -80,8 +119,12 @@ function SimpleUnloadingTaskContent() {
   const [vehicleNo, setVehicleNo] = useState("")
   const [vehicleError, setVehicleError] = useState("")
   const [bayNumber, setBayNumber] = useState("")
-  const [unloadingDate, setUnloadingDate] = useState(currentDate)
+
+  // Start date + time
+  const [startDate, setStartDate] = useState(currentDate)
   const [startTime, setStartTime] = useState(currentTime)
+  // End date + time (separate dates support overnight tasks)
+  const [endDate, setEndDate] = useState(currentDate)
   const [endTime, setEndTime] = useState(currentTime)
 
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
@@ -247,19 +290,19 @@ function SimpleUnloadingTaskContent() {
     if (vErr) { setVehicleError(vErr); toast.error(`Invalid vehicle number: ${vErr}`); return }
 
     if (!bayNumber) { toast.error("Please select a bay"); return }
-    if (!unloadingDate) { toast.error("Please select an unloading date"); return }
+    if (!startDate) { toast.error("Please select an unloading start date"); return }
 
     const validProducts = products.filter((p) => p.productCode && p.quantity)
     if (validProducts.length === 0) { toast.error("Please add at least one product with quantity"); return }
 
     if (selectedLoaders.length === 0) { toast.error("Please select at least one team member"); return }
 
-    if (!unloadingDate || !startTime || !endTime) {
-      toast.error("Please fill in start and end times"); return
+    if (!startDate || !startTime || !endDate || !endTime) {
+      toast.error("Please fill in start and end dates & times"); return
     }
-    const startISO = toISO(unloadingDate, startTime)
-    const endISO = toISO(unloadingDate, endTime)
-    if (new Date(endISO) <= new Date(startISO)) { toast.error("End time must be after start time"); return }
+    const startISO = toISO(startDate, startTime)
+    const endISO = toISO(endDate, endTime)
+    if (new Date(endISO) <= new Date(startISO)) { toast.error("End date/time must be after start date/time"); return }
 
     setIsSubmitting(true)
     let unloadingTaskId: number | null = null
@@ -268,7 +311,7 @@ function SimpleUnloadingTaskContent() {
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
-          loading_date: unloadingDate,
+          loading_date: startDate,
           planned_start_time: startISO,
           planned_end_time: endISO,
           is_active: false,
@@ -384,10 +427,10 @@ function SimpleUnloadingTaskContent() {
           <span className="ml-auto text-xs text-gray-400 flex-shrink-0">{toIndianDate(new Date())}</span>
         </div>
 
-        {/* ── Form scrolls only when products > 1 ── */}
-        <div className="flex-1 overflow-y-auto pb-20 md:pb-4">
+        {/* ── Form ── */}
+        <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
           <div className="max-w-2xl mx-auto px-3 py-3">
-            <form onSubmit={handleSubmit} className="space-y-3">
+            <form onSubmit={handleSubmit} className="space-y-2.5">
 
               {/* ── Row 1: Vehicle + Bay ── */}
               <div className="grid grid-cols-2 gap-2">
@@ -425,68 +468,83 @@ function SimpleUnloadingTaskContent() {
                 </div>
               </div>
 
-              {/* ── Row 2: Date + Start Time + End Time (single row) ── */}
-              <div className="bg-white border border-gray-200 rounded-lg p-2.5">
-                <div className="flex items-center gap-1 mb-2">
+              {/* ── Date & Time ── */}
+              <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                <div className="px-3 py-2.5 flex items-center gap-1.5 border-b border-gray-100">
                   <Clock className="h-3.5 w-3.5 text-orange-500" />
-                  <span className="text-xs font-semibold text-gray-700">Unloading Date & Time</span>
+                  <span className="text-xs font-semibold text-gray-700">Unloading Date &amp; Time</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <Label className="text-[10px] text-gray-500 mb-1 block">Date *</Label>
-                    <Input
-                      type="date"
-                      value={unloadingDate}
-                      onChange={(e) => setUnloadingDate(e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                      className="h-9 text-xs px-2"
-                    />
+                <div className="px-3 py-2.5 space-y-2">
+                  {/* Start row */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-[10px] text-gray-500 mb-1 block">Start Date *</Label>
+                      <Input
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        required
+                        disabled={isSubmitting}
+                        className="h-9 text-xs px-2"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] text-gray-500 mb-1 block">Start Time *</Label>
+                      <Input
+                        type="time"
+                        value={startTime}
+                        onChange={(e) => setStartTime(e.target.value)}
+                        required
+                        disabled={isSubmitting}
+                        className="h-9 text-xs px-2"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <Label className="text-[10px] text-gray-500 mb-1 block">Start Time *</Label>
-                    <Input
-                      type="time"
-                      value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                      className="h-9 text-xs px-2"
-                    />
+                  {/* End row */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-[10px] text-gray-500 mb-1 block">End Date *</Label>
+                      <Input
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        required
+                        disabled={isSubmitting}
+                        className="h-9 text-xs px-2"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] text-gray-500 mb-1 block">End Time *</Label>
+                      <Input
+                        type="time"
+                        value={endTime}
+                        onChange={(e) => setEndTime(e.target.value)}
+                        required
+                        disabled={isSubmitting}
+                        className="h-9 text-xs px-2"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <Label className="text-[10px] text-gray-500 mb-1 block">End Time *</Label>
-                    <Input
-                      type="time"
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      required
-                      disabled={isSubmitting}
-                      className="h-9 text-xs px-2"
-                    />
-                  </div>
-                </div>
-                {unloadingDate && (
-                  <p className="text-[10px] text-orange-600 mt-1 font-medium">{toIndianDate(unloadingDate + "T00:00")}</p>
-                )}
-              </div>
-
-              {/* ── Products ── */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs font-semibold text-gray-800 flex items-center gap-1.5">
-                    <Package className="h-3.5 w-3.5 text-gray-500" /> Products *
-                  </h3>
-                  {totalWeightTonnes > 0 && (
-                    <span className="text-xs font-semibold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full">
-                      {totalWeightTonnes.toFixed(2)} T
-                    </span>
+                  {startDate && (
+                    <p className="text-[10px] text-orange-600 font-medium">
+                      {toIndianDate(startDate + "T00:00")}
+                      {endDate !== startDate && ` → ${toIndianDate(endDate + "T00:00")}`}
+                    </p>
                   )}
                 </div>
+              </div>
 
-                <div className="space-y-2">
+              {/* ── Products (collapsible) ── */}
+              <Section
+                title="Products *"
+                icon={<Package className="h-3.5 w-3.5" />}
+                badge={totalWeightTonnes > 0 ? `${totalWeightTonnes.toFixed(2)} T` : undefined}
+                accentClass="text-gray-500"
+                defaultOpen={true}
+              >
+                <div className="space-y-2 pt-1">
                   {products.map((product, index) => (
-                    <div key={product.id} className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm">
+                    <div key={product.id} className="bg-gray-50 border border-gray-200 rounded-lg p-2.5 shadow-sm">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Product {index + 1}</span>
                         {products.length > 1 && (
@@ -496,9 +554,8 @@ function SimpleUnloadingTaskContent() {
                           </button>
                         )}
                       </div>
-                      {/* Product select */}
                       <Select value={product.productCode} onValueChange={(v) => updateProduct(product.id, "productCode", v)} disabled={isSubmitting}>
-                        <SelectTrigger className="h-8 text-xs mb-2">
+                        <SelectTrigger className="h-8 text-xs mb-2 bg-white">
                           <SelectValue placeholder="Select product" />
                         </SelectTrigger>
                         <SelectContent>
@@ -507,22 +564,21 @@ function SimpleUnloadingTaskContent() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {/* Qty + Unit + Weight in one row */}
                       <div className="grid grid-cols-3 gap-2">
                         <div>
                           <Label className="text-[10px] text-gray-500 mb-0.5 block">Qty *</Label>
                           <Input type="number" min="1" value={product.quantity}
                             onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                            placeholder="0" disabled={isSubmitting} className="h-8 text-xs" />
+                            placeholder="0" disabled={isSubmitting} className="h-8 text-xs bg-white" />
                         </div>
                         <div>
                           <Label className="text-[10px] text-gray-500 mb-0.5 block">Unit</Label>
-                          <Input value={product.unit} disabled className="h-8 bg-gray-50 text-gray-500 text-xs" placeholder="-" />
+                          <Input value={product.unit} disabled className="h-8 bg-gray-100 text-gray-500 text-xs" placeholder="-" />
                         </div>
                         <div>
                           <Label className="text-[10px] text-gray-500 mb-0.5 block">Wt (T)</Label>
                           <Input value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
-                            disabled className="h-8 bg-gray-50 text-gray-500 text-xs font-mono" />
+                            disabled className="h-8 bg-gray-100 text-gray-500 text-xs font-mono" />
                         </div>
                       </div>
                     </div>
@@ -532,131 +588,129 @@ function SimpleUnloadingTaskContent() {
                   className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs hover:border-orange-400 hover:text-orange-600">
                   <Plus className="h-3.5 w-3.5 mr-1" /> Add Product
                 </Button>
-              </div>
+              </Section>
 
-              {/* ── Team Members + BOPT side by side ── */}
-              <div className="grid grid-cols-2 gap-2">
-                {/* Team Members */}
-                <div className="bg-white border border-gray-200 rounded-lg p-3">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 mb-2">
-                    <Users className="h-3.5 w-3.5 text-gray-500" /> Team <span className="text-red-500">*</span>
-                  </Label>
-                  {selectedLoaders.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mb-2">
-                      {selectedLoaders.map((loader) => (
-                        <Badge key={loader.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px]">
-                          <span>{loader.name.split(" ")[0]}</span>
-                          <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting}
-                            className="hover:bg-gray-200 rounded-full">
-                            <X className="h-2.5 w-2.5" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                  <Button type="button" variant="outline" size="sm"
-                    onClick={() => { setShowLoaderSelector(!showLoaderSelector); setShowBoptSelector(false) }}
-                    disabled={isSubmitting || loadersLoading}
-                    className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-orange-400 hover:text-orange-600">
-                    <Plus className="h-3 w-3 mr-1" />
-                    {selectedLoaders.length === 0 ? "Add Members" : "Add More"}
-                  </Button>
-                </div>
+              {/* ── Team Members (collapsible) ── */}
+              <Section
+                title="Team Members *"
+                icon={<Users className="h-3.5 w-3.5" />}
+                badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
+                accentClass="text-gray-500"
+                defaultOpen={false}
+              >
+                {selectedLoaders.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2 pt-1">
+                    {selectedLoaders.map((loader) => (
+                      <Badge key={loader.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px]">
+                        <span>{loader.name.split(" ")[0]}</span>
+                        <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting}
+                          className="hover:bg-gray-200 rounded-full">
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                <Button type="button" variant="outline" size="sm"
+                  onClick={() => { setShowLoaderSelector(!showLoaderSelector); setShowBoptSelector(false) }}
+                  disabled={isSubmitting || loadersLoading}
+                  className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-orange-400 hover:text-orange-600">
+                  <Plus className="h-3 w-3 mr-1" />
+                  {selectedLoaders.length === 0 ? "Add Members" : "Add More"}
+                </Button>
+                {showLoaderSelector && (
+                  <Card className="border-2 border-orange-100 mt-2">
+                    <CardHeader className="pb-1 pt-2 px-3">
+                      <CardTitle className="text-xs text-gray-700">Available Team Members</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0 px-3 pb-2">
+                      <ScrollArea className="h-36">
+                        {loadersLoading ? (
+                          <div className="flex items-center justify-center p-3">
+                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600" />
+                            <span className="ml-2 text-xs text-gray-600">Loading...</span>
+                          </div>
+                        ) : loaders.length === 0 ? (
+                          <p className="text-xs text-gray-500 text-center p-3">No team members available</p>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).map((loader) => (
+                              <button key={loader.id} type="button" onClick={() => addLoader(loader)}
+                                className="w-full flex items-center gap-2 p-1.5 hover:bg-orange-50 rounded-lg transition-colors text-left">
+                                <Avatar className="h-6 w-6 flex-shrink-0">
+                                  <AvatarFallback className="text-[10px] bg-orange-100 text-orange-700">{getInitials(loader.name)}</AvatarFallback>
+                                </Avatar>
+                                <p className="text-xs font-medium text-gray-800">{loader.name}</p>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
+                )}
+              </Section>
 
-                {/* BOPT */}
-                <div className="bg-white border border-gray-200 rounded-lg p-3">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 mb-2">
-                    <HardHat className="h-3.5 w-3.5 text-amber-500" /> BOPT
-                    <span className="text-[9px] font-normal text-gray-400">(opt)</span>
-                  </Label>
-                  {selectedBopts.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mb-2">
-                      {selectedBopts.map((bopt) => (
-                        <Badge key={bopt.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-amber-50 text-amber-800 border-amber-200">
-                          <span>{bopt.name.split(" ")[0]}</span>
-                          <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting}
-                            className="hover:bg-amber-200 rounded-full">
-                            <X className="h-2.5 w-2.5" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                  <Button type="button" variant="outline" size="sm"
-                    onClick={() => { setShowBoptSelector(!showBoptSelector); setShowLoaderSelector(false) }}
-                    disabled={isSubmitting || boptsLoading}
-                    className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
-                    <Plus className="h-3 w-3 mr-1" />
-                    {selectedBopts.length === 0 ? "Add BOPT" : "Add More"}
-                  </Button>
-                </div>
-              </div>
-
-              {/* ── Loader Selector Dropdown ── */}
-              {showLoaderSelector && (
-                <Card className="border-2 border-orange-100">
-                  <CardHeader className="pb-1 pt-2 px-3">
-                    <CardTitle className="text-xs text-gray-700">Available Team Members</CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 px-3 pb-2">
-                    <ScrollArea className="h-36">
-                      {loadersLoading ? (
-                        <div className="flex items-center justify-center p-3">
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600" />
-                          <span className="ml-2 text-xs text-gray-600">Loading...</span>
-                        </div>
-                      ) : loaders.length === 0 ? (
-                        <p className="text-xs text-gray-500 text-center p-3">No team members available</p>
-                      ) : (
-                        <div className="space-y-0.5">
-                          {loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).map((loader) => (
-                            <button key={loader.id} type="button" onClick={() => addLoader(loader)}
-                              className="w-full flex items-center gap-2 p-1.5 hover:bg-orange-50 rounded-lg transition-colors text-left">
-                              <Avatar className="h-6 w-6 flex-shrink-0">
-                                <AvatarFallback className="text-[10px] bg-orange-100 text-orange-700">{getInitials(loader.name)}</AvatarFallback>
-                              </Avatar>
-                              <p className="text-xs font-medium text-gray-800">{loader.name}</p>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* ── BOPT Selector Dropdown ── */}
-              {showBoptSelector && (
-                <Card className="border-2 border-amber-100">
-                  <CardHeader className="pb-1 pt-2 px-3">
-                    <CardTitle className="text-xs text-gray-700">Available BOPTs</CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 px-3 pb-2">
-                    <ScrollArea className="h-36">
-                      {boptsLoading ? (
-                        <div className="flex items-center justify-center p-3">
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
-                          <span className="ml-2 text-xs text-gray-600">Loading...</span>
-                        </div>
-                      ) : bopts.length === 0 ? (
-                        <p className="text-xs text-gray-500 text-center p-3">No BOPTs found. Add in Admin → Manage Data.</p>
-                      ) : (
-                        <div className="space-y-0.5">
-                          {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
-                            <button key={bopt.id} type="button" onClick={() => addBopt(bopt)}
-                              className="w-full flex items-center gap-2 p-1.5 hover:bg-amber-50 rounded-lg transition-colors text-left">
-                              <Avatar className="h-6 w-6 flex-shrink-0">
-                                <AvatarFallback className="text-[10px] bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
-                              </Avatar>
-                              <p className="text-xs font-medium text-gray-800">{bopt.name}</p>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              )}
+              {/* ── BOPT (collapsible) ── */}
+              <Section
+                title="BOPT"
+                icon={<HardHat className="h-3.5 w-3.5" />}
+                badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
+                accentClass="text-amber-500"
+                defaultOpen={false}
+              >
+                {selectedBopts.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2 pt-1">
+                    {selectedBopts.map((bopt) => (
+                      <Badge key={bopt.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-amber-50 text-amber-800 border-amber-200">
+                        <span>{bopt.name.split(" ")[0]}</span>
+                        <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting}
+                          className="hover:bg-amber-200 rounded-full">
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                <Button type="button" variant="outline" size="sm"
+                  onClick={() => { setShowBoptSelector(!showBoptSelector); setShowLoaderSelector(false) }}
+                  disabled={isSubmitting || boptsLoading}
+                  className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
+                  <Plus className="h-3 w-3 mr-1" />
+                  {selectedBopts.length === 0 ? "Add BOPT" : "Add More"}
+                </Button>
+                {showBoptSelector && (
+                  <Card className="border-2 border-amber-100 mt-2">
+                    <CardHeader className="pb-1 pt-2 px-3">
+                      <CardTitle className="text-xs text-gray-700">Available BOPTs</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0 px-3 pb-2">
+                      <ScrollArea className="h-36">
+                        {boptsLoading ? (
+                          <div className="flex items-center justify-center p-3">
+                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
+                            <span className="ml-2 text-xs text-gray-600">Loading...</span>
+                          </div>
+                        ) : bopts.length === 0 ? (
+                          <p className="text-xs text-gray-500 text-center p-3">No BOPTs found. Add in Admin → Manage Data.</p>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
+                              <button key={bopt.id} type="button" onClick={() => addBopt(bopt)}
+                                className="w-full flex items-center gap-2 p-1.5 hover:bg-amber-50 rounded-lg transition-colors text-left">
+                                <Avatar className="h-6 w-6 flex-shrink-0">
+                                  <AvatarFallback className="text-[10px] bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
+                                </Avatar>
+                                <p className="text-xs font-medium text-gray-800">{bopt.name}</p>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
+                )}
+              </Section>
 
               {/* ── Supervisor chip ── */}
               {user && (
