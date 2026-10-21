@@ -4,7 +4,7 @@ import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
   ArrowLeft, X, Plus, Users, CheckCircle, Truck, Package, Trash2, MapPin, HardHat, Clock,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, Timer,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -45,8 +45,6 @@ interface ProductRow {
 interface Loader {
   id: number
   name: string
-  phone?: string
-  email?: string
   is_active: boolean
   status?: string
   current_task_id?: number | null
@@ -58,6 +56,21 @@ interface Bopt {
   is_active: boolean
 }
 
+interface ConfirmationData {
+  vehicleNo: string
+  bayNumber: string
+  startDate: string
+  startTime: string
+  endDate: string
+  endTime: string
+  timeTaken: string
+  products: ProductRow[]
+  loaders: Loader[]
+  bopts: Bopt[]
+  totalWeightTonnes: number
+  supervisorName: string
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const toIndianDate = (iso: string | Date): string => {
@@ -66,6 +79,29 @@ const toIndianDate = (iso: string | Date): string => {
     day: "2-digit", month: "2-digit", year: "numeric",
     timeZone: "Asia/Kolkata",
   })
+}
+
+const calcTimeTaken = (startDate: string, startTime: string, endDate: string, endTime: string): string => {
+  if (!startDate || !startTime || !endDate || !endTime) return "0h 00m"
+  // Parse with explicit IST offset so this works correctly on UTC servers too
+  const start = new Date(`${startDate}T${startTime}:00+05:30`)
+  const end = new Date(`${endDate}T${endTime}:00+05:30`)
+  const diffMs = end.getTime() - start.getTime()
+  if (diffMs <= 0) return "0h 00m"
+  const totalMins = Math.floor(diffMs / 60000)
+  const h = Math.floor(totalMins / 60)
+  const m = totalMins % 60
+  return `${h}h ${String(m).padStart(2, "0")}m`
+}
+
+const fmtTimeIST = (time: string): string => {
+  // time is "HH:MM" in IST — format it as 12hr am/pm
+  const [hStr, mStr] = time.split(":")
+  const h = parseInt(hStr, 10)
+  const m = parseInt(mStr, 10)
+  const period = h >= 12 ? "pm" : "am"
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`
 }
 
 // ─── Collapsible Section ──────────────────────────────────────────────────────
@@ -102,6 +138,163 @@ function Section({
           : <ChevronDown className="h-3.5 w-3.5 text-gray-400" />}
       </button>
       {open && <div className="px-3 pb-3 pt-1 border-t border-gray-100">{children}</div>}
+    </div>
+  )
+}
+
+// ─── Confirmation Page ────────────────────────────────────────────────────────
+
+function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: () => void }) {
+  const validProducts = data.products.filter((p) => p.productCode && p.quantity)
+  return (
+    <div className="flex min-h-screen bg-gray-50 flex-col">
+      {/* Header */}
+      <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+        <CheckCircle className="h-5 w-5 text-green-600 flex-shrink-0" />
+        <h1 className="text-base font-semibold text-gray-900">Unloading Task Completed</h1>
+        <span className="ml-auto text-xs text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded-full">Saved</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
+        <div className="max-w-2xl mx-auto px-3 py-3 space-y-2.5">
+
+          {/* ── Vehicle & Bay ── */}
+          <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-0.5">Vehicle No</p>
+                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                  <Truck className="h-3.5 w-3.5 text-orange-500" />
+                  {data.vehicleNo}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-0.5">Bay</p>
+                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-gray-400" />
+                  Bay {data.bayNumber}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Date & Time ── */}
+          <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+            <div className="flex items-center justify-between mb-3">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                <Clock className="h-3.5 w-3.5 text-orange-500" />
+                Unloading Date &amp; Time
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Timer className="h-3.5 w-3.5 text-gray-400" />
+                <span className="text-[10px] text-gray-500 mr-1">Time Taken</span>
+                <span className="bg-orange-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">{data.timeTaken}</span>
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="text-[10px] text-gray-400 mb-0.5">Start</p>
+                <p className="text-xs font-medium text-gray-800">{toIndianDate(data.startDate + "T00:00")} · {fmtTimeIST(data.startTime)}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-gray-400 mb-0.5">End</p>
+                <p className="text-xs font-medium text-gray-800">{toIndianDate(data.endDate + "T00:00")} · {fmtTimeIST(data.endTime)}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Products Table ── */}
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                <Package className="h-3.5 w-3.5 text-gray-400" />
+                Products
+              </span>
+              <span className="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                {data.totalWeightTonnes.toFixed(2)} T
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-100">
+                    <th className="text-left px-3 py-2 text-[10px] text-gray-400 font-semibold w-8">#</th>
+                    <th className="text-left px-2 py-2 text-[10px] text-gray-400 font-semibold">Product Name</th>
+                    <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Units</th>
+                    <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Qty</th>
+                    <th className="text-right px-3 py-2 text-[10px] text-gray-400 font-semibold">Wt (T)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {validProducts.map((p, i) => (
+                    <tr key={p.id} className="border-b border-gray-50 last:border-0">
+                      <td className="px-3 py-2 text-gray-400 text-[10px]">{i + 1}</td>
+                      <td className="px-2 py-2 font-medium text-gray-800">{p.productName || p.productCode}</td>
+                      <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
+                      <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
+                      <td className="px-3 py-2 text-right font-mono text-gray-700">{(p.total_weight / 1000).toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-orange-50 border-t border-orange-100">
+                    <td colSpan={4} className="px-3 py-2 text-xs font-bold text-orange-700 text-right">Total</td>
+                    <td className="px-3 py-2 text-right font-mono font-bold text-orange-700">{data.totalWeightTonnes.toFixed(3)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* ── Loaders ── */}
+          {data.loaders.length > 0 && (
+            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-2 flex items-center gap-1">
+                <Users className="h-3 w-3" /> Loaders
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {data.loaders.map((l) => (
+                  <span key={l.id} className="bg-orange-50 text-orange-800 text-xs font-medium px-2.5 py-1 rounded-full border border-orange-100">
+                    {l.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── BOPT ── */}
+          {data.bopts.length > 0 && (
+            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-2 flex items-center gap-1">
+                <HardHat className="h-3 w-3" /> BOPT Operator
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {data.bopts.map((b) => (
+                  <span key={b.id} className="bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
+                    {b.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── Supervisor ── */}
+          {data.supervisorName && (
+            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-1">Supervisor</p>
+              <p className="text-sm font-semibold text-gray-800">{data.supervisorName}</p>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* Footer button */}
+      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-3 z-50">
+        <Button onClick={onDone} className="w-full h-11 text-sm bg-orange-600 hover:bg-orange-700 text-white font-semibold">
+          Go to Dashboard
+        </Button>
+      </div>
     </div>
   )
 }
@@ -146,6 +339,11 @@ function SimpleUnloadingTaskContent() {
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUserId, setDbUserId] = useState<number | null>(null)
+
+  // Confirmation page state
+  const [confirmationData, setConfirmationData] = useState<ConfirmationData | null>(null)
+
+  const timeTaken = calcTimeTaken(startDate, startTime, endDate, endTime)
 
   const fetchDbUser = useCallback(async () => {
     if (!user) return
@@ -278,7 +476,12 @@ function SimpleUnloadingTaskContent() {
   const getInitials = (name: string) =>
     name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
 
-  const toISO = (date: string, time: string) =>
+  // planned_start_time / planned_end_time are "timestamp WITHOUT time zone" in DB
+  // → store IST time directly (no UTC conversion) so 11:00 IST saves as 11:00, displays as 11:00
+  const toIST = (date: string, time: string) => `${date}T${time}:00`
+
+  // submit_time is "timestamp WITH time zone" → store as UTC ISO
+  const toUTC = (date: string, time: string) =>
     new Date(`${date}T${time}:00+05:30`).toISOString()
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -290,7 +493,6 @@ function SimpleUnloadingTaskContent() {
     if (vErr) { setVehicleError(vErr); toast.error(`Invalid vehicle number: ${vErr}`); return }
 
     if (!bayNumber) { toast.error("Please select a bay"); return }
-    if (!startDate) { toast.error("Please select an unloading start date"); return }
 
     const validProducts = products.filter((p) => p.productCode && p.quantity)
     if (validProducts.length === 0) { toast.error("Please add at least one product with quantity"); return }
@@ -300,9 +502,13 @@ function SimpleUnloadingTaskContent() {
     if (!startDate || !startTime || !endDate || !endTime) {
       toast.error("Please fill in start and end dates & times"); return
     }
-    const startISO = toISO(startDate, startTime)
-    const endISO = toISO(endDate, endTime)
-    if (new Date(endISO) <= new Date(startISO)) { toast.error("End date/time must be after start date/time"); return }
+    const startIST = toIST(startDate, startTime)  // for planned_start_time (no-tz column)
+    const endIST   = toIST(endDate, endTime)        // for planned_end_time  (no-tz column)
+    const endUTC   = toUTC(endDate, endTime)        // for submit_time        (tz column)
+    // Validate: compare as IST-aware UTC timestamps
+    if (new Date(`${endDate}T${endTime}:00+05:30`) <= new Date(`${startDate}T${startTime}:00+05:30`)) {
+      toast.error("End date/time must be after start date/time"); return
+    }
 
     setIsSubmitting(true)
     let unloadingTaskId: number | null = null
@@ -312,8 +518,8 @@ function SimpleUnloadingTaskContent() {
         .from("loading_tasks")
         .insert([{
           loading_date: startDate,
-          planned_start_time: startISO,
-          planned_end_time: endISO,
+          planned_start_time: startIST,
+          planned_end_time: endIST,
           is_active: false,
           supervisor_id: dbUserId,
           bay_number: bayNumber,
@@ -359,7 +565,7 @@ function SimpleUnloadingTaskContent() {
         .from("loading_task_submissions")
         .insert([{
           loading_task_id: unloadingTaskId,
-          submit_time: endISO,
+          submit_time: endUTC,
           remark,
         }])
         .select("id")
@@ -396,11 +602,21 @@ function SimpleUnloadingTaskContent() {
         }
       }
 
-      toast.success("Unloading task saved!", {
-        description: `Vehicle ${cleanVehicle} · Bay ${bayNumber} · ${totalWtT.toFixed(2)}T · Marked Completed.`,
+      // Show confirmation page
+      setConfirmationData({
+        vehicleNo: cleanVehicle,
+        bayNumber,
+        startDate,
+        startTime,
+        endDate,
+        endTime,
+        timeTaken,
+        products: validProducts,
+        loaders: selectedLoaders,
+        bopts: selectedBopts,
+        totalWeightTonnes: totalWtT,
+        supervisorName: user?.name || "",
       })
-
-      setTimeout(() => router.push("/dashboard?tab=completed"), 1200)
     } catch (err) {
       console.error("Submit error:", err)
       toast.error("Failed to save unloading task", {
@@ -409,6 +625,18 @@ function SimpleUnloadingTaskContent() {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  // ─── Confirmation page ─────────────────────────────────────────────────────
+  if (confirmationData) {
+    return (
+      <div className="flex min-h-screen bg-gray-50">
+        <Sidebar />
+        <div className="flex-1 flex flex-col min-h-screen bg-gray-50">
+          <ConfirmationPage data={confirmationData} onDone={() => router.push("/dashboard?tab=completed")} />
+        </div>
+      </div>
+    )
   }
 
   // ─── Render ────────────────────────────────────────────────────────────────
@@ -470,15 +698,24 @@ function SimpleUnloadingTaskContent() {
 
               {/* ── Date & Time ── */}
               <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                <div className="px-3 py-2.5 flex items-center gap-1.5 border-b border-gray-100">
-                  <Clock className="h-3.5 w-3.5 text-orange-500" />
-                  <span className="text-xs font-semibold text-gray-700">Unloading Date &amp; Time</span>
+                <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                    <Clock className="h-3.5 w-3.5 text-orange-500" />
+                    Unloading Date &amp; Time
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Timer className="h-3.5 w-3.5 text-gray-400" />
+                    <span className="text-[10px] text-gray-500 mr-1">Time Taken</span>
+                    <span className="bg-orange-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
+                      {timeTaken}
+                    </span>
+                  </span>
                 </div>
                 <div className="px-3 py-2.5 space-y-2">
                   {/* Start row */}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2 items-center">
+                    <span className="text-xs font-semibold text-gray-500 col-span-2 -mb-1">Start</span>
                     <div>
-                      <Label className="text-[10px] text-gray-500 mb-1 block">Start Date *</Label>
                       <Input
                         type="date"
                         value={startDate}
@@ -489,7 +726,6 @@ function SimpleUnloadingTaskContent() {
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-gray-500 mb-1 block">Start Time *</Label>
                       <Input
                         type="time"
                         value={startTime}
@@ -501,9 +737,9 @@ function SimpleUnloadingTaskContent() {
                     </div>
                   </div>
                   {/* End row */}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2 items-center">
+                    <span className="text-xs font-semibold text-gray-500 col-span-2 -mb-1">End</span>
                     <div>
-                      <Label className="text-[10px] text-gray-500 mb-1 block">End Date *</Label>
                       <Input
                         type="date"
                         value={endDate}
@@ -514,7 +750,6 @@ function SimpleUnloadingTaskContent() {
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-gray-500 mb-1 block">End Time *</Label>
                       <Input
                         type="time"
                         value={endTime}
@@ -525,16 +760,10 @@ function SimpleUnloadingTaskContent() {
                       />
                     </div>
                   </div>
-                  {startDate && (
-                    <p className="text-[10px] text-orange-600 font-medium">
-                      {toIndianDate(startDate + "T00:00")}
-                      {endDate !== startDate && ` → ${toIndianDate(endDate + "T00:00")}`}
-                    </p>
-                  )}
                 </div>
               </div>
 
-              {/* ── Products (collapsible) ── */}
+              {/* ── Products Table (collapsible) ── */}
               <Section
                 title="Products *"
                 icon={<Package className="h-3.5 w-3.5" />}
@@ -542,57 +771,96 @@ function SimpleUnloadingTaskContent() {
                 accentClass="text-gray-500"
                 defaultOpen={true}
               >
-                <div className="space-y-2 pt-1">
-                  {products.map((product, index) => (
-                    <div key={product.id} className="bg-gray-50 border border-gray-200 rounded-lg p-2.5 shadow-sm">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Product {index + 1}</span>
-                        {products.length > 1 && (
-                          <button type="button" onClick={() => removeProductRow(product.id)} disabled={isSubmitting}
-                            className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-0.5 transition-colors">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <Select value={product.productCode} onValueChange={(v) => updateProduct(product.id, "productCode", v)} disabled={isSubmitting}>
-                        <SelectTrigger className="h-8 text-xs mb-2 bg-white">
-                          <SelectValue placeholder="Select product" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {productOptions.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Qty *</Label>
-                          <Input type="number" min="1" value={product.quantity}
-                            onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                            placeholder="0" disabled={isSubmitting} className="h-8 text-xs bg-white" />
-                        </div>
-                        <div>
-                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Unit</Label>
-                          <Input value={product.unit} disabled className="h-8 bg-gray-100 text-gray-500 text-xs" placeholder="-" />
-                        </div>
-                        <div>
-                          <Label className="text-[10px] text-gray-500 mb-0.5 block">Wt (T)</Label>
-                          <Input value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
-                            disabled className="h-8 bg-gray-100 text-gray-500 text-xs font-mono" />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <div className="overflow-x-auto mt-1">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-gray-200">
+                        <th className="text-left py-1.5 pr-1 text-[10px] text-gray-400 font-semibold w-6">#</th>
+                        <th className="text-left py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Product Name</th>
+                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Units</th>
+                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Qty</th>
+                        <th className="text-right py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Wt (T)</th>
+                        <th className="w-7"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {products.map((product, index) => (
+                        <tr key={product.id} className="border-b border-gray-100 last:border-0">
+                          <td className="py-1.5 pr-1 text-gray-400 text-[10px]">{index + 1}</td>
+                          <td className="py-1.5 px-1">
+                            <Select
+                              value={product.productCode}
+                              onValueChange={(v) => updateProduct(product.id, "productCode", v)}
+                              disabled={isSubmitting}
+                            >
+                              <SelectTrigger className="h-8 text-xs bg-white min-w-[110px]">
+                                <SelectValue placeholder="Select product" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {productOptions.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </td>
+                          <td className="py-1.5 px-1 text-center">
+                            <Input
+                              value={product.unit}
+                              disabled
+                              className="h-8 bg-gray-100 text-gray-500 text-xs text-center w-16"
+                              placeholder="—"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <Input
+                              type="number"
+                              min="1"
+                              value={product.quantity}
+                              onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
+                              placeholder="0"
+                              disabled={isSubmitting}
+                              className="h-8 text-xs bg-white text-center w-16"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1 text-right">
+                            <Input
+                              value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
+                              disabled
+                              className="h-8 bg-gray-100 text-gray-500 text-xs font-mono text-right w-16"
+                            />
+                          </td>
+                          <td className="py-1.5 pl-1 text-center">
+                            {products.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeProductRow(product.id)}
+                                disabled={isSubmitting}
+                                className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-full p-0.5 transition-colors"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={addProductRow} disabled={isSubmitting}
-                  className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs hover:border-orange-400 hover:text-orange-600">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addProductRow}
+                  disabled={isSubmitting}
+                  className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs hover:border-orange-400 hover:text-orange-600"
+                >
                   <Plus className="h-3.5 w-3.5 mr-1" /> Add Product
                 </Button>
               </Section>
 
               {/* ── Team Members (collapsible) ── */}
               <Section
-                title="Team Members *"
+                title="Loaders *"
                 icon={<Users className="h-3.5 w-3.5" />}
                 badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
                 accentClass="text-gray-500"
@@ -602,7 +870,7 @@ function SimpleUnloadingTaskContent() {
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
                     {selectedLoaders.map((loader) => (
                       <Badge key={loader.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px]">
-                        <span>{loader.name.split(" ")[0]}</span>
+                        <span>{loader.name}</span>
                         <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting}
                           className="hover:bg-gray-200 rounded-full">
                           <X className="h-2.5 w-2.5" />
@@ -616,7 +884,7 @@ function SimpleUnloadingTaskContent() {
                   disabled={isSubmitting || loadersLoading}
                   className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-orange-400 hover:text-orange-600">
                   <Plus className="h-3 w-3 mr-1" />
-                  {selectedLoaders.length === 0 ? "Add Members" : "Add More"}
+                  {selectedLoaders.length === 0 ? "Add Loader" : "Add More"}
                 </Button>
                 {showLoaderSelector && (
                   <Card className="border-2 border-orange-100 mt-2">
@@ -653,7 +921,7 @@ function SimpleUnloadingTaskContent() {
 
               {/* ── BOPT (collapsible) ── */}
               <Section
-                title="BOPT"
+                title="BOPT Operator"
                 icon={<HardHat className="h-3.5 w-3.5" />}
                 badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
                 accentClass="text-amber-500"
@@ -663,7 +931,7 @@ function SimpleUnloadingTaskContent() {
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
                     {selectedBopts.map((bopt) => (
                       <Badge key={bopt.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-amber-50 text-amber-800 border-amber-200">
-                        <span>{bopt.name.split(" ")[0]}</span>
+                        <span>{bopt.name}</span>
                         <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting}
                           className="hover:bg-amber-200 rounded-full">
                           <X className="h-2.5 w-2.5" />
@@ -677,7 +945,7 @@ function SimpleUnloadingTaskContent() {
                   disabled={isSubmitting || boptsLoading}
                   className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
                   <Plus className="h-3 w-3 mr-1" />
-                  {selectedBopts.length === 0 ? "Add BOPT" : "Add More"}
+                  {selectedBopts.length === 0 ? "Add BOPT Operator" : "Add More"}
                 </Button>
                 {showBoptSelector && (
                   <Card className="border-2 border-amber-100 mt-2">

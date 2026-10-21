@@ -1,5 +1,13 @@
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import dayjs from "dayjs"
+
+// Helper: parse a timestamp that may be naive IST (timestamp without tz) or UTC with tz
+// If no tz info, append +05:30 so dayjs treats it as IST
+const parseIST = (ts: string | null | undefined): ReturnType<typeof dayjs> => {
+  if (!ts) return dayjs()
+  const withTz = (ts.includes('+') || ts.endsWith('Z')) ? ts : ts + '+05:30'
+  return dayjs(withTz)
+}
 import type {
   Database,
   LoadingTaskEntry,
@@ -417,17 +425,17 @@ export const fetchLoadingData = async (supervisorId: number, targetDate?: string
     // Calculate duration
     let durationMinutes: number
     if (status === "completed" && submit_time) {
-      const start = dayjs(planned_start_time)
+      const start = parseIST(planned_start_time)
       const end = dayjs(submit_time)
       durationMinutes = end.diff(start, "minute")
     } else if (status === "in-progress") {
-      const start = dayjs(planned_start_time)
+      const start = parseIST(planned_start_time)
       const now = dayjs()
       durationMinutes = now.diff(start, "minute")
     } else {
       // For pending tasks, show planned duration
-      const start = dayjs(planned_start_time)
-      const end = dayjs(planned_end_time)
+      const start = parseIST(planned_start_time)
+      const end = parseIST(planned_end_time)
       durationMinutes = end.diff(start, "minute")
     }
 
@@ -699,17 +707,17 @@ export const fetchAllLoadingTasks = async (targetDate?: string): Promise<Loading
         const submitTime = task.loading_task_submissions?.[0]?.submit_time
 
         if (status === "completed" && submitTime) {
-          const start = dayjs(task.planned_start_time)
+          const start = parseIST(task.planned_start_time)
           const end = dayjs(submitTime)
           durationMinutes = end.diff(start, "minute")
         } else if (status === "in-progress") {
-          const start = dayjs(task.planned_start_time)
+          const start = parseIST(task.planned_start_time)
           const now = dayjs()
           durationMinutes = now.diff(start, "minute")
         } else {
           // For pending tasks, show planned duration
-          const start = dayjs(task.planned_start_time)
-          const end = dayjs(task.planned_end_time)
+          const start = parseIST(task.planned_start_time)
+          const end = parseIST(task.planned_end_time)
           durationMinutes = end.diff(start, "minute")
         }
 
@@ -1002,7 +1010,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
         // Calculate actual duration
         if (task.planned_start_time && submission.submit_time) {
-          const start = dayjs(task.planned_start_time)
+          const start = parseIST(task.planned_start_time)
           const end = dayjs(submission.submit_time)
           const durationMinutes = end.diff(start, 'minute')
           actualDuration = formatDuration(durationMinutes)
@@ -1027,9 +1035,9 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 
         // Calculate estimated completion and time remaining
         if (task.planned_end_time) {
-          estimatedCompletion = dayjs(task.planned_end_time).format('HH:mm')
+          estimatedCompletion = parseIST(task.planned_end_time).format('HH:mm')
           const now = dayjs()
-          const endTime = dayjs(task.planned_end_time)
+          const endTime = parseIST(task.planned_end_time)
           const remainingMinutes = endTime.diff(now, 'minute')
 
           if (remainingMinutes > 0) {

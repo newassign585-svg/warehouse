@@ -796,7 +796,7 @@ export default function LoadingTable({
                                         <span className="text-gray-500 text-xs font-medium">Est. Completion</span>
                                         <p className="font-bold text-orange-600 flex items-center">
                                           <Clock className="h-3 w-3 mr-1" />
-                                          {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                          {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                         </p>
                                       </>
                                     ) : row.status === "completed" && row.completedAt ? (
@@ -804,7 +804,7 @@ export default function LoadingTable({
                                         <span className="text-gray-500 text-xs font-medium">Completed At</span>
                                         <p className="font-bold text-green-700 flex items-center">
                                           <Clock className="h-3 w-3 mr-1" />
-                                          {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                          {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                         </p>
                                       </>
                                     ) : (
@@ -1157,14 +1157,14 @@ export default function LoadingTable({
                                   <div>
                                     <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
                                     <span className="font-medium text-orange-600">
-                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                     </span>
                                   </div>
                                 ) : row.status === "completed" && row.completedAt ? (
                                   <div>
                                     <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
                                     <span className="font-medium text-green-700">
-                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                     </span>
                                   </div>
                                 ) : (
@@ -1238,14 +1238,14 @@ export default function LoadingTable({
                                   <div>
                                     <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
                                     <span className="font-medium text-orange-600">
-                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                     </span>
                                   </div>
                                 ) : row.status === "completed" && row.completedAt ? (
                                   <div>
                                     <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
                                     <span className="font-medium text-green-700">
-                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
                                     </span>
                                   </div>
                                 ) : (

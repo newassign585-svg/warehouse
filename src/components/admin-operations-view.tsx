@@ -94,7 +94,10 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
 
   const fmtTime = (iso: string | null) => {
     if (!iso) return "—"
-    return new Date(iso).toLocaleTimeString("en-IN", {
+    // planned_start/end_time is stored as IST naive (timestamp without tz)
+    // so append +05:30 if no tz info present
+    const parsed = (iso.includes('+') || iso.endsWith('Z')) ? iso : iso + '+05:30'
+    return new Date(parsed).toLocaleTimeString("en-IN", {
       hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata"
     })
   }

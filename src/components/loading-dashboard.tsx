@@ -498,16 +498,24 @@ function LoadingDashboardContent() {
                       <span className="block text-gray-400">Start</span>
                       <span className="font-medium text-gray-700">
                         {task.start_time
-                          ? new Date(task.start_time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })
-                          : "N/A"}
+                          ? (() => {
+                              const iso = (task.start_time.includes('+') || task.start_time.endsWith('Z'))
+                                ? task.start_time : task.start_time + '+05:30'
+                              return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                            })()
+                          : 'N/A'}
                       </span>
                     </div>
                     <div>
                       <span className="block text-gray-400">End</span>
                       <span className="font-medium text-gray-700">
                         {task.end_time
-                          ? new Date(task.end_time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })
-                          : "N/A"}
+                          ? (() => {
+                              const iso = (task.end_time.includes('+') || task.end_time.endsWith('Z'))
+                                ? task.end_time : task.end_time + '+05:30'
+                              return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                            })()
+                          : 'N/A'}
                       </span>
                     </div>
                     <div>
