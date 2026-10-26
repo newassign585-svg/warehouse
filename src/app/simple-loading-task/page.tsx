@@ -84,7 +84,6 @@ const toIndianDate = (iso: string | Date): string => {
 
 const calcTimeTaken = (startDate: string, startTime: string, endDate: string, endTime: string): string => {
   if (!startDate || !startTime || !endDate || !endTime) return "0h 00m"
-  // Parse with explicit IST offset so this works correctly on UTC servers too
   const start = new Date(`${startDate}T${startTime}:00+05:30`)
   const end = new Date(`${endDate}T${endTime}:00+05:30`)
   const diffMs = end.getTime() - start.getTime()
@@ -96,7 +95,6 @@ const calcTimeTaken = (startDate: string, startTime: string, endDate: string, en
 }
 
 const fmtTimeIST = (time: string): string => {
-  // time is "HH:MM" in IST — format it as 12hr am/pm
   const [hStr, mStr] = time.split(":")
   const h = parseInt(hStr, 10)
   const m = parseInt(mStr, 10)
@@ -125,7 +123,7 @@ function Section({
         onClick={() => setOpen(!open)}
         className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 transition-colors"
       >
-        <span className={`flex items-center gap-1.5 text-xs font-semibold text-gray-800`}>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
           <span className={accentClass}>{icon}</span>
           {title}
           {badge && (
@@ -157,7 +155,7 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
       </div>
 
       <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
-        <div className="max-w-2xl mx-auto px-3 py-3 space-y-2.5">
+        <div className="max-w-lg mx-auto px-3 py-3 space-y-2.5">
 
           {/* ── Vehicle & Bay ── */}
           <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
@@ -276,14 +274,6 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
                   </span>
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* ── Supervisor ── */}
-          {data.supervisorName && (
-            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-1">Supervisor</p>
-              <p className="text-sm font-semibold text-gray-800">{data.supervisorName}</p>
             </div>
           )}
 
@@ -484,11 +474,7 @@ function SimpleLoadingTaskContent() {
   const getInitials = (name: string) =>
     name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
 
-  // planned_start_time / planned_end_time are "timestamp WITHOUT time zone" in DB
-  // → store IST time directly (no UTC conversion) so 11:00 IST saves as 11:00, displays as 11:00
   const toIST = (date: string, time: string) => `${date}T${time}:00`
-
-  // submit_time is "timestamp WITH time zone" → store as UTC ISO
   const toUTC = (date: string, time: string) =>
     new Date(`${date}T${time}:00+05:30`).toISOString()
 
@@ -510,10 +496,9 @@ function SimpleLoadingTaskContent() {
     if (!startDate || !startTime || !endDate || !endTime) {
       toast.error("Please fill in start and end dates & times"); return
     }
-    const startIST = toIST(startDate, startTime)  // for planned_start_time (no-tz column)
-    const endIST   = toIST(endDate, endTime)        // for planned_end_time  (no-tz column)
-    const endUTC   = toUTC(endDate, endTime)        // for submit_time        (tz column)
-    // Validate: compare as IST-aware UTC timestamps
+    const startIST = toIST(startDate, startTime)
+    const endIST   = toIST(endDate, endTime)
+    const endUTC   = toUTC(endDate, endTime)
     if (new Date(`${endDate}T${endTime}:00+05:30`) <= new Date(`${startDate}T${startTime}:00+05:30`)) {
       toast.error("End date/time must be after start date/time"); return
     }
@@ -610,7 +595,6 @@ function SimpleLoadingTaskContent() {
         }
       }
 
-      // Show confirmation page
       setConfirmationData({
         vehicleNo: cleanVehicle,
         bayNumber,
@@ -651,7 +635,7 @@ function SimpleLoadingTaskContent() {
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-h-screen bg-gray-50">
+      <div className="flex-1 flex flex-col min-h-screen bg-gray-50 min-w-0">
 
         {/* ── Page header ── */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
@@ -665,7 +649,8 @@ function SimpleLoadingTaskContent() {
 
         {/* ── Form ── */}
         <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
-          <div className="max-w-2xl mx-auto px-3 py-3">
+          {/* max-w-lg centres and constrains width so it never stretches on wide screens */}
+          <div className="w-full max-w-lg mx-auto px-3 py-3">
             <form onSubmit={handleSubmit} className="space-y-2.5">
 
               {/* ── Row 1: Vehicle + Bay ── */}
@@ -868,11 +853,11 @@ function SimpleLoadingTaskContent() {
 
               {/* ── Team Members (collapsible) ── */}
               <Section
-                title="Loaders *"
+                title="Loaders"
                 icon={<Users className="h-3.5 w-3.5" />}
                 badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
                 accentClass="text-gray-500"
-                defaultOpen={false}
+                defaultOpen={true}
               >
                 {selectedLoaders.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
@@ -933,7 +918,7 @@ function SimpleLoadingTaskContent() {
                 icon={<HardHat className="h-3.5 w-3.5" />}
                 badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
                 accentClass="text-amber-500"
-                defaultOpen={false}
+                defaultOpen={true}
               >
                 {selectedBopts.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
@@ -987,21 +972,6 @@ function SimpleLoadingTaskContent() {
                   </Card>
                 )}
               </Section>
-
-              {/* ── Supervisor chip ── */}
-              {user && (
-                <div className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 flex items-center gap-2">
-                  <Avatar className="h-6 w-6">
-                    <AvatarFallback className="text-[10px] bg-blue-100 text-blue-700">
-                      {getInitials(user.name || "SV")}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <p className="text-[10px] text-gray-500">Supervisor</p>
-                    <p className="text-xs font-medium text-gray-800">{user.name}</p>
-                  </div>
-                </div>
-              )}
 
               {/* ── Actions ── */}
               <div className="flex gap-2 pt-1">
