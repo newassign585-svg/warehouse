@@ -793,30 +793,40 @@ function SimpleLoadingTaskContent() {
                 accentClass="text-gray-500"
                 defaultOpen={true}
               >
-                <div className="overflow-x-auto mt-1">
-                  <table className="w-full text-xs">
+                <div className="mt-1">
+                  <table className="w-full text-xs table-fixed">
+                    <colgroup>
+                      <col className="w-5" />{/* # */}
+                      <col />{/* Product Name – fills space */}
+                      <col className="w-10" />{/* Unit */}
+                      <col className="w-12" />{/* Qty */}
+                      <col className="w-12" />{/* Wt */}
+                      <col className="w-6" /> {/* Delete */}
+                    </colgroup>
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th className="text-left py-1.5 pr-1 text-[10px] text-gray-400 font-semibold w-6">#</th>
+                        <th className="text-left py-1.5 pr-1 text-[10px] text-gray-400 font-semibold">#</th>
                         <th className="text-left py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Product Name</th>
-                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Units</th>
+                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Unit</th>
                         <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Qty</th>
-                        <th className="text-right py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Wt (T)</th>
-                        <th className="w-7"></th>
+                        <th className="text-right py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Wt&nbsp;(T)</th>
+                        <th />
                       </tr>
                     </thead>
                     <tbody>
                       {products.map((product, index) => (
                         <tr key={product.id} className="border-b border-gray-100 last:border-0">
-                          <td className="py-1.5 pr-1 text-gray-400 text-[10px]">{index + 1}</td>
-                          <td className="py-1.5 px-1">
+                          {/* Serial no */}
+                          <td className="py-1 pr-1 text-gray-400 text-[10px] tabular-nums">{index + 1}</td>
+                          {/* Product select – stretches to fill */}
+                          <td className="py-1 px-1">
                             <Select
                               value={product.productCode}
                               onValueChange={(v) => updateProduct(product.id, "productCode", v)}
                               disabled={isSubmitting}
                             >
-                              <SelectTrigger className="h-8 text-xs bg-white min-w-[110px]">
-                                <SelectValue placeholder="Select product" />
+                              <SelectTrigger className="h-8 text-xs bg-white w-full">
+                                <SelectValue placeholder="Select" />
                               </SelectTrigger>
                               <SelectContent>
                                 {productOptions.map((opt) => (
@@ -825,15 +835,14 @@ function SimpleLoadingTaskContent() {
                               </SelectContent>
                             </Select>
                           </td>
-                          <td className="py-1.5 px-1 text-center">
-                            <Input
-                              value={product.unit}
-                              disabled
-                              className="h-8 bg-gray-100 text-gray-500 text-xs text-center w-16"
-                              placeholder="—"
-                            />
+                          {/* Unit – plain text, no input chrome */}
+                          <td className="py-1 px-1 text-center">
+                            <span className="text-[10px] text-gray-500 font-medium">
+                              {product.unit || "—"}
+                            </span>
                           </td>
-                          <td className="py-1.5 px-1">
+                          {/* Qty */}
+                          <td className="py-1 px-1">
                             <Input
                               type="number"
                               min="1"
@@ -841,17 +850,19 @@ function SimpleLoadingTaskContent() {
                               onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
                               placeholder="0"
                               disabled={isSubmitting}
-                              className="h-8 text-xs bg-white text-center w-16"
+                              className="h-8 text-xs bg-white text-center w-full px-1"
                             />
                           </td>
-                          <td className="py-1.5 px-1 text-right">
+                          {/* Wt (T) – 2 d.p. */}
+                          <td className="py-1 px-1 text-right">
                             <Input
-                              value={product.total_weight ? (product.total_weight / 1000).toFixed(3) : "0.000"}
+                              value={product.total_weight ? (product.total_weight / 1000).toFixed(2) : "0.00"}
                               disabled
-                              className="h-8 bg-gray-100 text-gray-500 text-xs font-mono text-right w-16"
+                              className="h-8 bg-gray-100 text-gray-500 text-xs font-mono text-right w-full px-1"
                             />
                           </td>
-                          <td className="py-1.5 pl-1 text-center">
+                          {/* Delete */}
+                          <td className="py-1 pl-1 text-center">
                             {products.length > 1 && (
                               <button
                                 type="button"
