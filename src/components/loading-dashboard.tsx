@@ -27,7 +27,8 @@ import {
   UserX,
   UserPlus,
   MapPin,
-  Truck
+  Truck,
+  ChevronRight
 } from "lucide-react"
 import { useState, useEffect, Suspense } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -469,73 +470,87 @@ function LoadingDashboardContent() {
           <h3 className="text-sm font-semibold text-gray-700">Completed Loading Tasks</h3>
           <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">{tasks.length}</Badge>
         </div>
-        {tasks.map((task) => (
-          <Card key={task.id} className="bg-white border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden">
-            <CardContent className="p-0">
-              <div className="relative">
-                <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-green-400 to-emerald-500" />
-                <div className="p-4 pl-5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-gradient-to-br from-green-400 to-emerald-500 rounded-xl flex items-center justify-center shadow">
-                        <Truck className="h-5 w-5 text-white" />
+        {tasks.map((task) => {
+          const isUnloading = task.is_unloading
+          const accentGradient = isUnloading
+            ? "from-orange-400 to-amber-500"
+            : "from-green-400 to-emerald-500"
+          const badgeCls = isUnloading
+            ? "bg-orange-100 text-orange-700 border-0 text-xs"
+            : "bg-green-100 text-green-700 border-0 text-xs"
+          return (
+            <Link key={task.id} href={`/simple-task-detail/${task.id}`} className="block">
+              <Card className="bg-white border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden cursor-pointer group">
+                <CardContent className="p-0">
+                  <div className="relative">
+                    <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${accentGradient}`} />
+                    <div className="p-4 pl-5">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 bg-gradient-to-br ${accentGradient} rounded-xl flex items-center justify-center shadow`}>
+                            <Truck className="h-5 w-5 text-white" />
+                          </div>
+                          <div>
+                            <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
+                            <p className="text-xs text-gray-500">
+                              {task.quantity ? `Qty: ${task.quantity}` : ""}
+                              {task.weight ? ` · ${task.weight} T` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Badge className={badgeCls}>
+                            <CheckCircle className="h-3 w-3 mr-1" />
+                            Completed
+                          </Badge>
+                          <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
+                        </div>
                       </div>
-                      <div>
-                        <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
-                        <p className="text-xs text-gray-500">
-                          {task.quantity ? `Qty: ${task.quantity}` : ""}
-                          {task.weight ? ` · ${task.weight} T` : ""}
-                        </p>
+                      <div className="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-500">
+                        <div>
+                          <span className="block text-gray-400">Start</span>
+                          <span className="font-medium text-gray-700">
+                            {task.start_time
+                              ? (() => {
+                                  const iso = (task.start_time.includes('+') || task.start_time.endsWith('Z'))
+                                    ? task.start_time : task.start_time + '+05:30'
+                                  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                                })()
+                              : 'N/A'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-gray-400">End</span>
+                          <span className="font-medium text-gray-700">
+                            {task.end_time
+                              ? (() => {
+                                  const iso = (task.end_time.includes('+') || task.end_time.endsWith('Z'))
+                                    ? task.end_time : task.end_time + '+05:30'
+                                  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                                })()
+                              : 'N/A'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-gray-400">Duration</span>
+                          <span className="font-medium text-gray-700">{task.duration}</span>
+                        </div>
                       </div>
-                    </div>
-                    <Badge className="bg-green-100 text-green-700 border-0 text-xs">
-                      <CheckCircle className="h-3 w-3 mr-1" />
-                      Completed
-                    </Badge>
-                  </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-500">
-                    <div>
-                      <span className="block text-gray-400">Start</span>
-                      <span className="font-medium text-gray-700">
-                        {task.start_time
-                          ? (() => {
-                              const iso = (task.start_time.includes('+') || task.start_time.endsWith('Z'))
-                                ? task.start_time : task.start_time + '+05:30'
-                              return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
-                            })()
-                          : 'N/A'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-gray-400">End</span>
-                      <span className="font-medium text-gray-700">
-                        {task.end_time
-                          ? (() => {
-                              const iso = (task.end_time.includes('+') || task.end_time.endsWith('Z'))
-                                ? task.end_time : task.end_time + '+05:30'
-                              return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
-                            })()
-                          : 'N/A'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-gray-400">Duration</span>
-                      <span className="font-medium text-gray-700">{task.duration}</span>
+                      {task.loaders.length > 0 && (
+                        <div className="mt-2 flex items-center gap-1 flex-wrap">
+                          <Users className="h-3 w-3 text-gray-400" />
+                          <span className="text-xs text-gray-500">
+                            {task.loaders.map((l) => l.name).join(", ")}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
-                  {task.loaders.length > 0 && (
-                    <div className="mt-2 flex items-center gap-1 flex-wrap">
-                      <Users className="h-3 w-3 text-gray-400" />
-                      <span className="text-xs text-gray-500">
-                        {task.loaders.map((l) => l.name).join(", ")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+                </CardContent>
+              </Card>
+            </Link>
+          )
+        })}
       </div>
     )
   }

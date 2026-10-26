@@ -1,0 +1,414 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useRouter, useParams } from "next/navigation"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import Sidebar from "@/components/sidebar"
+import type { Database } from "@/types/loading-table-types"
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+interface Product {
+  id: string
+  productCode: string
+  productName: string
+  unit: string
+  quantity: string
+  total_weight: number
+}
+
+interface TaskDetail {
+  taskType: "loading" | "unloading"
+  vehicleNo: string
+  bayNumber: string
+  startDate: string
+  startTime: string
+  endDate: string
+  endTime: string
+  timeTaken: string
+  products: Product[]
+  totalWeightTonnes: number
+  loaders: { id: number; name: string }[]
+  bopts: { id: number; name: string }[]
+  supervisorName: string
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function toIST(iso: string): Date {
+  return new Date(iso)
+}
+
+function fmtDate(iso: string): string {
+  const d = new Date(iso + (iso.includes("T") ? "" : "T12:00:00"))
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
+}
+
+function fmtTime(iso: string): string {
+  const ts = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "+05:30"
+  return new Date(ts).toLocaleTimeString("en-IN", {
+    hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata",
+  })
+}
+
+function fmtDuration(start: string, end: string): string {
+  const diff = Math.round((toIST(end).getTime() - toIST(start).getTime()) / 60000)
+  if (diff < 0) return "N/A"
+  const h = Math.floor(diff / 60)
+  const m = diff % 60
+  return h > 0 ? `${h}h ${m}m` : `${m}m`
+}
+
+// ─── Main Page ─────────────────────────────────────────────────────────────
+export default function SimpleTaskDetailPage() {
+  const router = useRouter()
+  const params = useParams()
+  const id = params?.id as string
+  const supabase = createClientComponentClient<Database>()
+
+  const [task, setTask] = useState<TaskDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!id) return
+    ;(async () => {
+      try {
+        setLoading(true)
+
+        // Fetch the loading_task with all relations
+        const { data: raw, error: fetchErr } = await supabase
+          .from("loading_tasks")
+          .select(`
+            id,
+            description,
+            bay_number,
+            planned_start_time,
+            planned_end_time,
+            loading_date,
+            users:supervisor_id ( id, name ),
+            loading_task_submissions (
+              id,
+              submit_time,
+              remark,
+              loading_task_submission_products (
+                product_id,
+                quantity,
+                product:product_id (
+                  product_code,
+                  name,
+                  unit,
+                  unit_weight
+                )
+              )
+            ),
+            loading_task_assignments (
+              loader_id,
+              status,
+              loaders:loader_id ( id, name )
+            ),
+            loading_task_bopt_assignments (
+              bopt_id,
+              bopts:bopt_id ( id, name )
+            )
+          `)
+          .eq("id", Number(id))
+          .single()
+
+        if (fetchErr || !raw) {
+          setError("Task not found.")
+          return
+        }
+
+        // Determine task type
+        const desc = (raw as Record<string, unknown>).description as string | null
+        const isUnloading = typeof desc === "string" && desc.startsWith("UNLOADING:")
+        const vehicleNo = isUnloading ? desc!.replace(/^UNLOADING:/, "") : (desc ?? "N/A")
+
+        // Supervisor
+        const usersRaw = (raw as Record<string, unknown>).users
+        const supUser = Array.isArray(usersRaw) ? usersRaw[0] : usersRaw
+        const supervisorName = (supUser as { name?: string } | null)?.name ?? ""
+
+        // Submission
+        const submissions = (raw as Record<string, unknown>).loading_task_submissions as Record<string, unknown>[] | null ?? []
+        const sub = submissions[0] as Record<string, unknown> | undefined
+
+        const startISO = (raw as Record<string, unknown>).planned_start_time as string | null
+        const submitISO = sub?.submit_time as string | null
+        const endISO = submitISO || ((raw as Record<string, unknown>).planned_end_time as string | null)
+
+        // Products from submission
+        const subProducts = (sub?.loading_task_submission_products as Record<string, unknown>[] | null) ?? []
+        const products: Product[] = subProducts.map((sp, i) => {
+          const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product as Record<string, unknown> | null
+          const qty = Number(sp.quantity) || 0
+          const unitWeight = Number((prod as Record<string, unknown> | null)?.unit_weight) || 0
+          // product table has `name` and `unit`, product_code is on the submission row as product_id
+          const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
+          const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
+          return {
+            id: String(i),
+            productCode: String(sp.product_id ?? ""),   // use product_id as fallback code
+            productName,
+            unit,
+            quantity: String(qty),
+            total_weight: unitWeight * qty,
+          }
+        })
+
+        // If no submission products, try parsing remark for weight (for legacy tasks)
+        let totalWeightTonnes = products.reduce((s, p) => s + p.total_weight, 0) / 1000
+        if (totalWeightTonnes === 0 && sub?.remark) {
+          const wMatch = String(sub.remark).match(/Weight:\s*([\d.]+)/)
+          if (wMatch) totalWeightTonnes = parseFloat(wMatch[1]) || 0
+        }
+
+        // Loaders
+        const assignments = (raw as Record<string, unknown>).loading_task_assignments as Record<string, unknown>[] | null ?? []
+        const loaders: { id: number; name: string }[] = []
+        for (const a of assignments) {
+          const l = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+          if (l) loaders.push({ id: Number((l as Record<string, unknown>).id), name: String((l as Record<string, unknown>).name) })
+        }
+
+        // BOPTs
+        const boptAssignments = (raw as Record<string, unknown>).loading_task_bopt_assignments as Record<string, unknown>[] | null ?? []
+        const bopts: { id: number; name: string }[] = []
+        for (const a of boptAssignments) {
+          const b = Array.isArray(a.bopts) ? a.bopts[0] : a.bopts
+          if (b) bopts.push({ id: Number((b as Record<string, unknown>).id), name: String((b as Record<string, unknown>).name) })
+        }
+
+        // Date/time breakdown
+        const loadingDate = (raw as Record<string, unknown>).loading_date as string | null
+        const startDateStr = loadingDate ?? (startISO ? startISO.slice(0, 10) : "")
+        const endDateStr = endISO ? endISO.slice(0, 10) : startDateStr
+
+        setTask({
+          taskType: isUnloading ? "unloading" : "loading",
+          vehicleNo,
+          bayNumber: String((raw as Record<string, unknown>).bay_number ?? "—"),
+          startDate: startDateStr,
+          startTime: startISO ?? "",
+          endDate: endDateStr,
+          endTime: endISO ?? "",
+          timeTaken: startISO && endISO ? fmtDuration(startISO, endISO) : "N/A",
+          products,
+          totalWeightTonnes,
+          loaders,
+          bopts,
+          supervisorName,
+        })
+      } catch (e) {
+        setError("Failed to load task.")
+        console.error(e)
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [id, supabase])
+
+  const accent = task?.taskType === "unloading" ? "orange" : "purple"
+  const accentBg = accent === "orange" ? "bg-orange-600" : "bg-purple-600"
+  const accentText = accent === "orange" ? "text-orange-200" : "text-purple-200"
+  const accentChip = accent === "orange" ? "bg-orange-100 text-orange-700" : "bg-purple-100 text-purple-700"
+  const accentFoot = accent === "orange" ? "bg-orange-50 border-orange-100 text-orange-700" : "bg-purple-50 border-purple-100 text-purple-700"
+  const loaderChip = accent === "orange" ? "bg-orange-50 text-orange-800 border-orange-100" : "bg-purple-50 text-purple-800 border-purple-100"
+  const loaderAvatar = accent === "orange" ? "bg-orange-200 text-orange-800" : "bg-purple-200 text-purple-800"
+  const label = task?.taskType === "unloading" ? "Unloading" : "Loading"
+
+  return (
+    <div className="flex min-h-screen bg-gray-50">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-h-screen min-w-0">
+
+        {/* ─── Topbar ─────────────────────────── */}
+        <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+          <button onClick={() => router.back()} className="text-gray-500 hover:text-gray-800 transition-colors">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
+          <h1 className="text-sm font-semibold text-gray-900">{label} Task Detail</h1>
+          <span className="ml-auto text-xs text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded-full">Completed</span>
+        </div>
+
+        {/* ─── Body ───────────────────────────── */}
+        <div className="flex-1 overflow-y-auto pb-8">
+          <div className="w-full max-w-lg mx-auto px-3 py-4 space-y-2.5">
+
+            {loading && (
+              <div className="flex flex-col items-center justify-center py-24 gap-3 text-gray-400">
+                <Loader2 className="h-8 w-8 animate-spin" />
+                <p className="text-sm">Loading task details…</p>
+              </div>
+            )}
+
+            {error && (
+              <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-4 text-center">
+                <p className="text-sm text-red-600 font-medium">{error}</p>
+                <Button variant="ghost" className="mt-3 text-xs text-red-500" onClick={() => router.back()}>Go Back</Button>
+              </div>
+            )}
+
+            {task && (
+              <>
+                {/* ── Vehicle & Bay header ── */}
+                <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                  <div className={`${accentBg} px-4 py-3 flex items-start justify-between gap-3`}>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="h-9 w-9 bg-white/20 rounded-lg flex items-center justify-center flex-shrink-0">
+                        <Truck className="h-5 w-5 text-white" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-white font-bold text-base leading-tight">{task.vehicleNo}</p>
+                        <p className={`${accentText} text-xs flex items-center gap-1 mt-0.5`}>
+                          <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {task.bayNumber}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="bg-white/20 rounded-lg px-2.5 py-1.5 text-center flex-shrink-0">
+                      <p className={`${accentText} text-[10px] font-medium flex items-center gap-0.5 justify-center whitespace-nowrap`}>
+                        <Timer className="h-3 w-3" /> Time Taken
+                      </p>
+                      <p className="text-white font-bold text-sm mt-0.5">{task.timeTaken}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* ── Date & Time ── */}
+                <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-2 flex items-center gap-1">
+                    <Clock className={`h-3 w-3 ${accent === "orange" ? "text-orange-500" : "text-purple-500"}`} />
+                    {label} Date &amp; Time
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="bg-gray-50 rounded-lg px-3 py-2">
+                      <p className="text-[10px] text-gray-400 font-medium mb-0.5">Start</p>
+                      <p className="text-xs font-semibold text-gray-800">{task.startDate ? fmtDate(task.startDate) : "—"}</p>
+                      <p className="text-xs text-gray-600 mt-0.5">{task.startTime ? fmtTime(task.startTime) : "—"}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg px-3 py-2">
+                      <p className="text-[10px] text-gray-400 font-medium mb-0.5">End</p>
+                      <p className="text-xs font-semibold text-gray-800">{task.endDate ? fmtDate(task.endDate) : "—"}</p>
+                      <p className="text-xs text-gray-600 mt-0.5">{task.endTime ? fmtTime(task.endTime) : "—"}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* ── Products ── */}
+                {task.products.length > 0 && (
+                  <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                        <Package className="h-3.5 w-3.5 text-gray-400" /> Products
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-gray-500">{task.products.length} item{task.products.length !== 1 ? "s" : ""}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${accentChip}`}>
+                          {task.totalWeightTonnes.toFixed(2)} T
+                        </span>
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-gray-50 border-b border-gray-100">
+                            <th className="text-left px-3 py-2 text-[10px] text-gray-400 font-semibold w-8">#</th>
+                            <th className="text-left px-2 py-2 text-[10px] text-gray-400 font-semibold">Product</th>
+                            <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Unit</th>
+                            <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Qty</th>
+                            <th className="text-right px-3 py-2 text-[10px] text-gray-400 font-semibold">Wt (T)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {task.products.map((p, i) => (
+                            <tr key={p.id} className="border-b border-gray-50 last:border-0">
+                              <td className="px-3 py-2 text-gray-400 text-[10px]">{i + 1}</td>
+                              <td className="px-2 py-2 max-w-[130px]">
+                                <p className="font-medium text-gray-800 truncate" title={p.productName || p.productCode}>{p.productName || p.productCode}</p>
+                                {p.productName && <p className="text-[10px] text-gray-400">{p.productCode}</p>}
+                              </td>
+                              <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
+                              <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
+                              <td className="px-3 py-2 text-right font-mono text-gray-700">{(p.total_weight / 1000).toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className={`border-t ${accentFoot}`}>
+                            <td colSpan={3} className="px-3 py-2 text-xs font-bold">Total</td>
+                            <td className="px-2 py-2 text-center font-bold">
+                              {task.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold">{task.totalWeightTonnes.toFixed(3)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* ── Loaders + BOPT + Supervisor ── */}
+                <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-3">
+
+                  {task.loaders.length > 0 && (
+                    <div>
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                        <Users className="h-3 w-3" /> Loaders ({task.loaders.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {task.loaders.map((l) => (
+                          <span key={l.id} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${loaderChip}`}>
+                            <span className={`h-4 w-4 rounded-full text-[9px] font-bold flex items-center justify-center flex-shrink-0 ${loaderAvatar}`}>
+                              {l.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                            </span>
+                            {l.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {task.bopts.length > 0 && (
+                    <div className={task.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                        <HardHat className="h-3 w-3" /> BOPT Operator ({task.bopts.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {task.bopts.map((b) => (
+                          <span key={b.id} className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
+                            <span className="h-4 w-4 rounded-full bg-amber-200 text-amber-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                              {b.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                            </span>
+                            {b.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {task.supervisorName && (
+                    <div className="flex items-center gap-2.5 pt-2.5 border-t border-gray-100">
+                      <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                        <span className="text-[11px] font-bold text-blue-700">
+                          {task.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                        </span>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-gray-400 font-medium">Supervisor</p>
+                        <p className="text-xs font-semibold text-gray-800">{task.supervisorName}</p>
+                      </div>
+                    </div>
+                  )}
+
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+      </div>
+    </div>
+  )
+}

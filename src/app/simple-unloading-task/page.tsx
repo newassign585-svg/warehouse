@@ -156,63 +156,62 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
       </div>
 
       <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
-        <div className="max-w-2xl mx-auto px-3 py-3 space-y-2.5">
+        <div className="w-full max-w-lg mx-auto px-3 py-3 space-y-2.5">
 
           {/* ── Vehicle & Bay ── */}
-          <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-0.5">Vehicle No</p>
-                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                  <Truck className="h-3.5 w-3.5 text-orange-500" />
-                  {data.vehicleNo}
-                </p>
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            <div className="bg-orange-600 px-4 py-3 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 bg-white/20 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <Truck className="h-5 w-5 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-white font-bold text-base leading-tight">{data.vehicleNo}</p>
+                  <p className="text-orange-200 text-xs flex items-center gap-1 mt-0.5">
+                    <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {data.bayNumber}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-0.5">Bay</p>
-                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-gray-400" />
-                  Bay {data.bayNumber}
+              <div className="bg-white/20 rounded-lg px-2.5 py-1.5 text-center flex-shrink-0">
+                <p className="text-orange-200 text-[10px] font-medium flex items-center gap-0.5 justify-center whitespace-nowrap">
+                  <Timer className="h-3 w-3" /> Time Taken
                 </p>
+                <p className="text-white font-bold text-sm mt-0.5">{data.timeTaken}</p>
               </div>
             </div>
           </div>
 
           {/* ── Date & Time ── */}
           <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-            <div className="flex items-center justify-between mb-3">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-                <Clock className="h-3.5 w-3.5 text-orange-500" />
-                Unloading Date &amp; Time
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Timer className="h-3.5 w-3.5 text-gray-400" />
-                <span className="text-[10px] text-gray-500 mr-1">Time Taken</span>
-                <span className="bg-orange-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">{data.timeTaken}</span>
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <p className="text-[10px] text-gray-400 mb-0.5">Start</p>
-                <p className="text-xs font-medium text-gray-800">{toIndianDate(data.startDate + "T00:00")} · {fmtTimeIST(data.startTime)}</p>
+            <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-2 flex items-center gap-1">
+              <Clock className="h-3 w-3 text-orange-500" /> Unloading Date &amp; Time
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-gray-50 rounded-lg px-3 py-2">
+                <p className="text-[10px] text-gray-400 font-medium mb-0.5">Start</p>
+                <p className="text-xs font-semibold text-gray-800">{toIndianDate(data.startDate + "T00:00")}</p>
+                <p className="text-xs text-gray-600 mt-0.5">{fmtTimeIST(data.startTime)}</p>
               </div>
-              <div>
-                <p className="text-[10px] text-gray-400 mb-0.5">End</p>
-                <p className="text-xs font-medium text-gray-800">{toIndianDate(data.endDate + "T00:00")} · {fmtTimeIST(data.endTime)}</p>
+              <div className="bg-gray-50 rounded-lg px-3 py-2">
+                <p className="text-[10px] text-gray-400 font-medium mb-0.5">End</p>
+                <p className="text-xs font-semibold text-gray-800">{toIndianDate(data.endDate + "T00:00")}</p>
+                <p className="text-xs text-gray-600 mt-0.5">{fmtTimeIST(data.endTime)}</p>
               </div>
             </div>
           </div>
 
-          {/* ── Products Table ── */}
+          {/* ── Products ── */}
           <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-            <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
+            <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-                <Package className="h-3.5 w-3.5 text-gray-400" />
-                Products
+                <Package className="h-3.5 w-3.5 text-gray-400" /> Products
               </span>
-              <span className="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                {data.totalWeightTonnes.toFixed(2)} T
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-gray-500">{validProducts.length} item{validProducts.length !== 1 ? "s" : ""}</span>
+                <span className="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                  {data.totalWeightTonnes.toFixed(2)} T
+                </span>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -229,7 +228,10 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
                   {validProducts.map((p, i) => (
                     <tr key={p.id} className="border-b border-gray-50 last:border-0">
                       <td className="px-3 py-2 text-gray-400 text-[10px]">{i + 1}</td>
-                      <td className="px-2 py-2 font-medium text-gray-800">{p.productName || p.productCode}</td>
+                      <td className="px-2 py-2 max-w-[130px]">
+                        <p className="font-medium text-gray-800 truncate" title={p.productName || p.productCode}>{p.productName || p.productCode}</p>
+                        {p.productName && <p className="text-[10px] text-gray-400">{p.productCode}</p>}
+                      </td>
                       <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
                       <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
                       <td className="px-3 py-2 text-right font-mono text-gray-700">{(p.total_weight / 1000).toFixed(3)}</td>
@@ -238,7 +240,10 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
                 </tbody>
                 <tfoot>
                   <tr className="bg-orange-50 border-t border-orange-100">
-                    <td colSpan={4} className="px-3 py-2 text-xs font-bold text-orange-700 text-right">Total</td>
+                    <td colSpan={3} className="px-3 py-2 text-xs font-bold text-orange-700">Total</td>
+                    <td className="px-2 py-2 text-center font-bold text-orange-700">
+                      {validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
+                    </td>
                     <td className="px-3 py-2 text-right font-mono font-bold text-orange-700">{data.totalWeightTonnes.toFixed(3)}</td>
                   </tr>
                 </tfoot>
@@ -246,45 +251,60 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
             </div>
           </div>
 
-          {/* ── Loaders ── */}
-          {data.loaders.length > 0 && (
-            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-2 flex items-center gap-1">
-                <Users className="h-3 w-3" /> Loaders
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {data.loaders.map((l) => (
-                  <span key={l.id} className="bg-orange-50 text-orange-800 text-xs font-medium px-2.5 py-1 rounded-full border border-orange-100">
-                    {l.name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* ── Loaders + BOPT + Supervisor grouped ── */}
+          <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-3">
 
-          {/* ── BOPT ── */}
-          {data.bopts.length > 0 && (
-            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-2 flex items-center gap-1">
-                <HardHat className="h-3 w-3" /> BOPT Operator
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {data.bopts.map((b) => (
-                  <span key={b.id} className="bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
-                    {b.name}
-                  </span>
-                ))}
+            {data.loaders.length > 0 && (
+              <div>
+                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                  <Users className="h-3 w-3" /> Loaders ({data.loaders.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {data.loaders.map((l) => (
+                    <span key={l.id} className="inline-flex items-center gap-1.5 bg-orange-50 text-orange-800 text-xs font-medium px-2.5 py-1 rounded-full border border-orange-100">
+                      <span className="h-4 w-4 rounded-full bg-orange-200 text-orange-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                        {l.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                      </span>
+                      {l.name}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* ── Supervisor ── */}
-          {data.supervisorName && (
-            <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-medium mb-1">Supervisor</p>
-              <p className="text-sm font-semibold text-gray-800">{data.supervisorName}</p>
-            </div>
-          )}
+            {data.bopts.length > 0 && (
+              <div className={data.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
+                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                  <HardHat className="h-3 w-3" /> BOPT Operator ({data.bopts.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {data.bopts.map((b) => (
+                    <span key={b.id} className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
+                      <span className="h-4 w-4 rounded-full bg-amber-200 text-amber-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                        {b.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                      </span>
+                      {b.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {data.supervisorName && (
+              <div className="flex items-center gap-2.5 pt-2.5 border-t border-gray-100">
+                <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                  <span className="text-[11px] font-bold text-blue-700">
+                    {data.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-[10px] text-gray-400 font-medium">Supervisor</p>
+                  <p className="text-xs font-semibold text-gray-800">{data.supervisorName}</p>
+                </div>
+              </div>
+            )}
+
+          </div>
 
         </div>
       </div>
@@ -643,7 +663,7 @@ function SimpleUnloadingTaskContent() {
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-h-screen bg-gray-50">
+      <div className="flex-1 flex flex-col min-h-screen bg-gray-50 min-w-0">
 
         {/* ── Page header ── */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
@@ -657,7 +677,7 @@ function SimpleUnloadingTaskContent() {
 
         {/* ── Form ── */}
         <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
-          <div className="max-w-2xl mx-auto px-3 py-3">
+          <div className="w-full max-w-lg mx-auto px-3 py-3">
             <form onSubmit={handleSubmit} className="space-y-2.5">
 
               {/* ── Row 1: Vehicle + Bay ── */}
@@ -860,11 +880,11 @@ function SimpleUnloadingTaskContent() {
 
               {/* ── Team Members (collapsible) ── */}
               <Section
-                title="Loaders *"
+                title="Loaders"
                 icon={<Users className="h-3.5 w-3.5" />}
                 badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
                 accentClass="text-gray-500"
-                defaultOpen={false}
+                defaultOpen={true}
               >
                 {selectedLoaders.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
@@ -925,7 +945,7 @@ function SimpleUnloadingTaskContent() {
                 icon={<HardHat className="h-3.5 w-3.5" />}
                 badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
                 accentClass="text-amber-500"
-                defaultOpen={false}
+                defaultOpen={true}
               >
                 {selectedBopts.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
@@ -980,20 +1000,6 @@ function SimpleUnloadingTaskContent() {
                 )}
               </Section>
 
-              {/* ── Supervisor chip ── */}
-              {user && (
-                <div className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 flex items-center gap-2">
-                  <Avatar className="h-6 w-6">
-                    <AvatarFallback className="text-[10px] bg-blue-100 text-blue-700">
-                      {getInitials(user.name || "SV")}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <p className="text-[10px] text-gray-500">Supervisor</p>
-                    <p className="text-xs font-medium text-gray-800">{user.name}</p>
-                  </div>
-                </div>
-              )}
 
               {/* ── Actions ── */}
               <div className="flex gap-2 pt-1">

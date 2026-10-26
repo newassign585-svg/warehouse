@@ -1095,6 +1095,7 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
 export interface SimpleLoadingTaskSummary {
   id: number
   vehicle_no: string | null
+  is_unloading: boolean
   quantity: string | null
   weight: string | null
   start_time: string | null
@@ -1180,8 +1181,10 @@ export const fetchSimpleLoadingTasks = async (
       if (wMatch) weight = wMatch[1]
     }
 
-    // Vehicle number from description field
-    const vehicleNo = (task as Record<string, unknown>).description as string | null
+    // Vehicle number from description field (strip UNLOADING: prefix if present)
+    const rawDesc = (task as Record<string, unknown>).description as string | null
+    const isUnloading = typeof rawDesc === 'string' && rawDesc.startsWith('UNLOADING:')
+    const vehicleNo = isUnloading ? rawDesc.replace(/^UNLOADING:/, '') : rawDesc
 
     // Duration
     const startISO = task.planned_start_time as string | null
@@ -1195,6 +1198,7 @@ export const fetchSimpleLoadingTasks = async (
     return {
       id: task.id,
       vehicle_no: vehicleNo,
+      is_unloading: isUnloading,
       quantity,
       weight,
       start_time: startISO,
