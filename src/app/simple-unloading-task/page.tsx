@@ -4,7 +4,7 @@ import type React from "react"
 import { useState, useEffect, useCallback, Suspense } from "react"
 import {
   ArrowLeft, X, Plus, Users, CheckCircle, Truck, Package, Trash2, MapPin, HardHat, Clock,
-  ChevronDown, ChevronUp, Timer,
+  ChevronDown, ChevronUp, Timer, Search,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -360,6 +360,10 @@ function SimpleUnloadingTaskContent() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUserId, setDbUserId] = useState<number | null>(null)
 
+  // Search state for selectors
+  const [loaderSearch, setLoaderSearch] = useState("")
+  const [boptSearch, setBoptSearch] = useState("")
+
   // Confirmation page state
   const [confirmationData, setConfirmationData] = useState<ConfirmationData | null>(null)
 
@@ -672,7 +676,12 @@ function SimpleUnloadingTaskContent() {
           </Link>
           <Truck className="h-4 w-4 text-orange-600 flex-shrink-0" />
           <h1 className="text-base font-semibold text-gray-900">New Unloading Task</h1>
-          <span className="ml-auto text-xs text-gray-400 flex-shrink-0">{toIndianDate(new Date())}</span>
+          <div className="ml-auto flex flex-col items-end flex-shrink-0">
+            <span className="text-xs text-gray-400">{toIndianDate(new Date())}</span>
+            {user?.name && (
+              <span className="text-xs font-semibold text-gray-700">{user.name}</span>
+            )}
+          </div>
         </div>
 
         {/* ── Form ── */}
@@ -733,52 +742,44 @@ function SimpleUnloadingTaskContent() {
                 </div>
                 <div className="px-3 py-2.5 space-y-2">
                   {/* Start row */}
-                  <div className="grid grid-cols-2 gap-2 items-center">
-                    <span className="text-xs font-semibold text-gray-500 col-span-2 -mb-1">Start</span>
-                    <div>
-                      <Input
-                        type="date"
-                        value={startDate}
-                        onChange={(e) => setStartDate(e.target.value)}
-                        required
-                        disabled={isSubmitting}
-                        className="h-9 text-xs px-2"
-                      />
-                    </div>
-                    <div>
-                      <Input
-                        type="time"
-                        value={startTime}
-                        onChange={(e) => setStartTime(e.target.value)}
-                        required
-                        disabled={isSubmitting}
-                        className="h-9 text-xs px-2"
-                      />
-                    </div>
+                  <div className="grid grid-cols-[auto_1fr_1fr] gap-2 items-center">
+                    <span className="text-xs font-semibold text-gray-500 w-8">Start</span>
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
+                    <Input
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
                   </div>
                   {/* End row */}
-                  <div className="grid grid-cols-2 gap-2 items-center">
-                    <span className="text-xs font-semibold text-gray-500 col-span-2 -mb-1">End</span>
-                    <div>
-                      <Input
-                        type="date"
-                        value={endDate}
-                        onChange={(e) => setEndDate(e.target.value)}
-                        required
-                        disabled={isSubmitting}
-                        className="h-9 text-xs px-2"
-                      />
-                    </div>
-                    <div>
-                      <Input
-                        type="time"
-                        value={endTime}
-                        onChange={(e) => setEndTime(e.target.value)}
-                        required
-                        disabled={isSubmitting}
-                        className="h-9 text-xs px-2"
-                      />
-                    </div>
+                  <div className="grid grid-cols-[auto_1fr_1fr] gap-2 items-center">
+                    <span className="text-xs font-semibold text-gray-500 w-8">End</span>
+                    <Input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
+                    <Input
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                      className="h-9 text-xs px-2"
+                    />
                   </div>
                 </div>
               </div>
@@ -886,56 +887,87 @@ function SimpleUnloadingTaskContent() {
                 accentClass="text-gray-500"
                 defaultOpen={true}
               >
+                {/* Selected chips */}
                 {selectedLoaders.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
                     {selectedLoaders.map((loader) => (
-                      <Badge key={loader.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px]">
-                        <span>{loader.name}</span>
-                        <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting}
-                          className="hover:bg-gray-200 rounded-full">
+                      <span key={loader.id} className="inline-flex items-center gap-1 bg-orange-50 border border-orange-200 text-orange-800 text-[10px] font-medium px-2 py-0.5 rounded-full">
+                        {loader.name}
+                        <button type="button" onClick={() => removeLoader(loader.id)} disabled={isSubmitting} className="hover:text-orange-600">
                           <X className="h-2.5 w-2.5" />
                         </button>
-                      </Badge>
+                      </span>
                     ))}
                   </div>
                 )}
-                <Button type="button" variant="outline" size="sm"
-                  onClick={() => { setShowLoaderSelector(!showLoaderSelector); setShowBoptSelector(false) }}
-                  disabled={isSubmitting || loadersLoading}
-                  className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-orange-400 hover:text-orange-600">
-                  <Plus className="h-3 w-3 mr-1" />
-                  {selectedLoaders.length === 0 ? "Add Loader" : "Add More"}
-                </Button>
+
+                {/* Inline toggle: search bar + close */}
+                <div className="flex items-center gap-1.5">
+                  {showLoaderSelector ? (
+                    <>
+                      <div className="relative flex-1">
+                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
+                        <Input
+                          type="text"
+                          placeholder="Search loaders…"
+                          value={loaderSearch}
+                          onChange={(e) => setLoaderSearch(e.target.value)}
+                          className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
+                          autoFocus
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { setShowLoaderSelector(false); setLoaderSearch("") }}
+                        className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex-shrink-0"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <Button type="button" variant="outline" size="sm"
+                      onClick={() => { setShowLoaderSelector(true); setShowBoptSelector(false); setBoptSearch("") }}
+                      disabled={isSubmitting || loadersLoading}
+                      className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-orange-400 hover:text-orange-600">
+                      <Plus className="h-3 w-3 mr-1" />
+                      {selectedLoaders.length === 0 ? "Add Loader" : "Add More"}
+                    </Button>
+                  )}
+                </div>
+
+                {/* Compact 2-column grid */}
                 {showLoaderSelector && (
-                  <Card className="border-2 border-orange-100 mt-2">
-                    <CardHeader className="pb-1 pt-2 px-3">
-                      <CardTitle className="text-xs text-gray-700">Available Team Members</CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-0 px-3 pb-2">
-                      <ScrollArea className="h-36">
-                        {loadersLoading ? (
-                          <div className="flex items-center justify-center p-3">
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600" />
-                            <span className="ml-2 text-xs text-gray-600">Loading...</span>
-                          </div>
-                        ) : loaders.length === 0 ? (
-                          <p className="text-xs text-gray-500 text-center p-3">No team members available</p>
-                        ) : (
-                          <div className="space-y-0.5">
-                            {loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).map((loader) => (
-                              <button key={loader.id} type="button" onClick={() => addLoader(loader)}
-                                className="w-full flex items-center gap-2 p-1.5 hover:bg-orange-50 rounded-lg transition-colors text-left">
-                                <Avatar className="h-6 w-6 flex-shrink-0">
-                                  <AvatarFallback className="text-[10px] bg-orange-100 text-orange-700">{getInitials(loader.name)}</AvatarFallback>
-                                </Avatar>
-                                <p className="text-xs font-medium text-gray-800">{loader.name}</p>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </ScrollArea>
-                    </CardContent>
-                  </Card>
+                  <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
+                    {loadersLoading ? (
+                      <div className="flex items-center justify-center py-3">
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600" />
+                        <span className="ml-2 text-xs text-gray-500">Loading…</span>
+                      </div>
+                    ) : loaders.filter((l) => !selectedLoaders.find((sl) => sl.id === l.id)).filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase())).length === 0 ? (
+                      <p className="text-[10px] text-gray-400 text-center py-2">
+                        {loaders.length === 0 ? "No team members available" : `No results for “${loaderSearch}”`}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1">
+                        {loaders
+                          .filter((l) => !selectedLoaders.find((sl) => sl.id === l.id))
+                          .filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase()))
+                          .map((loader) => (
+                            <button
+                              key={loader.id}
+                              type="button"
+                              onClick={() => addLoader(loader)}
+                              className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-orange-50 border border-gray-100 hover:border-orange-200 rounded-lg transition-colors text-left group"
+                            >
+                              <span className="h-5 w-5 rounded-full bg-orange-100 text-orange-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0 group-hover:bg-orange-200">
+                                {getInitials(loader.name)}
+                              </span>
+                              <span className="text-[11px] font-medium text-gray-700 truncate">{loader.name}</span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </Section>
 
@@ -947,56 +979,87 @@ function SimpleUnloadingTaskContent() {
                 accentClass="text-amber-500"
                 defaultOpen={true}
               >
+                {/* Selected chips */}
                 {selectedBopts.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2 pt-1">
                     {selectedBopts.map((bopt) => (
-                      <Badge key={bopt.id} variant="secondary" className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-amber-50 text-amber-800 border-amber-200">
-                        <span>{bopt.name}</span>
-                        <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting}
-                          className="hover:bg-amber-200 rounded-full">
+                      <span key={bopt.id} className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-medium px-2 py-0.5 rounded-full">
+                        {bopt.name}
+                        <button type="button" onClick={() => removeBopt(bopt.id)} disabled={isSubmitting} className="hover:text-amber-600">
                           <X className="h-2.5 w-2.5" />
                         </button>
-                      </Badge>
+                      </span>
                     ))}
                   </div>
                 )}
-                <Button type="button" variant="outline" size="sm"
-                  onClick={() => { setShowBoptSelector(!showBoptSelector); setShowLoaderSelector(false) }}
-                  disabled={isSubmitting || boptsLoading}
-                  className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
-                  <Plus className="h-3 w-3 mr-1" />
-                  {selectedBopts.length === 0 ? "Add BOPT Operator" : "Add More"}
-                </Button>
+
+                {/* Inline toggle: search bar + close */}
+                <div className="flex items-center gap-1.5">
+                  {showBoptSelector ? (
+                    <>
+                      <div className="relative flex-1">
+                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
+                        <Input
+                          type="text"
+                          placeholder="Search BOPT operators…"
+                          value={boptSearch}
+                          onChange={(e) => setBoptSearch(e.target.value)}
+                          className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
+                          autoFocus
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { setShowBoptSelector(false); setBoptSearch("") }}
+                        className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex-shrink-0"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <Button type="button" variant="outline" size="sm"
+                      onClick={() => { setShowBoptSelector(true); setShowLoaderSelector(false); setLoaderSearch("") }}
+                      disabled={isSubmitting || boptsLoading}
+                      className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500 hover:border-amber-400 hover:text-amber-600">
+                      <Plus className="h-3 w-3 mr-1" />
+                      {selectedBopts.length === 0 ? "Add BOPT Operator" : "Add More"}
+                    </Button>
+                  )}
+                </div>
+
+                {/* Compact 2-column grid */}
                 {showBoptSelector && (
-                  <Card className="border-2 border-amber-100 mt-2">
-                    <CardHeader className="pb-1 pt-2 px-3">
-                      <CardTitle className="text-xs text-gray-700">Available BOPTs</CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-0 px-3 pb-2">
-                      <ScrollArea className="h-36">
-                        {boptsLoading ? (
-                          <div className="flex items-center justify-center p-3">
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
-                            <span className="ml-2 text-xs text-gray-600">Loading...</span>
-                          </div>
-                        ) : bopts.length === 0 ? (
-                          <p className="text-xs text-gray-500 text-center p-3">No BOPTs found. Add in Admin → Manage Data.</p>
-                        ) : (
-                          <div className="space-y-0.5">
-                            {bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).map((bopt) => (
-                              <button key={bopt.id} type="button" onClick={() => addBopt(bopt)}
-                                className="w-full flex items-center gap-2 p-1.5 hover:bg-amber-50 rounded-lg transition-colors text-left">
-                                <Avatar className="h-6 w-6 flex-shrink-0">
-                                  <AvatarFallback className="text-[10px] bg-amber-100 text-amber-700">{getInitials(bopt.name)}</AvatarFallback>
-                                </Avatar>
-                                <p className="text-xs font-medium text-gray-800">{bopt.name}</p>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </ScrollArea>
-                    </CardContent>
-                  </Card>
+                  <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
+                    {boptsLoading ? (
+                      <div className="flex items-center justify-center py-3">
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-500" />
+                        <span className="ml-2 text-xs text-gray-500">Loading…</span>
+                      </div>
+                    ) : bopts.filter((b) => !selectedBopts.find((sb) => sb.id === b.id)).filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase())).length === 0 ? (
+                      <p className="text-[10px] text-gray-400 text-center py-2">
+                        {bopts.length === 0 ? "No BOPTs found. Add in Admin → Manage Data." : `No results for “${boptSearch}”`}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1">
+                        {bopts
+                          .filter((b) => !selectedBopts.find((sb) => sb.id === b.id))
+                          .filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase()))
+                          .map((bopt) => (
+                            <button
+                              key={bopt.id}
+                              type="button"
+                              onClick={() => addBopt(bopt)}
+                              className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-amber-50 border border-gray-100 hover:border-amber-200 rounded-lg transition-colors text-left group"
+                            >
+                              <span className="h-5 w-5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0 group-hover:bg-amber-200">
+                                {getInitials(bopt.name)}
+                              </span>
+                              <span className="text-[11px] font-medium text-gray-700 truncate">{bopt.name}</span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </Section>
 
