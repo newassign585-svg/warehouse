@@ -29,6 +29,7 @@ import Sidebar from "@/components/sidebar"
 interface ProductOption {
   value: string
   label: string
+  name: string
   unit: string
   unit_weight: number
 }
@@ -233,7 +234,7 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
                       </td>
                       <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
                       <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">{(p.total_weight / 1000).toFixed(3)}</td>
+                      <td className="px-3 py-2 text-right font-mono text-gray-700">{(() => { const v = p.total_weight / 1000; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -243,7 +244,7 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
                     <td className="px-2 py-2 text-center font-bold text-purple-700">
                       {validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono font-bold text-purple-700">{data.totalWeightTonnes.toFixed(3)}</td>
+                    <td className="px-3 py-2 text-right font-mono font-bold text-purple-700">{(() => { const v = data.totalWeightTonnes; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -389,6 +390,7 @@ function SimpleLoadingTaskContent() {
         (data || []).map((p: { product_code: string; name: string; unit: string; unit_weight: number }) => ({
           value: p.product_code,
           label: `${p.product_code} - ${p.name}`,
+          name: p.name,
           unit: p.unit || "",
           unit_weight: p.unit_weight || 0,
         }))
@@ -462,7 +464,7 @@ function SimpleLoadingTaskContent() {
   const updateProduct = (id: number, field: keyof ProductRow, value: string) => {
     if (field === "productCode") {
       const selected = productOptions.find((p) => p.value === value)
-      const productName = selected ? (selected.label.split(" - ")[1] || "") : ""
+      const productName = selected ? selected.name : ""
       const unit = selected ? selected.unit : ""
       const unit_weight = selected ? selected.unit_weight : 0
       setProducts((prev) =>
@@ -825,12 +827,24 @@ function SimpleLoadingTaskContent() {
                               onValueChange={(v) => updateProduct(product.id, "productCode", v)}
                               disabled={isSubmitting}
                             >
-                              <SelectTrigger className="h-8 text-xs bg-white w-full">
-                                <SelectValue placeholder="Select" />
+                              <SelectTrigger className="h-auto min-h-8 text-xs bg-white w-full py-1">
+                                {product.productCode ? (
+                                  <div className="flex flex-col items-start text-left">
+                                    <span className="font-medium text-gray-800 text-xs leading-tight truncate max-w-full">{product.productName}</span>
+                                    <span className="text-[9px] text-gray-400 leading-tight">{product.productCode}</span>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-400 text-xs">Select</span>
+                                )}
                               </SelectTrigger>
                               <SelectContent>
                                 {productOptions.map((opt) => (
-                                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    <div className="flex flex-col">
+                                      <span className="font-medium text-gray-800 text-xs">{opt.name}</span>
+                                      <span className="text-[10px] text-gray-400">{opt.value}</span>
+                                    </div>
+                                  </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
@@ -853,10 +867,10 @@ function SimpleLoadingTaskContent() {
                               className="h-8 text-xs bg-white text-center w-full px-1"
                             />
                           </td>
-                          {/* Wt (T) – 2 d.p. */}
+                          {/* Wt (T) – XX.XX format */}
                           <td className="py-1 px-1 text-right">
                             <Input
-                              value={product.total_weight ? (product.total_weight / 1000).toFixed(2) : "0.00"}
+                              value={(() => { const v = product.total_weight / 1000; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}
                               disabled
                               className="h-8 bg-gray-100 text-gray-500 text-xs font-mono text-right w-full px-1"
                             />

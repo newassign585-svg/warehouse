@@ -147,9 +147,10 @@ export default function SimpleTaskDetailPage() {
           // product table has `name` and `unit`, product_code is on the submission row as product_id
           const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
           const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
+          const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? sp.product_id ?? "")
           return {
             id: String(i),
-            productCode: String(sp.product_id ?? ""),   // use product_id as fallback code
+            productCode,
             productName,
             unit,
             quantity: String(qty),
@@ -331,7 +332,7 @@ export default function SimpleTaskDetailPage() {
                               </td>
                               <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
                               <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
-                              <td className="px-3 py-2 text-right font-mono text-gray-700">{(p.total_weight / 1000).toFixed(3)}</td>
+                              <td className="px-3 py-2 text-right font-mono text-gray-700">{(() => { const v = p.total_weight / 1000; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -341,7 +342,7 @@ export default function SimpleTaskDetailPage() {
                             <td className="px-2 py-2 text-center font-bold">
                               {task.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold">{task.totalWeightTonnes.toFixed(3)}</td>
+                            <td className="px-3 py-2 text-right font-mono font-bold">{(() => { const v = task.totalWeightTonnes; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
                           </tr>
                         </tfoot>
                       </table>
