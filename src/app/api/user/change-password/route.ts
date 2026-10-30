@@ -46,7 +46,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Current password is incorrect." }, { status: 401 })
     }
 
-    // Step 2: look up the auth_id from public.users using emp_id (username)
+    // Step 2: look up auth_id from public.users via emp_id (username)
     const admin = getAdminClient()
     const { data: userRow, error: lookupError } = await admin
       .from("users")
@@ -54,8 +54,10 @@ export async function POST(req: Request) {
       .eq("emp_id", username.toLowerCase().trim())
       .single()
 
-    if (lookupError || !userRow?.auth_id) {
-      // Fallback: try looking up by email prefix
+    let authId: string | null = userRow?.auth_id ?? null
+
+    if (lookupError || !authId) {
+      // Fallback: try matching by email-prefix
       const prefix = authEmail.split("@")[0]
       const { data: fallbackRow } = await admin
         .from("users")
@@ -63,14 +65,15 @@ export async function POST(req: Request) {
         .eq("emp_id", prefix)
         .single()
 
-      if (!fallbackRow?.auth_id) {
-        return NextResponse.json({ error: "User account not found." }, { status: 404 })
-      }
-      userRow.auth_id = fallbackRow.auth_id
+      authId = fallbackRow?.auth_id ?? null
     }
 
-    // Step 3: update the password using admin client
-    const { error: updateError } = await admin.auth.admin.updateUserById(userRow.auth_id, {
+    if (!authId) {
+      return NextResponse.json({ error: "User account not found." }, { status: 404 })
+    }
+
+    // Step 3: update the password using the admin client
+    const { error: updateError } = await admin.auth.admin.updateUserById(authId, {
       password: newPassword,
     })
 
