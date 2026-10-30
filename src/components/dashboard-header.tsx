@@ -1,5 +1,5 @@
 "use client"
-import { Bell, Calendar, Package, Truck, Play } from "lucide-react"
+import { Bell, Calendar, Package, Truck, Play, KeyRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -100,9 +100,19 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
 
   return (
     <div className="flex items-center justify-between px-3 py-2 bg-white border-b border-gray-200">
-      {/* Remove the left icon section completely */}
 
-      {/* Center - Compact Title - now taking more space */}
+      {/* Left - Profile avatar */}
+      <Link
+        href="/profile"
+        className="flex items-center gap-2 group"
+        title="My Profile / Change Password"
+      >
+        <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
+          {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
+        </div>
+      </Link>
+
+      {/* Center - Compact Title */}
       <div className="flex-1 text-center">
         <h1 className="text-base font-semibold text-gray-900">
           {isWareHouseIncharge 

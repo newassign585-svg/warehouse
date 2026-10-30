@@ -17,16 +17,18 @@ export async function POST(req: Request) {
     const { name, emp_id, phone_number, role, password, is_active, team_priority } = body
 
     if (!emp_id?.trim() || !password?.trim() || !role?.trim()) {
-      return NextResponse.json({ error: "emp_id (email), password, and role are required." }, { status: 400 })
+      return NextResponse.json({ error: "username (emp_id), password, and role are required." }, { status: 400 })
     }
 
     const adminClient = getAdminClient()
+    const username = emp_id.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+    const fakeEmail = `${username}@warehouseincharge.app`
 
-    // Create the Supabase Auth user — emp_id IS the Google email
+    // Create the Supabase Auth user with fake email derived from username
     const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
-      email: emp_id.trim(),
+      email: fakeEmail,
       password: password.trim(),
-      email_confirm: true, // auto-confirm so they can log in immediately
+      email_confirm: true,
     })
 
     if (authError) {
@@ -35,12 +37,12 @@ export async function POST(req: Request) {
 
     const authId = authData.user.id
 
-    // Insert into public.users
+    // Insert into public.users — emp_id stores the username
     const { data: userRow, error: dbError } = await adminClient
       .from("users")
       .insert({
         name: name?.trim() || null,
-        emp_id: emp_id.trim(),
+        emp_id: username,           // store plain username, not email
         phone_number: phone_number?.trim() || null,
         role: role.trim(),
         auth_id: authId,

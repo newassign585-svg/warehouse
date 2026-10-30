@@ -33,11 +33,20 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
 
     const [formData, setFormData] = useState({
         name: "",
-        email: "",
+        username: "",
         phoneNumber: "",
         role: "",
         password: ""
     })
+
+    // Auto-generate username from name: "Maruti Mirgal" → "marutimirgal"
+    const handleNameChange = (value: string) => {
+        const generatedUsername = value
+            .toLowerCase()
+            .replace(/\s+/g, "")  // remove all spaces
+            .replace(/[^a-z0-9]/g, "") // keep only alphanumeric
+        setFormData({ ...formData, name: value, username: generatedUsername })
+    }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -45,8 +54,8 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
         setSuccess(false)
 
         // Validation
-        if (!formData.name || !formData.email || !formData.role || !formData.password) {
-            setError("Name, email, role, and password are required")
+        if (!formData.name || !formData.username || !formData.role || !formData.password) {
+            setError("Name, username, role, and password are required")
             return
         }
 
@@ -63,7 +72,7 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
 
             // Call Server Action
             const result = await createNewUser({
-                email: formData.email,
+                username: formData.username,
                 password: formData.password,
                 name: formData.name,
                 role: dbRole,
@@ -77,7 +86,7 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
             setSuccess(true)
             setFormData({
                 name: "",
-                email: "",
+                username: "",
                 phoneNumber: "",
                 role: "",
                 password: ""
@@ -110,27 +119,27 @@ export function CreateUserModal({ open, onOpenChange, onSuccess }: CreateUserMod
                 <form onSubmit={handleSubmit} className="space-y-4">
                     {/* Name */}
                     <div className="space-y-2">
-                        <Label htmlFor="name">Name *</Label>
+                        <Label htmlFor="name">Full Name *</Label>
                         <Input
                             id="name"
                             value={formData.name}
-                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                            placeholder="Enter full name"
+                            onChange={(e) => handleNameChange(e.target.value)}
+                            placeholder="e.g. Maruti Mirgal"
                             disabled={loading}
                         />
                     </div>
 
-                    {/* Email */}
+                    {/* Username (auto-generated, editable) */}
                     <div className="space-y-2">
-                        <Label htmlFor="email">Email (Login) *</Label>
+                        <Label htmlFor="username">Username (Login) *</Label>
                         <Input
-                            id="email"
-                            type="email"
-                            value={formData.email}
-                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                            placeholder="user@example.com"
+                            id="username"
+                            value={formData.username}
+                            onChange={(e) => setFormData({ ...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "") })}
+                            placeholder="Auto-generated from name"
                             disabled={loading}
                         />
+                        <p className="text-xs text-gray-500">Auto-generated from name. User will log in with this.</p>
                     </div>
 
                     {/* Password */}

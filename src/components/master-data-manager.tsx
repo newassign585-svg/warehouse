@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown, UserCog, Eye, EyeOff, HardHat } from "lucide-react"
+import { Plus, Pencil, Trash2, X, Check, Loader2, Users, Package, Truck, UserCheck, AlertTriangle, RefreshCw, ChevronDown, UserCog, Eye, EyeOff, HardHat, KeyRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -339,19 +339,21 @@ function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps
 
         <div className="space-y-1.5">
           <Label htmlFor="emp_id" className="text-sm font-medium text-gray-700">
-            Email (Login ID) *
+            Username (Login ID) *
           </Label>
           <Input
             id="emp_id"
-            type="email"
+            type="text"
             value={form.emp_id ?? ""}
-            onChange={(e) => onChange("emp_id", e.target.value)}
-            placeholder="e.g., rajesh@gmail.com"
-            disabled={loading || isEdit} // cannot change email after creation
+            onChange={(e) => onChange("emp_id", e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ""))}
+            placeholder="e.g., marutimirgal"
+            disabled={loading || isEdit}
             className="border-gray-200 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-400 disabled:bg-gray-50 disabled:text-gray-400"
           />
-          {isEdit && (
-            <p className="text-xs text-gray-400">Email cannot be changed after account creation.</p>
+          {isEdit ? (
+            <p className="text-xs text-gray-400">Username cannot be changed after account creation.</p>
+          ) : (
+            <p className="text-xs text-gray-400">Only lowercase letters and numbers. User logs in with this.</p>
           )}
         </div>
 
@@ -428,7 +430,7 @@ function EntityForm({ entity, form, onChange, loading, isEdit }: EntityFormProps
 
 // ─────────────────────────── Row rendering ───────────────────────────────────
 
-function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDelete: () => void) {
+function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDelete: () => void, onResetPassword?: () => void) {
   const cell = (content: React.ReactNode) => (
     <td className="px-4 py-3 text-sm text-gray-700 truncate max-w-[200px]">{content ?? <span className="text-gray-400 italic">—</span>}</td>
   )
@@ -507,6 +509,15 @@ function renderRow(entity: EntityType, row: AnyEntity, onEdit: () => void, onDel
       {cells}
       <td className="px-4 py-3 text-right">
         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          {entity === "user" && onResetPassword && (
+            <button
+              onClick={onResetPassword}
+              className="p-1.5 rounded-md hover:bg-amber-50 text-gray-400 hover:text-amber-600 transition-colors"
+              title="Reset Password"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             onClick={onEdit}
             className="p-1.5 rounded-md hover:bg-blue-50 text-gray-400 hover:text-blue-600 transition-colors"
@@ -551,6 +562,14 @@ function EntityTable({ entity }: EntityTableProps) {
   // Delete state
   const [deleteRow, setDeleteRow] = useState<AnyEntity | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+
+  // Reset-password state
+  const [resetRow, setResetRow]           = useState<AppUser | null>(null)
+  const [resetPassword, setResetPassword] = useState("")
+  const [resetShowPw, setResetShowPw]     = useState(false)
+  const [resetLoading, setResetLoading]   = useState(false)
+  const [resetError, setResetError]       = useState<string | null>(null)
+  const [resetSuccess, setResetSuccess]   = useState(false)
 
   // Toast
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null)
@@ -598,7 +617,7 @@ function EntityTable({ entity }: EntityTableProps) {
 
   const handleUserCreate = async () => {
     if (!form.name?.trim()) { setFormError("Name is required."); return }
-    if (!form.emp_id?.trim()) { setFormError("Email is required."); return }
+    if (!form.emp_id?.trim()) { setFormError("Username is required."); return }
     if (!form.password?.trim()) { setFormError("Password is required."); return }
     if (!form.role) { setFormError("Role is required."); return }
 
@@ -685,6 +704,40 @@ function EntityTable({ entity }: EntityTableProps) {
     }
   }
 
+  // ── Reset password ────────────────────────────────────────────────────────
+
+  const handleResetPassword = async () => {
+    if (!resetRow || !resetPassword.trim()) { setResetError("New password is required."); return }
+    if (resetPassword.trim().length < 6) { setResetError("Password must be at least 6 characters."); return }
+    setResetLoading(true)
+    setResetError(null)
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id:       resetRow.id,
+          auth_id:  resetRow.auth_id,
+          name:     resetRow.name,
+          role:     resetRow.role,
+          password: resetPassword.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? "Failed to reset password")
+      setResetSuccess(true)
+      setTimeout(() => {
+        setResetRow(null)
+        setResetPassword("")
+        setResetSuccess(false)
+      }, 1800)
+    } catch (err: any) {
+      setResetError(err.message)
+    } finally {
+      setResetLoading(false)
+    }
+  }
+
   // ── Generic CRUD (for non-user entities) ─────────────────────────────────
 
   const handleFormSubmit = async () => {
@@ -755,6 +808,24 @@ function EntityTable({ entity }: EntityTableProps) {
     }
   }
 
+  const [migrateOpen, setMigrateOpen] = useState(false)
+  const [migrateLoading, setMigrateLoading] = useState(false)
+  const [migrateResults, setMigrateResults] = useState<{ name: string; username: string; status: string }[]>([])
+
+  const handleMigrate = async () => {
+    setMigrateLoading(true)
+    try {
+      const res = await fetch("/api/admin/migrate-users", { method: "POST" })
+      const json = await res.json()
+      setMigrateResults(json.results ?? [])
+      fetchData() // refresh table after migration
+    } catch (err: any) {
+      setMigrateResults([{ name: "Error", username: "", status: err.message }])
+    } finally {
+      setMigrateLoading(false)
+    }
+  }
+
   const Icon = config.icon
 
   return (
@@ -772,6 +843,85 @@ function EntityTable({ entity }: EntityTableProps) {
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
+        </div>
+        <div className="flex items-center gap-2">
+          {entity === "user" && (
+            <>
+              <Button
+                onClick={() => { setMigrateResults([]); setMigrateOpen(true) }}
+                size="sm"
+                variant="outline"
+                className="border-amber-300 text-amber-700 hover:bg-amber-50 text-xs h-8 px-3 gap-1.5"
+              >
+                🔄 Migrate to Username Login
+              </Button>
+
+              {/* Migration Dialog */}
+              <Dialog open={migrateOpen} onOpenChange={setMigrateOpen}>
+                <DialogContent className="sm:max-w-[560px] bg-white">
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2 text-gray-900">
+                      🔄 Migrate Existing Users to Username Login
+                    </DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-4">
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+                      <p className="font-semibold mb-1">⚠️ What this does:</p>
+                      <ul className="list-disc list-inside space-y-1 text-xs">
+                        <li>Converts each user&apos;s name into a username (e.g. <strong>Maruti Mirgal → marutimirgal</strong>)</li>
+                        <li>Updates their Supabase Auth login to <code>username@warehouseincharge.app</code></li>
+                        <li>Saves the username in the <code>emp_id</code> column</li>
+                        <li>After this, users log in with their username, <strong>not email</strong></li>
+                      </ul>
+                    </div>
+
+                    {migrateResults.length === 0 ? (
+                      <p className="text-sm text-gray-500 text-center py-4">
+                        Click &ldquo;Run Migration&rdquo; to migrate all existing users.
+                      </p>
+                    ) : (
+                      <div className="rounded-lg border border-gray-200 overflow-hidden">
+                        <table className="w-full text-xs">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              <th className="px-3 py-2 text-left text-gray-600 font-medium">Name</th>
+                              <th className="px-3 py-2 text-left text-gray-600 font-medium">Username</th>
+                              <th className="px-3 py-2 text-left text-gray-600 font-medium">Result</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {migrateResults.map((r, i) => (
+                              <tr key={i} className="border-t border-gray-100">
+                                <td className="px-3 py-2 text-gray-800 font-medium">{r.name}</td>
+                                <td className="px-3 py-2 font-mono text-blue-600">{r.username}</td>
+                                <td className="px-3 py-2">{r.status}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                  <DialogFooter className="gap-2">
+                    <Button variant="outline" onClick={() => setMigrateOpen(false)} className="border-gray-300">
+                      Close
+                    </Button>
+                    <Button
+                      onClick={handleMigrate}
+                      disabled={migrateLoading}
+                      className="bg-amber-600 hover:bg-amber-700 text-white"
+                    >
+                      {migrateLoading ? (
+                        <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Running...</>
+                      ) : (
+                        "Run Migration"
+                      )}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </>
+          )}
         </div>
         <Button
           onClick={openAdd}
@@ -818,9 +968,14 @@ function EntityTable({ entity }: EntityTableProps) {
                   </td>
                 </tr>
               ) : (
-                rows.map((row) =>
-                  renderRow(entity, row, () => openEdit(row), () => setDeleteRow(row))
-                )
+          rows.map((row) =>
+            renderRow(
+              entity, row,
+              () => openEdit(row),
+              () => setDeleteRow(row),
+              entity === "user" ? () => { setResetRow(row as AppUser); setResetPassword(""); setResetError(null); setResetSuccess(false); setResetShowPw(false) } : undefined
+            )
+          )
               )}
             </tbody>
           </table>
@@ -922,6 +1077,86 @@ function EntityTable({ entity }: EntityTableProps) {
               )}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Dialog */}
+      <Dialog open={!!resetRow} onOpenChange={(o) => { if (!o) { setResetRow(null); setResetPassword(""); setResetError(null); setResetSuccess(false) } }}>
+        <DialogContent className="sm:max-w-[400px] bg-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-gray-900">
+              <KeyRound className="h-5 w-5 text-amber-500" />
+              Reset Password
+            </DialogTitle>
+          </DialogHeader>
+
+          {resetSuccess ? (
+            <div className="py-6 flex flex-col items-center gap-3 text-center">
+              <div className="h-12 w-12 rounded-full bg-emerald-100 flex items-center justify-center">
+                <Check className="h-6 w-6 text-emerald-600" />
+              </div>
+              <p className="font-semibold text-gray-800">Password reset!</p>
+              <p className="text-sm text-gray-500">
+                <span className="font-mono font-medium text-gray-700">{resetRow?.emp_id || resetRow?.name}</span> can now log in with the new password.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="py-2 space-y-4">
+                <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2.5 flex items-center gap-2">
+                  <span className="text-xs text-gray-500">Resetting password for</span>
+                  <span className="font-mono font-semibold text-gray-800 text-sm">{resetRow?.emp_id || resetRow?.name}</span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-medium text-gray-700">New Password *</Label>
+                  <div className="relative">
+                    <Input
+                      type={resetShowPw ? "text" : "password"}
+                      value={resetPassword}
+                      onChange={(e) => setResetPassword(e.target.value)}
+                      placeholder="Min. 6 characters"
+                      disabled={resetLoading}
+                      className="pr-10 border-gray-200"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setResetShowPw((p) => !p)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      tabIndex={-1}
+                    >
+                      {resetShowPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {resetError && (
+                  <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3 py-2.5 rounded-lg text-sm">
+                    <AlertTriangle className="h-4 w-4 flex-none" />
+                    {resetError}
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter className="gap-2 pt-2">
+                <Button variant="outline" onClick={() => setResetRow(null)} disabled={resetLoading} className="border-gray-200 text-gray-700">
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleResetPassword}
+                  disabled={resetLoading}
+                  className="bg-amber-600 hover:bg-amber-700 text-white"
+                >
+                  {resetLoading ? (
+                    <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Resetting...</>
+                  ) : (
+                    <><KeyRound className="h-4 w-4 mr-2" /> Reset Password</>
+                  )}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

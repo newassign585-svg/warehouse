@@ -16,7 +16,7 @@ const supabaseAdmin = createClient(
 )
 
 interface CreateUserData {
-    email: string
+    username: string   // e.g. "marutimirgal" — used as login identifier
     password: string
     name: string
     role: string
@@ -25,9 +25,12 @@ interface CreateUserData {
 
 export async function createNewUser(data: CreateUserData) {
     try {
+        // Generate a fake internal email from the username so Supabase Auth is satisfied
+        const fakeEmail = `${data.username.toLowerCase().trim()}@warehouseincharge.app`
+
         // 1. Create auth user
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-            email: data.email,
+            email: fakeEmail,
             password: data.password,
             email_confirm: true,
             user_metadata: {
@@ -48,6 +51,7 @@ export async function createNewUser(data: CreateUserData) {
             .from("users")
             .insert({
                 name: data.name,
+                emp_id: data.username,        // store username in emp_id column
                 phone_number: data.phoneNumber || null,
                 role: data.role,
                 auth_id: authData.user.id,
