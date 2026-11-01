@@ -558,24 +558,34 @@ function SimpleUnloadingTaskContent() {
       if (taskError) throw new Error(`Failed to create unloading task: ${taskError.message}`)
       unloadingTaskId = taskData.id
 
-      const loaderAssignments = selectedLoaders.map((l) => ({
-        loading_task_id: unloadingTaskId,
-        loader_id: l.id,
-        status: "active",
-      }))
-      const { error: assignError } = await supabase.from("loading_task_assignments").insert(loaderAssignments)
-      if (assignError) {
-        toast.error(`Warning: loader assignment failed — ${assignError.message}`, { duration: 6000 })
+      // ── Loader assignments ────────────────────────────────────────────
+      if (selectedLoaders.length > 0) {
+        const loaderAssignments = selectedLoaders.map((l) => ({
+          loading_task_id: unloadingTaskId,
+          loader_id: l.id,
+          status: "active",
+        }))
+        const { error: assignError } = await supabase
+          .from("loading_task_assignments")
+          .insert(loaderAssignments)
+        if (assignError) {
+          console.error("[Unloading] loader assignment DB error:", assignError)
+          throw new Error(`Loader assignment failed: ${assignError.message}`)
+        }
       }
 
+      // ── BOPT assignments ─────────────────────────────────────────────
       if (selectedBopts.length > 0) {
         const boptAssignments = selectedBopts.map((b) => ({
           loading_task_id: unloadingTaskId,
           bopt_id: b.id,
         }))
-        const { error: boptError } = await supabase.from("loading_task_bopt_assignments").insert(boptAssignments)
+        const { error: boptError } = await supabase
+          .from("loading_task_bopt_assignments")
+          .insert(boptAssignments)
         if (boptError) {
-          toast.error(`Warning: BOPT assignment failed — ${boptError.message}`, { duration: 6000 })
+          console.error("[Unloading] BOPT assignment DB error:", boptError)
+          throw new Error(`BOPT assignment failed: ${boptError.message}`)
         }
       }
 
@@ -584,8 +594,9 @@ function SimpleUnloadingTaskContent() {
         .join(", ")
       const totalQty = validProducts.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
       const totalWtT = validProducts.reduce((s, p) => s + p.total_weight, 0) / 1000
-      const boptNames = selectedBopts.map((b) => b.name).join(", ")
-      const remark = `[Unloading] Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | BOPT: ${boptNames || "None"} | Products: ${productSummary}`
+      const boptNames   = selectedBopts.map((b) => b.name).join(", ")
+      const loaderNames = selectedLoaders.map((l) => l.name).join(", ")
+      const remark = `[Unloading] Vehicle: ${cleanVehicle} | Bay: ${bayNumber} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Loaders: ${loaderNames || "None"} | BOPT: ${boptNames || "None"} | Products: ${productSummary}`
 
       const { data: submissionData, error: submissionError } = await supabase
         .from("loading_task_submissions")
