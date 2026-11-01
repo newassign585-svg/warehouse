@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from "
 import { useRouter, usePathname } from "next/navigation"
 import { supabase } from "@/lib/supabaseClient"
 
-type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "warehouse_incharge" | "loader"
+type UserRole = "loading_supervisor" | "do_supervisor" | "admin" | "viewer" | "warehouse_incharge" | "loader" | "ReadOnly"
 
 interface User {
   id: string
@@ -26,6 +26,7 @@ interface UserContextType {
   isViewer: boolean
   isWareHouseIncharge: boolean
   isLoader: boolean
+  isSpectator: boolean
   logout: () => Promise<void>
   isLoading: boolean
 }
@@ -80,10 +81,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
           console.log("✅ [CONTEXT] Valid session found, setting user:", userData.name)
           setUser(userData)
 
-          // Only redirect if on login page and no redirectTo parameter
+          // Redirect based on role
           if (pathname === "/" && !window.location.search.includes("redirectTo")) {
             setTimeout(() => {
-              router.push("/dashboard")
+              const dest = userData.role === "ReadOnly" ? "/spectator" : "/dashboard"
+              router.push(dest)
             }, 100)
           }
         } else {
@@ -127,6 +129,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const isViewer = user?.role === "viewer"
   const isWareHouseIncharge = user?.role === "warehouse_incharge"
   const isLoader = user?.role === "loader"
+  const isSpectator = user?.role === "ReadOnly"
 
   const logout = async () => {
     try {
@@ -163,6 +166,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         isViewer,
         isWareHouseIncharge,
         isLoader,
+        isSpectator,
         logout,
         isLoading,
       }}

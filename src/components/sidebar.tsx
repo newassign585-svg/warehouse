@@ -30,7 +30,7 @@ function roleMeta(role: string) {
 export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps = {}) {
   const pathname     = usePathname()
   const searchParams = useSearchParams()
-  const { user, isDOSupervisor, isAdmin, logout } = useUser()
+  const { user, isDOSupervisor, isAdmin, isSpectator, logout } = useUser()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
   // ── Active item detection ─────────────────────────────────────────────────
@@ -102,7 +102,11 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     profileItem,
   ]
 
-  const menuItems = isAdmin ? adminItems : (isDOSupervisor ? doSupervisorItems : loadingSupervisorItems)
+  const spectatorItems = [
+    { id: "spectator", label: "Dispatch Overview", icon: LayoutDashboard, href: "/spectator", isLink: true },
+  ]
+
+  const menuItems = isAdmin ? adminItems : isSpectator ? spectatorItems : (isDOSupervisor ? doSupervisorItems : loadingSupervisorItems)
   const meta = roleMeta(user?.role ?? "")
 
   // ── Sidebar content ───────────────────────────────────────────────────────

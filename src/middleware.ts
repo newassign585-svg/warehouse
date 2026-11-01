@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server"
 // Define protected routes and their required roles
 const protectedRoutes: { [key: string]: string[] } = {
   "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
-  "/spectator": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
+  "/spectator": ["viewer"],
   "/create-do": ["do_supervisor", "admin"],
   "/do-management": ["do_supervisor", "admin"],
   "/loading-form": ["loading_supervisor", "admin"],
@@ -143,6 +143,10 @@ export async function middleware(request: NextRequest) {
 
     // Check permissions
     if (!hasPermission(pathname, userRole)) {
+      // Spectators who sneak into other routes → send to spectator dashboard
+      if (userRole === "ReadOnly") {
+        return NextResponse.redirect(new URL("/spectator", request.url))
+      }
       return NextResponse.redirect(new URL("/dashboard", request.url))
     }
 
