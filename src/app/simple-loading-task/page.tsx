@@ -541,6 +541,10 @@ function SimpleLoadingTaskContent() {
     let loadingTaskId: number | null = null
 
     try {
+      const shiftId = typeof window !== "undefined"
+        ? (localStorage.getItem("current_shift_id") ? Number(localStorage.getItem("current_shift_id")) : null)
+        : null
+
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
@@ -552,6 +556,7 @@ function SimpleLoadingTaskContent() {
           bay_number: bayNumber,
           description: cleanVehicle,
           do_id: null,
+          ...(shiftId ? { shift_id: shiftId } : {}),
         }])
         .select("id")
         .single()

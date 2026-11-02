@@ -155,6 +155,7 @@ export default function DispatchDashboard() {
   const [weekData, setWeekData]   = useState<DayBucket[]>([])
   const [loading, setLoading] = useState(true)
   const [headcounts, setHeadcounts] = useState({ loaders: 0, supervisors: 0, bopts: 0 })
+  const [selectedShift, setSelectedShift] = useState<number | null>(null)
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
   const mapTask = (t: any): TaskRow => {
@@ -198,9 +199,12 @@ export default function DispatchDashboard() {
     setLoading(true)
     const sevenDaysAgo = lastNDays(7)[0]
 
+    let tasksQ = supabase.from("loading_tasks").select(TASK_SELECT)
+      .eq("loading_date", date).order("id", { ascending: false })
+    if (selectedShift) tasksQ = tasksQ.eq("shift_id", selectedShift)
+
     const [tasksRes, shiftRes, weekRes, loadersCount, boptsCount, supCount] = await Promise.all([
-      supabase.from("loading_tasks").select(TASK_SELECT)
-        .eq("loading_date", date).order("id", { ascending: false }),
+      tasksQ,
       supabase.from("shifts").select("id, name, start_time, end_time").order("start_time"),
       supabase.from("loading_tasks").select(`
         loading_date,
@@ -238,7 +242,7 @@ export default function DispatchDashboard() {
     }
 
     setLoading(false)
-  }, [date, supabase])
+  }, [date, selectedShift, supabase])
 
   useEffect(() => { fetchAll() }, [fetchAll])
 
@@ -358,6 +362,34 @@ export default function DispatchDashboard() {
   function OverviewContent() {
     return (
       <div className="space-y-4 pb-6">
+
+        {/* ── Shift Filter Pills ── */}
+        {shiftDefs.length > 0 && (
+          <div>
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-1.5">Filter by Shift</p>
+            <div className="flex gap-1.5 flex-wrap">
+              <button
+                onClick={() => setSelectedShift(null)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all border ${
+                  selectedShift === null
+                    ? "bg-gray-900 text-white border-gray-900"
+                    : "bg-white text-gray-500 border-gray-200 hover:border-gray-400"
+                }`}
+              >All Shifts</button>
+              {shiftDefs.map(s => (
+                <button
+                  key={s.id}
+                  onClick={() => setSelectedShift(prev => prev === s.id ? null : s.id)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all border ${
+                    selectedShift === s.id
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700"
+                  }`}
+                >{s.name}</button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* ── 4 KPI Cards ── */}
         <div className="grid grid-cols-2 gap-3">

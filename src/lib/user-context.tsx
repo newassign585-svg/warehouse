@@ -108,7 +108,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log("🔄 [CONTEXT] Auth state changed:", event)
 
-      if (event === "SIGNED_OUT" || !session) {
+      // Only redirect on explicit user-initiated sign-out.
+      // We use custom cookie auth — !session is normal and must NOT trigger a redirect
+      // or it causes an infinite loop: /spectator → / → /spectator → …
+      if (event === "SIGNED_OUT") {
         clearAuthCookies()
         setUser(null)
         if (pathname !== "/") {
