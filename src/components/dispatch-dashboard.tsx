@@ -199,9 +199,8 @@ export default function DispatchDashboard() {
     setLoading(true)
     const sevenDaysAgo = lastNDays(7)[0]
 
-    let tasksQ = supabase.from("loading_tasks").select(TASK_SELECT)
+    const tasksQ = supabase.from("loading_tasks").select(TASK_SELECT)
       .eq("loading_date", date).order("id", { ascending: false })
-    if (selectedShift) tasksQ = tasksQ.eq("shift_id", selectedShift)
 
     const [tasksRes, shiftRes, weekRes, loadersCount, boptsCount, supCount] = await Promise.all([
       tasksQ,
@@ -242,7 +241,7 @@ export default function DispatchDashboard() {
     }
 
     setLoading(false)
-  }, [date, selectedShift, supabase])
+  }, [date, supabase])
 
   useEffect(() => { fetchAll() }, [fetchAll])
 
@@ -287,6 +286,11 @@ export default function DispatchDashboard() {
     const e = shiftMap.get(sh.id) ?? { label: sh.name, tasks: 0, weightT: 0, ds: [] }
     return { ...e, color: SHIFT_COLORS[i % SHIFT_COLORS.length] }
   })
+
+  // Local-only filter for shift cards — does NOT affect global data
+  const visibleShiftStats = selectedShift
+    ? shiftStats.filter(s => shiftDefs.find(sd => sd.id === selectedShift)?.name === s.label)
+    : shiftStats
 
   // People stats — weight split evenly per person
   const loaderMap = new Map<string, { tasks: number; w: number }>()
@@ -361,185 +365,177 @@ export default function DispatchDashboard() {
   // ── Render: Overview ──────────────────────────────────────────────────────
   function OverviewContent() {
     return (
-      <div className="space-y-4 pb-6">
+      <div className="space-y-2.5 pb-6">
 
-        {/* ── Shift Filter Pills ── */}
-        {shiftDefs.length > 0 && (
-          <div>
-            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-1.5">Filter by Shift</p>
-            <div className="flex gap-1.5 flex-wrap">
-              <button
-                onClick={() => setSelectedShift(null)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all border ${
-                  selectedShift === null
-                    ? "bg-gray-900 text-white border-gray-900"
-                    : "bg-white text-gray-500 border-gray-200 hover:border-gray-400"
-                }`}
-              >All Shifts</button>
-              {shiftDefs.map(s => (
-                <button
-                  key={s.id}
-                  onClick={() => setSelectedShift(prev => prev === s.id ? null : s.id)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all border ${
-                    selectedShift === s.id
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-white text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700"
-                  }`}
-                >{s.name}</button>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* ── Unified KPI + 7-Day Card ── */}
+        <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+          <div className="grid grid-cols-2 divide-x divide-gray-100">
 
-        {/* ── 4 KPI Cards ── */}
-        <div className="grid grid-cols-2 gap-3">
-          {STAT_CARDS.map((c, i) => (
-            <div key={c.label} className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between mb-2">
-                <div className={`h-9 w-9 rounded-xl ${c.iconBg} flex items-center justify-center flex-shrink-0`}>
-                  <span className={c.iconColor}>{c.icon}</span>
+            {/* Total Dispatch */}
+            <div className="p-3 border-b border-gray-100">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <div className="h-6 w-6 rounded-lg bg-cyan-50 flex items-center justify-center flex-shrink-0">
+                  <TrendingUp className="h-3 w-3 text-cyan-600" />
                 </div>
-                {i === 0 && (
-                  <span className="text-[10px] font-bold text-cyan-600 bg-cyan-50 px-1.5 py-0.5 rounded-full">
-                    {dispatchPct}%
-                  </span>
-                )}
+                <span className="text-[9px] font-semibold text-gray-400 flex-1 truncate">Total Dispatch</span>
+                <span className="text-[9px] font-bold text-cyan-600 bg-cyan-50 px-1.5 py-0.5 rounded-full">{dispatchPct}%</span>
               </div>
-              <p className="text-2xl font-black text-gray-900 leading-none">{c.value}</p>
-              <p className="text-[10px] text-gray-400 font-medium mt-0.5">{c.sub}</p>
-              {i === 0 && (
-                <div className="mt-2">
-                  <PBar pct={dispatchPct} color={c.barColor} h="h-1.5" />
+              <p className="text-[22px] font-black text-gray-900 leading-none">{fmt(totalW)}<span className="text-[11px] text-gray-400 ml-0.5">T</span></p>
+              <p className="text-[9px] text-gray-400 mt-0.5">Best day: {fmt(weekMax)} T</p>
+              <div className="mt-1.5 h-1 bg-gray-100 rounded-full overflow-hidden">
+                <div className="h-1 bg-cyan-500 rounded-full transition-all duration-500" style={{ width: `${dispatchPct}%` }} />
+              </div>
+            </div>
+
+            {/* Completed Trips */}
+            <div className="p-3 border-b border-gray-100">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <div className="h-6 w-6 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
+                  <Truck className="h-3 w-3 text-emerald-600" />
                 </div>
-              )}
-              <p className="text-[10px] text-gray-500 font-medium mt-1.5">{c.label}</p>
+                <span className="text-[9px] font-semibold text-gray-400">Trips</span>
+              </div>
+              <p className="text-[22px] font-black text-gray-900 leading-none">{tasks.length}</p>
+              <p className="text-[9px] text-gray-400 mt-0.5">
+                <span className="text-emerald-600 font-semibold">{tasks.filter(t => !isUnload(t.description)).length}L</span>
+                <span className="mx-1">·</span>
+                <span className="text-orange-500 font-semibold">{tasks.filter(t => isUnload(t.description)).length}U</span>
+              </p>
             </div>
-          ))}
-        </div>
 
-        {/* ── 24-Hour Dispatch Progress ── */}
-        <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-bold text-gray-800">24-Hour Dispatch Progress</p>
-            <span className="text-[10px] text-gray-400">{fmtDateFull(date)}</span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 mb-4">
-            <div className="text-center">
-              <p className="text-[10px] text-gray-400 font-medium">Dispatched</p>
-              <p className="text-lg font-black text-gray-900">{fmt(totalW)}</p>
-              <p className="text-[10px] text-emerald-600 font-semibold">T</p>
-            </div>
-            <div className="text-center border-x border-gray-100">
-              <p className="text-[10px] text-gray-400 font-medium">Remaining</p>
-              <p className="text-lg font-black text-gray-900">{fmt(Math.max(0, targetW - totalW))}</p>
-              <p className="text-[10px] text-orange-500 font-semibold">T</p>
-            </div>
-            <div className="text-center">
-              <p className="text-[10px] text-gray-400 font-medium">Achievement</p>
-              <p className="text-lg font-black text-gray-900">{dispatchPct}</p>
-              <p className="text-[10px] text-cyan-600 font-semibold">%</p>
-            </div>
-          </div>
-          <PBar pct={dispatchPct} color="bg-emerald-500" h="h-3" />
-          <div className="flex items-center justify-between mt-1">
-            <span className="text-[10px] text-gray-400">0 T</span>
-            <span className="text-[10px] text-gray-500 font-semibold">{dispatchPct}% complete</span>
-            <span className="text-[10px] text-gray-400">{fmt(targetW)} T</span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-gray-50">
-            <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0">
-                <Activity className="h-3.5 w-3.5 text-violet-500" />
+            {/* Avg Time */}
+            <div className="p-3">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <div className="h-6 w-6 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0">
+                  <Clock className="h-3 w-3 text-violet-600" />
+                </div>
+                <span className="text-[9px] font-semibold text-gray-400">Avg. Time</span>
               </div>
-              <div>
-                <p className="text-[10px] text-gray-400">Throughput</p>
-                <p className="text-xs font-bold text-gray-800">{fmt(throughput, 1)} T/hr</p>
-              </div>
+              <p className="text-[22px] font-black text-gray-900 leading-none">
+                {avgMin > 0 ? avgMin : "—"}<span className="text-[11px] text-gray-400 ml-0.5">{avgMin > 0 ? "m" : ""}</span>
+              </p>
+              <p className="text-[9px] text-gray-400 mt-0.5">per task · {fmt(throughput, 1)} T/hr</p>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
-                <Clock className="h-3.5 w-3.5 text-amber-500" />
-              </div>
-              <div>
-                <p className="text-[10px] text-gray-400">Avg. Duration</p>
-                <p className="text-xs font-bold text-gray-800">{fmtDur(avgMin)}</p>
-              </div>
-            </div>
-          </div>
-        </div>
 
-        {/* ── Shift-wise Dispatch ── */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-bold text-gray-800">Shift-wise Dispatch</p>
+            {/* Active Bays */}
+            <div className="p-3">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <div className="h-6 w-6 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
+                  <MapPin className="h-3 w-3 text-amber-600" />
+                </div>
+                <span className="text-[9px] font-semibold text-gray-400">Active Bays</span>
+              </div>
+              <p className="text-[22px] font-black text-gray-900 leading-none">
+                {baysUsed.size}<span className="text-[11px] text-gray-400 ml-0.5">/12</span>
+              </p>
+              <p className="text-[9px] text-gray-400 mt-0.5">bays in use today</p>
+            </div>
           </div>
-          {loading ? (
-            <div className="space-y-2"><Skel h="h-20" /><Skel h="h-20" /></div>
-          ) : shiftStats.length === 0 ? (
-            <div className="bg-white rounded-2xl p-6 text-center text-sm text-gray-400 border border-gray-100">No shift data</div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2.5">
-              {shiftStats.map((s, i) => {
-                const shiftPct = s.weightT > 0 && targetW > 0
-                  ? Math.min(100, Math.round((s.weightT / (targetW / shiftStats.length)) * 100)) : 0
+
+          {/* 7-Day sparkline fused as card footer */}
+          <div className="border-t border-gray-100 px-3 pt-2 pb-2.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">7-Day Trend</span>
+              <span className="text-[9px] text-gray-400 cursor-pointer" onClick={() => setDate(todayStr)}>peak {fmt(weekMax, 0)} T</span>
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {weekData.map((d, i) => {
+                const isToday = d.date === date
+                const pct = weekMax > 0 ? (d.weightT / weekMax) * 100 : 0
+                const DAY_COLORS = ["bg-blue-400","bg-violet-400","bg-emerald-400","bg-amber-400","bg-rose-400","bg-cyan-400","bg-indigo-400"]
                 return (
-                  <div key={s.label} className={`bg-white border ${s.color.border} rounded-2xl p-3.5 shadow-sm`}>
-                    <div className="flex items-start justify-between mb-2.5">
-                      <div>
-                        <p className={`text-xs font-bold ${s.color.label}`}>{s.label}</p>
-                        <div className="flex items-baseline gap-1.5 mt-0.5">
-                          <span className="text-xl font-black text-gray-900">{fmt(s.weightT)}</span>
-                          <span className="text-xs text-gray-400 font-semibold">T</span>
+                  <div
+                    key={d.date}
+                    onClick={() => setDate(d.date)}
+                    className={`rounded-lg py-1.5 px-0.5 text-center cursor-pointer transition-all ${
+                      isToday ? "bg-gray-900" : "bg-gray-50 hover:bg-gray-100"
+                    }`}
+                  >
+                    <p className={`text-[7px] font-semibold mb-1 ${isToday ? "text-gray-400" : "text-gray-400"}`}>{d.label}</p>
+                    <div className="flex flex-col items-center justify-end h-5 mb-0.5">
+                      <div
+                        className={`w-2.5 rounded-sm ${isToday ? "bg-white/70" : DAY_COLORS[i % DAY_COLORS.length]}`}
+                        style={{ height: `${Math.max(2, pct * 0.2)}px` }}
+                      />
+                    </div>
+                    <p className={`text-[7px] font-black ${isToday ? "text-white" : "text-gray-700"}`}>
+                      {d.weightT > 0 ? fmt(d.weightT, 0) : "·"}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* ── Shift Filter + Dispatch (single card) ── */}
+        <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+
+          {/* Filter pills */}
+          {shiftDefs.length > 0 && (
+            <div className="px-3 pt-2.5 pb-2 border-b border-gray-50">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider mr-0.5">Shift</span>
+                <button
+                  onClick={() => setSelectedShift(null)}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all border ${
+                    selectedShift === null
+                      ? "bg-gray-900 text-white border-gray-900"
+                      : "bg-gray-50 text-gray-500 border-gray-200 hover:border-gray-400"
+                  }`}
+                >All</button>
+                {shiftDefs.map(s => (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedShift(prev => prev === s.id ? null : s.id)}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all border ${
+                      selectedShift === s.id
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-gray-50 text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700"
+                    }`}
+                  >{s.name}</button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Shift rows */}
+          {loading ? (
+            <div className="p-3 space-y-2"><Skel h="h-12" /><Skel h="h-12" /></div>
+          ) : visibleShiftStats.length === 0 ? (
+            <div className="p-6 text-center text-xs text-gray-400">No shift data</div>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {visibleShiftStats.map((s) => {
+                const shiftPct = s.weightT > 0 && totalW > 0
+                  ? Math.min(100, Math.round((s.weightT / totalW) * 100)) : 0
+                const avgDur = s.ds.length ? Math.round(s.ds.reduce((a, b) => a + b) / s.ds.length) : 0
+                return (
+                  <div key={s.label} className="px-3 py-2.5 flex items-center gap-2.5">
+                    <div className={`h-8 w-8 rounded-lg ${s.color.bg} flex items-center justify-center flex-shrink-0`}>
+                      <span className={`text-[11px] font-black ${s.color.label}`}>{s.label?.charAt(0) ?? "S"}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className={`text-[11px] font-bold ${s.color.label}`}>{s.label}</span>
+                          <span className="text-base font-black text-gray-900">{fmt(s.weightT)}<span className="text-[10px] text-gray-400 ml-0.5">T</span></span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {avgDur > 0 && <span className="text-[9px] text-gray-400">{fmtDur(avgDur)}/task</span>}
+                          <span className="text-[9px] text-gray-500">{s.tasks}t</span>
+                          <span className={`text-[10px] font-bold ${s.color.label}`}>{shiftPct}%</span>
                         </div>
                       </div>
-                      <div className={`text-right ${s.color.bg} rounded-xl px-2.5 py-1.5`}>
-                        <p className="text-lg font-black text-gray-800">{s.tasks}</p>
-                        <p className="text-[9px] text-gray-500 font-medium">Trips</p>
+                      <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+                        <div className={`h-1 ${s.color.bar} rounded-full transition-all duration-500`} style={{ width: `${shiftPct}%` }} />
                       </div>
                     </div>
-                    <PBar pct={shiftPct} color={s.color.bar} h="h-1.5" />
-                    <p className="text-[10px] text-gray-400 mt-1">{shiftPct}% of shift target</p>
                   </div>
                 )
               })}
             </div>
           )}
-        </div>
-
-        {/* ── 7-Day Overview ── */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-bold text-gray-800">7-Day Dispatch Overview</p>
-          </div>
-          <div className="grid grid-cols-7 gap-1.5">
-            {weekData.map((d, i) => {
-              const isToday = d.date === date
-              const pct = weekMax > 0 ? (d.weightT / weekMax) * 100 : 0
-              const DAY_COLORS = ["bg-blue-400","bg-violet-400","bg-emerald-400","bg-amber-400","bg-rose-400","bg-cyan-400","bg-indigo-400"]
-              const barColor = DAY_COLORS[i % DAY_COLORS.length]
-              return (
-                <div
-                  key={d.date}
-                  onClick={() => setDate(d.date)}
-                  className={`rounded-xl p-2 text-center cursor-pointer transition-all border ${
-                    isToday ? "bg-gray-900 border-gray-900" : "bg-white border-gray-100 hover:border-gray-200"
-                  }`}
-                >
-                  <p className={`text-[9px] font-bold mb-1 ${isToday ? "text-gray-300" : "text-gray-500"}`}>
-                    {d.label}
-                  </p>
-                  <div className="flex flex-col items-center justify-end h-8 mb-1">
-                    <div className={`w-full rounded-sm ${barColor} opacity-${isToday ? "100" : "70"}`}
-                      style={{ height: `${Math.max(4, pct * 0.32)}px` }} />
-                  </div>
-                  <p className={`text-[9px] font-black leading-tight ${isToday ? "text-white" : "text-gray-800"}`}>
-                    {d.weightT > 0 ? fmt(d.weightT, 0) : "—"}
-                  </p>
-                  <p className={`text-[8px] ${isToday ? "text-gray-400" : "text-gray-400"}`}>{d.trips}t</p>
-                </div>
-              )
-            })}
-          </div>
         </div>
 
       </div>
@@ -1061,19 +1057,6 @@ export default function DispatchDashboard() {
             </button>
           </div>
 
-          {/* Tab strip — mobile only */}
-          <div className="xl:hidden flex border-t border-gray-100 overflow-x-auto">
-            {BOTTOM_TABS.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id as Tab)}
-                className={`flex-1 flex flex-col items-center gap-0.5 py-2 text-[10px] font-bold transition-colors border-b-2 min-w-[60px] ${
-                  tab===t.id ? "border-gray-900 text-gray-900" : "border-transparent text-gray-400"
-                }`}
-              >
-                <t.icon className="h-4 w-4"/>
-                {t.label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* ── Body ── */}
