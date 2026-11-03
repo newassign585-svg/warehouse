@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Truck, Clock, MapPin, Users, HardHat, User,
@@ -146,16 +147,31 @@ const SHIFT_COLORS = [
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export default function DispatchDashboard() {
   const supabase = createClientComponentClient()
+  const router = useRouter()
+  const searchParams = useSearchParams()
   const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
 
-  const [date, setDate]       = useState(todayStr)
-  const [tab, setTab]         = useState<Tab>("overview")
+  // ── URL-synced state (preserves state across back navigation) ──────────────
+  const date = searchParams.get("date") ?? todayStr
+  const tab  = (searchParams.get("tab") as Tab | null) ?? "overview"
+  const selectedShift = searchParams.get("shift") ? Number(searchParams.get("shift")) : null
+
+  function pushParam(key: string, value: string | null) {
+    const p = new URLSearchParams(searchParams.toString())
+    if (value === null || value === "") p.delete(key)
+    else p.set(key, value)
+    router.replace(`/spectator?${p.toString()}`, { scroll: false })
+  }
+
+  function setDate(d: string) { pushParam("date", d) }
+  function setTab(t: Tab)     { pushParam("tab", t) }
+  function setSelectedShift(s: number | null) { pushParam("shift", s === null ? null : String(s)) }
+
   const [tasks, setTasks]     = useState<TaskRow[]>([])
   const [shiftDefs, setShiftDefs] = useState<ShiftDef[]>([])
   const [weekData, setWeekData]   = useState<DayBucket[]>([])
   const [loading, setLoading] = useState(true)
   const [headcounts, setHeadcounts] = useState({ loaders: 0, supervisors: 0, bopts: 0 })
-  const [selectedShift, setSelectedShift] = useState<number | null>(null)
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
   const mapTask = (t: any): TaskRow => {
@@ -487,7 +503,7 @@ export default function DispatchDashboard() {
                 {shiftDefs.map(s => (
                   <button
                     key={s.id}
-                    onClick={() => setSelectedShift(prev => prev === s.id ? null : s.id)}
+                    onClick={() => setSelectedShift(selectedShift === s.id ? null : s.id)}
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all border ${
                       selectedShift === s.id
                         ? "bg-emerald-600 text-white border-emerald-600"
@@ -563,7 +579,7 @@ export default function DispatchDashboard() {
             ? durMin(t.planned_start_time, t.planned_end_time) : 0
           const unload   = isUnload(t.description)
           return (
-            <Link key={t.id} href={`/simple-task-detail/${t.id}`}
+            <Link key={t.id} href={`/simple-task-detail/${t.id}?${searchParams.toString()}`}
               className="block bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-100 active:scale-[0.99] transition-transform"
             >
               <div className="flex items-start gap-3 p-4">
@@ -1041,9 +1057,9 @@ export default function DispatchDashboard() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* ── Header ── */}
         <div className="bg-white border-b border-gray-100 sticky top-0 z-20 shadow-sm">
-          <div className="px-4 py-3 flex items-center gap-3">
-            <div className="mr-auto">
-              <p className="text-sm font-black text-gray-900 leading-tight tracking-tight">Dispatch</p>
+          <div className="px-4 py-3 flex items-center gap-3 min-w-0">
+            <div className="mr-auto min-w-0 flex-1">
+              <p className="text-sm font-black text-gray-900 leading-tight tracking-tight truncate">Dispatch</p>
               <p className="text-[10px] text-gray-400 font-medium">{fmtDateFull(date)}</p>
             </div>
             <input

@@ -1,12 +1,20 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useRouter, useParams } from "next/navigation"
+import { useEffect, useState, Suspense } from "react"
+import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2 } from "lucide-react"
+import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
 import type { Database } from "@/types/loading-table-types"
+
+// ─── Bottom Nav (mirrors spectator tabs) ─────────────────────────────────────────
+const BOTTOM_TABS = [
+  { id: "overview",     label: "Home",        icon: LayoutDashboard },
+  { id: "tasks",        label: "Tasks",        icon: ClipboardList },
+  { id: "performance",  label: "Performance",  icon: TrendingUp },
+  { id: "reports",      label: "Reports",      icon: FileText },
+] as const
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Product {
@@ -60,11 +68,18 @@ function fmtDuration(start: string, end: string): string {
 }
 
 // ─── Main Page ─────────────────────────────────────────────────────────────
-export default function SimpleTaskDetailPage() {
+function SimpleTaskDetailInner() {
   const router = useRouter()
   const params = useParams()
+  const searchParams = useSearchParams()
   const id = params?.id as string
   const supabase = createClientComponentClient<Database>()
+
+  // back URL: preserve spectator state params (tab, date, shift) if present
+  const spectatorParams = searchParams.toString()
+  const backHref = spectatorParams ? `/spectator?${spectatorParams}` : '/spectator'
+  // active nav tab (default to tasks since we're viewing a task)
+  const activeTab = (searchParams.get('tab') ?? 'tasks') as string
 
   const [task, setTask] = useState<TaskDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -226,16 +241,16 @@ export default function SimpleTaskDetailPage() {
 
         {/* ─── Topbar ─────────────────────────── */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
-          <button onClick={() => router.back()} className="text-gray-500 hover:text-gray-800 transition-colors">
+          <a href={backHref} className="text-gray-500 hover:text-gray-800 transition-colors">
             <ArrowLeft className="h-5 w-5" />
-          </button>
+          </a>
           <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
           <h1 className="text-sm font-semibold text-gray-900">{label} Task Detail</h1>
           <span className="ml-auto text-xs text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded-full">Completed</span>
         </div>
 
         {/* ─── Body ───────────────────────────── */}
-        <div className="flex-1 overflow-y-auto pb-8">
+        <div className="flex-1 overflow-y-auto pb-24">
           <div className="w-full max-w-lg mx-auto px-3 py-4 space-y-2.5">
 
             {loading && (
@@ -248,7 +263,7 @@ export default function SimpleTaskDetailPage() {
             {error && (
               <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-4 text-center">
                 <p className="text-sm text-red-600 font-medium">{error}</p>
-                <Button variant="ghost" className="mt-3 text-xs text-red-500" onClick={() => router.back()}>Go Back</Button>
+                <Button variant="ghost" className="mt-3 text-xs text-red-500" onClick={() => router.push(backHref)}>Go Back</Button>
               </div>
             )}
 
@@ -409,7 +424,37 @@ export default function SimpleTaskDetailPage() {
           </div>
         </div>
 
+        {/* ─── Bottom Nav (mobile only) ───────────── */}
+        <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.04)]">
+          <div className="flex">
+            {BOTTOM_TABS.map((t) => (
+              <a
+                key={t.id}
+                href={`/spectator?tab=${t.id}${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                className={`flex-1 flex flex-col items-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
+                  activeTab === t.id ? "text-gray-900" : "text-gray-400"
+                }`}
+              >
+                <t.icon className={`h-5 w-5 transition-transform ${activeTab === t.id ? "scale-110" : ""}`} />
+                {t.label}
+                {activeTab === t.id && <div className="h-0.5 w-4 bg-gray-900 rounded-full" />}
+              </a>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
+  )
+}
+
+export default function SimpleTaskDetailPage() {
+  return (
+    <Suspense fallback={
+      <div className="flex justify-center items-center min-h-screen bg-gray-50">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-800" />
+      </div>
+    }>
+      <SimpleTaskDetailInner />
+    </Suspense>
   )
 }
