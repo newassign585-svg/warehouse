@@ -3,9 +3,10 @@
 import { useEffect, useState, Suspense } from "react"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText } from "lucide-react"
+import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText, Pencil, Trash2, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
+import { useUser } from "@/lib/user-context"
 import type { Database } from "@/types/loading-table-types"
 
 // ─── Bottom Nav (mirrors spectator tabs) ─────────────────────────────────────────
@@ -68,12 +69,21 @@ function fmtDuration(start: string, end: string): string {
 }
 
 // ─── Main Page ─────────────────────────────────────────────────────────────
+// ─── IST 24-hour check (client-side only, backend enforces too) ───────────────
+function canEditWithin24h(createdAt: string | null): boolean {
+  if (!createdAt) return false
+  const created = new Date(createdAt)
+  const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
+  return (nowIST.getTime() - created.getTime()) <= 24 * 60 * 60 * 1000
+}
+
 function SimpleTaskDetailInner() {
   const router = useRouter()
   const params = useParams()
   const searchParams = useSearchParams()
   const id = params?.id as string
   const supabase = createClientComponentClient<Database>()
+  const { user, isAdmin, isSpectator } = useUser()
 
   // back URL: preserve spectator state params (tab, date, shift) if present
   const spectatorParams = searchParams.toString()
@@ -84,6 +94,10 @@ function SimpleTaskDetailInner() {
   const [task, setTask] = useState<TaskDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [createdAt, setCreatedAt] = useState<string | null>(null)
+  const [supervisorDbId, setSupervisorDbId] = useState<number | null>(null)
+  const [deletingConfirm, setDeletingConfirm] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
     if (!id) return
@@ -101,6 +115,8 @@ function SimpleTaskDetailInner() {
             planned_start_time,
             planned_end_time,
             loading_date,
+            created_at,
+            supervisor_id,
             users:supervisor_id ( id, name ),
             loading_task_submissions (
               id,
@@ -201,6 +217,10 @@ function SimpleTaskDetailInner() {
         const startDateStr = loadingDate ?? (startISO ? startISO.slice(0, 10) : "")
         const endDateStr = endISO ? endISO.slice(0, 10) : startDateStr
 
+        // Store meta for edit/delete gating
+        setCreatedAt((raw as Record<string, unknown>).created_at as string | null)
+        setSupervisorDbId((raw as Record<string, unknown>).supervisor_id as number | null)
+
         setTask({
           taskType: isUnloading ? "unloading" : "loading",
           vehicleNo,
@@ -233,6 +253,43 @@ function SimpleTaskDetailInner() {
   const loaderChip = accent === "orange" ? "bg-orange-50 text-orange-800 border-orange-100" : "bg-purple-50 text-purple-800 border-purple-100"
   const loaderAvatar = accent === "orange" ? "bg-orange-200 text-orange-800" : "bg-purple-200 text-purple-800"
   const label = task?.taskType === "unloading" ? "Unloading" : "Loading"
+
+  // ── Edit / Delete permission ────────────────────────────────────────────────
+  // Need to resolve db user id to compare with supervisor_id
+  const [dbUserId, setDbUserId] = useState<number | null>(null)
+  useEffect(() => {
+    if (!user) return
+    supabase.from("users").select("id").eq("auth_id", user.id).single().then(({ data }) => {
+      if (data) setDbUserId(data.id)
+    })
+  }, [user, supabase])
+
+  const isOwner = dbUserId !== null && supervisorDbId !== null && dbUserId === supervisorDbId
+  const withinWindow = canEditWithin24h(createdAt)
+  const canEdit   = isAdmin || (isOwner && withinWindow)
+  const canDelete = isAdmin || (isOwner && withinWindow)
+
+  const handleDelete = async () => {
+    setIsDeleting(true)
+    try {
+      const res = await fetch(`/api/tickets/${id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callerDbId: dbUserId, callerRole: user?.role ?? "" }),
+      })
+      if (!res.ok) {
+        const err = await res.json()
+        alert(err.error || "Delete failed")
+        return
+      }
+      router.push("/dashboard?tab=completed")
+    } catch {
+      alert("Unexpected error during delete")
+    } finally {
+      setIsDeleting(false)
+      setDeletingConfirm(false)
+    }
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50">
@@ -419,29 +476,91 @@ function SimpleTaskDetailInner() {
                   )}
 
                 </div>
+
+                {/* ── Edit / Delete Actions ── */}
+                {(canEdit || canDelete) && (
+                  <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-2.5">Actions</p>
+                    <div className="flex gap-2">
+                      {canEdit && (
+                        <a href={`/edit-task/${id}`}
+                          className={`flex-1 flex items-center justify-center gap-2 h-9 text-sm font-semibold rounded-lg border-2 transition-colors ${
+                            accent === "orange"
+                              ? "border-orange-500 text-orange-700 hover:bg-orange-50"
+                              : "border-purple-500 text-purple-700 hover:bg-purple-50"
+                          }`}>
+                          <Pencil className="h-3.5 w-3.5" /> Edit
+                        </a>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => setDeletingConfirm(true)}
+                          className="flex-1 flex items-center justify-center gap-2 h-9 text-sm font-semibold rounded-lg border-2 border-red-400 text-red-600 hover:bg-red-50 transition-colors">
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </button>
+                      )}
+                    </div>
+                    {!isAdmin && withinWindow && createdAt && (
+                      <p className="text-[10px] text-amber-600 mt-2 flex items-center gap-1">
+                        <AlertTriangle className="h-3 w-3" />
+                        Edit &amp; delete available for 24h after creation
+                      </p>
+                    )}
+                  </div>
+                )}
+
               </>
             )}
           </div>
         </div>
 
-        {/* ─── Bottom Nav (mobile only) ───────────── */}
-        <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.04)]">
-          <div className="flex">
-            {BOTTOM_TABS.map((t) => (
-              <a
-                key={t.id}
-                href={`/spectator?tab=${t.id}${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
-                className={`flex-1 flex flex-col items-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
-                  activeTab === t.id ? "text-gray-900" : "text-gray-400"
-                }`}
-              >
-                <t.icon className={`h-5 w-5 transition-transform ${activeTab === t.id ? "scale-110" : ""}`} />
-                {t.label}
-                {activeTab === t.id && <div className="h-0.5 w-4 bg-gray-900 rounded-full" />}
-              </a>
-            ))}
+        {/* ── Delete Confirmation Overlay ── */}
+        {deletingConfirm && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm px-4">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="h-10 w-10 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0">
+                  <Trash2 className="h-5 w-5 text-red-600" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-gray-900">Delete this ticket?</p>
+                  <p className="text-xs text-gray-500">This action cannot be undone.</p>
+                </div>
+              </div>
+              <div className="flex gap-2 mt-4">
+                <button onClick={() => setDeletingConfirm(false)}
+                  className="flex-1 h-10 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50">
+                  Cancel
+                </button>
+                <button onClick={handleDelete} disabled={isDeleting}
+                  className="flex-1 h-10 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60 flex items-center justify-center gap-2">
+                  {isDeleting ? <><Loader2 className="h-4 w-4 animate-spin" /> Deleting…</> : "Delete"}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* ─── Bottom Nav — spectator only ───────────── */}
+        {isSpectator && (
+          <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.04)]">
+            <div className="flex">
+              {BOTTOM_TABS.map((t) => (
+                <a
+                  key={t.id}
+                  href={`/spectator?tab=${t.id}${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                  className={`flex-1 flex flex-col items-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
+                    activeTab === t.id ? "text-gray-900" : "text-gray-400"
+                  }`}
+                >
+                  <t.icon className={`h-5 w-5 transition-transform ${activeTab === t.id ? "scale-110" : ""}`} />
+                  {t.label}
+                  {activeTab === t.id && <div className="h-0.5 w-4 bg-gray-900 rounded-full" />}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
