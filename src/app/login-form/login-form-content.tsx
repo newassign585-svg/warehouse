@@ -307,7 +307,7 @@ export default function LoginFormContent() {
                   <FormLabel>Username / Email</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder="e.g. marutimirgal"
+                      placeholder="e.g. userid"
                       autoCapitalize="none"
                       autoComplete="username"
                       {...field}
