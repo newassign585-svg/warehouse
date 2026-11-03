@@ -359,16 +359,16 @@ export default function DispatchDashboard() {
       icon: <TrendingUp className="h-5 w-5" />,
     },
     {
-      label: "Completed Trips", value: String(tasks.length),
-      sub: `${tasks.filter(t=>!isUnload(t.description)).length}L · ${tasks.filter(t=>isUnload(t.description)).length}U`,
+      label: "Trucks", value: String(tasks.length),
+      sub: `${tasks.filter(t=>!isUnload(t.description)).length} Loading · ${tasks.filter(t=>isUnload(t.description)).length} Unloading`,
       iconBg: "bg-emerald-100", iconColor: "text-emerald-600",
       icon: <Truck className="h-5 w-5" />,
     },
     {
-      label: "Avg. Loading Time", value: avgMin > 0 ? `${avgMin} min` : "—",
-      sub: "per task",
+      label: "Avg. Tonnage", value: throughput > 0 ? `${fmt(throughput, 1)}` : "—",
+      sub: "T/hr avg throughput",
       iconBg: "bg-violet-100", iconColor: "text-violet-600",
-      icon: <Clock className="h-5 w-5" />,
+      icon: <TrendingUp className="h-5 w-5" />,
     },
     {
       label: "Active Bays", value: String(baysUsed.size),
@@ -403,34 +403,34 @@ export default function DispatchDashboard() {
               </div>
             </div>
 
-            {/* Completed Trips */}
+            {/* Trucks */}
             <div className="p-3 border-b border-gray-100">
               <div className="flex items-center gap-1.5 mb-1.5">
                 <div className="h-6 w-6 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
                   <Truck className="h-3 w-3 text-emerald-600" />
                 </div>
-                <span className="text-[9px] font-semibold text-gray-400">Trips</span>
+                <span className="text-[9px] font-semibold text-gray-400">Trucks</span>
               </div>
               <p className="text-[22px] font-black text-gray-900 leading-none">{tasks.length}</p>
               <p className="text-[9px] text-gray-400 mt-0.5">
-                <span className="text-emerald-600 font-semibold">{tasks.filter(t => !isUnload(t.description)).length}L</span>
+                <span className="text-emerald-600 font-semibold">{tasks.filter(t => !isUnload(t.description)).length} Loading</span>
                 <span className="mx-1">·</span>
-                <span className="text-orange-500 font-semibold">{tasks.filter(t => isUnload(t.description)).length}U</span>
+                <span className="text-orange-500 font-semibold">{tasks.filter(t => isUnload(t.description)).length} Unloading</span>
               </p>
             </div>
 
-            {/* Avg Time */}
+            {/* Avg Tonnage */}
             <div className="p-3">
               <div className="flex items-center gap-1.5 mb-1.5">
                 <div className="h-6 w-6 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0">
-                  <Clock className="h-3 w-3 text-violet-600" />
+                  <TrendingUp className="h-3 w-3 text-violet-600" />
                 </div>
-                <span className="text-[9px] font-semibold text-gray-400">Avg. Time</span>
+                <span className="text-[9px] font-semibold text-gray-400">Avg. Tonnage</span>
               </div>
               <p className="text-[22px] font-black text-gray-900 leading-none">
-                {avgMin > 0 ? avgMin : "—"}<span className="text-[11px] text-gray-400 ml-0.5">{avgMin > 0 ? "m" : ""}</span>
+                {throughput > 0 ? fmt(throughput, 1) : "—"}<span className="text-[11px] text-gray-400 ml-0.5">{throughput > 0 ? "T" : ""}</span>
               </p>
-              <p className="text-[9px] text-gray-400 mt-0.5">per task · {fmt(throughput, 1)} T/hr</p>
+              <p className="text-[9px] text-gray-400 mt-0.5">T/hr avg throughput</p>
             </div>
 
             {/* Active Bays */}
@@ -656,39 +656,48 @@ export default function DispatchDashboard() {
   // ── Render: Performance ───────────────────────────────────────────────────
 
   function PerformanceContent() {
-    const [perfTab, setPerfTab] = useState<"loaders"|"supervisors"|"bopts">("loaders")
+    const [perfTab, setPerfTab] = useState<"loaders"|"supervisors"|"bopts"|"bays">("loaders")
 
+    const isBays = perfTab === "bays"
     const rows = perfTab === "loaders" ? allLoaders
                : perfTab === "supervisors" ? allSups
-               : allBopts
+               : perfTab === "bopts" ? allBopts
+               : []
 
     const totalInDB  = perfTab === "loaders" ? headcounts.loaders
                      : perfTab === "supervisors" ? headcounts.supervisors
-                     : headcounts.bopts
-    const activeToday = rows.length
+                     : perfTab === "bopts" ? headcounts.bopts
+                     : bayStats.length
+    const activeToday = isBays ? bayStats.length : rows.length
 
-    const PERF_TABS: { id: "loaders"|"supervisors"|"bopts"; label: string; color: string; dot: string }[] = [
-      { id: "loaders",     label: "Loaders",     color: "bg-emerald-500", dot: "bg-emerald-400" },
-      { id: "supervisors", label: "Supervisors", color: "bg-violet-500",  dot: "bg-violet-400"  },
-      { id: "bopts",       label: "BOPT Ops",    color: "bg-amber-500",   dot: "bg-amber-400"   },
+    const PERF_TABS: { id: "loaders"|"supervisors"|"bopts"|"bays"; label: string; color: string }[] = [
+      { id: "loaders",     label: "Loaders",     color: "bg-emerald-500" },
+      { id: "supervisors", label: "Supervisors", color: "bg-violet-500"  },
+      { id: "bopts",       label: "BOPT Ops",    color: "bg-amber-500"   },
+      { id: "bays",        label: "Bays",        color: "bg-blue-500"    },
     ]
 
-    const totalTonnage = rows.reduce((s, r) => s + r.w, 0)
-    const maxW = rows.length > 0 ? rows[0].w : 1
-    const accentColor = perfTab === "loaders" ? "text-emerald-600" : perfTab === "supervisors" ? "text-violet-600" : "text-amber-600"
-    const barColor    = perfTab === "loaders" ? "bg-emerald-500"   : perfTab === "supervisors" ? "bg-violet-500"   : "bg-amber-500"
-    const avatarBg    = perfTab === "loaders" ? "bg-emerald-100"   : perfTab === "supervisors" ? "bg-violet-100"   : "bg-amber-100"
-    const avatarText  = perfTab === "loaders" ? "text-emerald-700" : perfTab === "supervisors" ? "text-violet-700" : "text-amber-700"
+    const totalTonnage = isBays
+      ? bayStats.reduce((s, b) => s + b.weightT, 0)
+      : rows.reduce((s, r) => s + r.w, 0)
+    const maxW = isBays
+      ? (bayStats.length > 0 ? Math.max(...bayStats.map(b => b.weightT), 0.01) : 1)
+      : (rows.length > 0 ? rows[0].w : 1)
+
+    const accentColor = perfTab === "loaders" ? "text-emerald-600" : perfTab === "supervisors" ? "text-violet-600" : perfTab === "bopts" ? "text-amber-600" : "text-blue-600"
+    const barColor    = perfTab === "loaders" ? "bg-emerald-500"   : perfTab === "supervisors" ? "bg-violet-500"   : perfTab === "bopts" ? "bg-amber-500"   : "bg-blue-500"
+    const avatarBg    = perfTab === "loaders" ? "bg-emerald-100"   : perfTab === "supervisors" ? "bg-violet-100"   : perfTab === "bopts" ? "bg-amber-100"   : "bg-blue-100"
+    const avatarText  = perfTab === "loaders" ? "text-emerald-700" : perfTab === "supervisors" ? "text-violet-700" : perfTab === "bopts" ? "text-amber-700"  : "text-blue-700"
 
     return (
       <div className="space-y-3 pb-6">
-        <p className="text-sm font-bold text-gray-800">Employee Performance</p>
+        <p className="text-sm font-bold text-gray-800">Performance</p>
 
         {/* Tab pills */}
-        <div className="flex gap-1.5 bg-gray-100 p-1 rounded-xl">
+        <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
           {PERF_TABS.map(t => (
             <button key={t.id} onClick={() => setPerfTab(t.id)}
-              className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+              className={`flex-1 py-1.5 text-[10px] font-bold rounded-lg transition-all ${
                 perfTab === t.id
                   ? `${t.color} text-white shadow-sm`
                   : "text-gray-500 hover:text-gray-700"
@@ -700,7 +709,7 @@ export default function DispatchDashboard() {
         {/* Stats bar */}
         <div className="grid grid-cols-3 gap-2">
           <div className="bg-white border border-gray-100 rounded-xl p-3 text-center shadow-sm">
-            <p className="text-lg font-black text-gray-900">{totalInDB > 0 ? totalInDB : rows.length}</p>
+            <p className="text-lg font-black text-gray-900">{totalInDB > 0 ? totalInDB : (isBays ? bayStats.length : rows.length)}</p>
             <p className="text-[9px] text-gray-400 font-medium">Total</p>
           </div>
           <div className="bg-white border border-gray-100 rounded-xl p-3 text-center shadow-sm">
@@ -713,86 +722,119 @@ export default function DispatchDashboard() {
           </div>
         </div>
 
-        {/* Table */}
-        {!rows.length ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
-            <Users className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No data for this date</p>
-          </div>
-        ) : (
-          <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-            {/* Table header */}
-            <div className="grid grid-cols-12 gap-1 px-3 py-2 bg-gray-50 border-b border-gray-100">
-              <div className="col-span-1 text-[9px] text-gray-400 font-semibold">#</div>
-              <div className="col-span-5 text-[9px] text-gray-400 font-semibold">NAME</div>
-              <div className="col-span-2 text-center text-[9px] text-gray-400 font-semibold">TASKS</div>
-              <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">TONNAGE</div>
-              <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">AVG/T</div>
+        {/* People table (Loaders / Supervisors / BOPT Ops) */}
+        {!isBays && (
+          !rows.length ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+              <Users className="h-8 w-8 text-gray-200 mx-auto mb-2" />
+              <p className="text-sm text-gray-400">No data for this date</p>
             </div>
-
-            {/* Rows */}
-            <div className="divide-y divide-gray-50">
-              {rows.map((r, i) => {
-                const avg = r.tasks > 0 ? r.w / r.tasks : 0
-                const initials = r.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
-                const pct = maxW > 0 ? (r.w / maxW) * 100 : 0
-                return (
-                  <div key={r.name} className="px-3 py-2.5">
-                    <div className="grid grid-cols-12 gap-1 items-center">
-                      <div className="col-span-1">
-                        <span className="text-[10px] font-bold text-gray-300">{i + 1}</span>
-                      </div>
-                      <div className="col-span-5 flex items-center gap-2 min-w-0">
-                        <div className={`h-7 w-7 rounded-full ${avatarBg} flex items-center justify-center flex-shrink-0`}>
-                          <span className={`text-[9px] font-black ${avatarText}`}>{initials}</span>
+          ) : (
+            <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+              <div className="grid grid-cols-12 gap-1 px-3 py-2 bg-gray-50 border-b border-gray-100">
+                <div className="col-span-1 text-[9px] text-gray-400 font-semibold">#</div>
+                <div className="col-span-5 text-[9px] text-gray-400 font-semibold">NAME</div>
+                <div className="col-span-2 text-center text-[9px] text-gray-400 font-semibold">TASKS</div>
+                <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">TONNAGE</div>
+                <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">T/HR</div>
+              </div>
+              <div className="divide-y divide-gray-50">
+                {rows.map((r, i) => {
+                  const thr = hoursElapsed > 0 ? r.w / hoursElapsed : 0
+                  const initials = r.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
+                  const pct = maxW > 0 ? (r.w / maxW) * 100 : 0
+                  return (
+                    <div key={r.name} className="px-3 py-2.5">
+                      <div className="grid grid-cols-12 gap-1 items-center">
+                        <div className="col-span-1">
+                          <span className="text-[10px] font-bold text-gray-300">{i + 1}</span>
                         </div>
-                        <p className="text-[11px] font-semibold text-gray-800 truncate">{r.name}</p>
+                        <div className="col-span-5 flex items-center gap-2 min-w-0">
+                          <div className={`h-7 w-7 rounded-full ${avatarBg} flex items-center justify-center flex-shrink-0`}>
+                            <span className={`text-[9px] font-black ${avatarText}`}>{initials}</span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-gray-800 truncate">{r.name}</p>
+                        </div>
+                        <div className="col-span-2 text-center">
+                          <span className="text-[11px] font-bold text-gray-700">{r.tasks}</span>
+                        </div>
+                        <div className="col-span-2 text-right">
+                          <span className={`text-[11px] font-black ${accentColor}`}>{fmt(r.w)}</span>
+                        </div>
+                        <div className="col-span-2 text-right">
+                          <span className="text-[10px] font-bold text-gray-500">{fmt(thr, 2)}</span>
+                        </div>
                       </div>
-                      <div className="col-span-2 text-center">
-                        <span className="text-[11px] font-bold text-gray-700">{r.tasks}</span>
-                      </div>
-                      <div className="col-span-2 text-right">
-                        <span className={`text-[11px] font-black ${accentColor}`}>{fmt(r.w)}</span>
-                      </div>
-                      <div className="col-span-2 text-right">
-                        <span className="text-[10px] font-bold text-gray-500">{fmt(avg, 2)}</span>
+                      <div className="mt-1.5 ml-9 h-1 bg-gray-100 rounded-full overflow-hidden">
+                        <div className={`h-1 ${barColor} rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
                       </div>
                     </div>
-                    {/* Mini progress bar */}
-                    <div className="mt-1.5 ml-9 h-1 bg-gray-100 rounded-full overflow-hidden">
-                      <div className={`h-1 ${barColor} rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )
         )}
 
-        {/* Bay Performance */}
-        {bayStats.length > 0 && (
-          <div>
-            <p className="text-sm font-bold text-gray-800 mb-2">Bay Performance</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {bayStats.map((b, i) => {
-                const BAY_ICONS = ["bg-blue-50 text-blue-600","bg-violet-50 text-violet-600","bg-amber-50 text-amber-600","bg-emerald-50 text-emerald-600","bg-rose-50 text-rose-600","bg-cyan-50 text-cyan-600"]
-                const cc = BAY_ICONS[i % BAY_ICONS.length]
-                return (
-                  <div key={b.bay} className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className={`h-7 w-7 rounded-lg ${cc.split(" ")[0]} flex items-center justify-center`}>
-                        <MapPin className={`h-3.5 w-3.5 ${cc.split(" ")[1]}`} />
-                      </div>
-                      <span className="text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-semibold">{b.tasks}t</span>
-                    </div>
-                    <p className="text-[10px] text-gray-400 font-medium">Bay {b.bay}</p>
-                    <p className="text-xl font-black text-gray-900">{fmt(b.weightT)}<span className="text-xs text-gray-400 ml-0.5">T</span></p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">{b.avgMin > 0 ? fmtDur(b.avgMin) : "—"} avg</p>
-                  </div>
-                )
-              })}
+        {/* Bays table */}
+        {isBays && (
+          !bayStats.length ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-gray-100">
+              <MapPin className="h-8 w-8 text-gray-200 mx-auto mb-2" />
+              <p className="text-sm text-gray-400">No bay data for this date</p>
             </div>
-          </div>
+          ) : (
+            <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+              <div className="grid grid-cols-12 gap-1 px-3 py-2 bg-gray-50 border-b border-gray-100">
+                <div className="col-span-1 text-[9px] text-gray-400 font-semibold">#</div>
+                <div className="col-span-4 text-[9px] text-gray-400 font-semibold">BAY</div>
+                <div className="col-span-2 text-center text-[9px] text-gray-400 font-semibold">TRUCKS</div>
+                <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">TONNAGE</div>
+                <div className="col-span-1 text-right text-[9px] text-gray-400 font-semibold">T/HR</div>
+                <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">AVG DUR</div>
+              </div>
+              <div className="divide-y divide-gray-50">
+                {bayStats.map((b, i) => {
+                  const thr = hoursElapsed > 0 ? b.weightT / hoursElapsed : 0
+                  const pct = maxW > 0 ? (b.weightT / maxW) * 100 : 0
+                  const BAY_BG = ["bg-blue-100","bg-violet-100","bg-amber-100","bg-emerald-100","bg-rose-100","bg-cyan-100"]
+                  const BAY_TXT = ["text-blue-700","text-violet-700","text-amber-700","text-emerald-700","text-rose-700","text-cyan-700"]
+                  const bg = BAY_BG[i % BAY_BG.length]
+                  const tx = BAY_TXT[i % BAY_TXT.length]
+                  return (
+                    <div key={b.bay} className="px-3 py-2.5">
+                      <div className="grid grid-cols-12 gap-1 items-center">
+                        <div className="col-span-1">
+                          <span className="text-[10px] font-bold text-gray-300">{i + 1}</span>
+                        </div>
+                        <div className="col-span-4 flex items-center gap-2 min-w-0">
+                          <div className={`h-7 w-7 rounded-full ${bg} flex items-center justify-center flex-shrink-0`}>
+                            <span className={`text-[9px] font-black ${tx}`}>{b.bay}</span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-gray-800">Bay {b.bay}</p>
+                        </div>
+                        <div className="col-span-2 text-center">
+                          <span className="text-[11px] font-bold text-gray-700">{b.tasks}</span>
+                        </div>
+                        <div className="col-span-2 text-right">
+                          <span className={`text-[11px] font-black ${accentColor}`}>{fmt(b.weightT)}</span>
+                        </div>
+                        <div className="col-span-1 text-right">
+                          <span className="text-[10px] font-bold text-gray-500">{fmt(thr, 2)}</span>
+                        </div>
+                        <div className="col-span-2 text-right">
+                          <span className="text-[10px] font-bold text-gray-500">{b.avgMin > 0 ? fmtDur(b.avgMin) : "—"}</span>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 ml-9 h-1 bg-gray-100 rounded-full overflow-hidden">
+                        <div className={`h-1 ${barColor} rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
         )}
       </div>
     )
@@ -1058,7 +1100,7 @@ export default function DispatchDashboard() {
         {/* ── Header ── */}
         <div className="bg-white border-b border-gray-100 sticky top-0 z-20 shadow-sm">
           <div className="px-4 py-3 flex items-center gap-3 min-w-0">
-            <div className="mr-auto min-w-0 flex-1">
+            <div className="mr-auto min-w-0 flex-1 pl-8 md:pl-0">
               <p className="text-sm font-black text-gray-900 leading-tight tracking-tight truncate">Dispatch</p>
               <p className="text-[10px] text-gray-400 font-medium">{fmtDateFull(date)}</p>
             </div>
