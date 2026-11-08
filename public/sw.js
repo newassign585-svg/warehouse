@@ -1,45 +1,56 @@
-const CACHE_NAME = 'warehouse-v1';
+const CACHE_NAME = 'warehouse-v2';
+// Only cache non-versioned assets; _next/static files have hashes and must
+// never be served stale — doing so causes "ChunkLoadError" after redeployment.
 const urlsToCache = [
   '/',
-  '/dashboard',
-  '/loading-form',
   '/manifest.json',
-  // Add your main CSS and JS files here
-  '/_next/static/css/',
-  '/_next/static/js/',
 ];
 
-// Install event - cache resources
+// Install event - cache only stable resources
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => {
-        console.log('Opened cache');
+        console.log('SW: opening cache');
         return cache.addAll(urlsToCache);
       })
       .catch((error) => {
-        console.log('Cache install failed:', error);
+        console.log('SW: cache install failed:', error);
       })
   );
+  // Skip waiting so the new SW activates immediately
+  self.skipWaiting();
 });
 
-// Fetch event - serve from cache when offline
+// Fetch event
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // ALWAYS go network-first for Next.js built assets (hashed filenames).
+  // These change on every deployment; never serve from cache.
+  if (url.pathname.startsWith('/_next/')) {
+    event.respondWith(
+      fetch(event.request).catch(() => {
+        // If offline and we somehow have it cached, use it; otherwise fail.
+        return caches.match(event.request);
+      })
+    );
+    return;
+  }
+
+  // For everything else: stale-while-revalidate
   event.respondWith(
-    caches.match(event.request)
-      .then((response) => {
-        // Return cached version or fetch from network
-        if (response) {
-          return response;
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
-        return fetch(event.request);
-      })
-      .catch(() => {
-        // Return offline page for navigation requests
-        if (event.request.destination === 'document') {
-          return caches.match('/offline.html');
-        }
-      })
+        return response;
+      }).catch(() => cached); // fall back to cached when offline
+
+      return cached || networkFetch;
+    })
   );
 });
 
@@ -50,12 +61,12 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
           if (cacheName !== CACHE_NAME) {
-            console.log('Deleting old cache:', cacheName);
+            console.log('SW: deleting old cache:', cacheName);
             return caches.delete(cacheName);
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 

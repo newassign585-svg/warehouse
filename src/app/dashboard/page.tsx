@@ -8,7 +8,6 @@ import { Suspense } from "react" // Added import for Suspense
 
 function DashboardContent() {
   const { isDOSupervisor, isAdmin } = useUser()
-  console.log("the user data is ", useUser())
 
   if (isAdmin) {
     return <AdminDashboard />
