@@ -25,6 +25,7 @@ interface TaskRow {
   loaders: string[]
   bopts: string[]
   products: { name: string; code: string; quantity: number; unit_weight: number }[]
+  shift_id: number | null
 }
 
 interface DayBucket { date: string; label: string; weightT: number; trips: number }
@@ -198,11 +199,13 @@ export default function DispatchDashboard() {
         name: sp.product?.name ?? "", code: sp.product?.product_code ?? "",
         quantity: Number(sp.quantity) || 0, unit_weight: Number(sp.product?.unit_weight) || 0,
       })),
+      shift_id: t.shift_id ?? null,
     }
   }
 
   const TASK_SELECT = `
     id, description, bay_number, loading_date, planned_start_time, planned_end_time,
+    shift_id,
     users:supervisor_id ( name ),
     loading_task_submissions!inner ( submit_time, remark,
       loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight ) )
@@ -288,7 +291,9 @@ export default function DispatchDashboard() {
   for (const sh of shiftDefs) shiftMap.set(sh.id, { label: sh.name, tasks: 0, weightT: 0, ds: [] })
 
   for (const t of tasks) {
-    const sid = getShiftId(t.planned_start_time, shiftDefs)
+    // Prefer the shift_id stored at task-creation time (set by the supervisor's login shift).
+    // Fall back to time-based derivation only for older records that pre-date shift_id storage.
+    const sid = t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)
     if (sid == null) continue
     if (!shiftMap.has(sid)) continue
     const entry = shiftMap.get(sid)!
@@ -560,19 +565,23 @@ export default function DispatchDashboard() {
 
   // ── Render: Tasks ─────────────────────────────────────────────────────────
   function TasksContent() {
+    // Filter tasks by selected shift — use stored shift_id first, fall back to time-based derivation
+    const shiftFilteredTasks = selectedShift
+      ? tasks.filter(t => (t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)) === selectedShift)
+      : tasks
     return (
       <div className="space-y-3 pb-6">
         <div className="flex items-center justify-between">
           <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
-          <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">{tasks.length}</span>
+          <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">{shiftFilteredTasks.length}</span>
         </div>
 
-        {!tasks.length ? (
+        {!shiftFilteredTasks.length ? (
           <div className="bg-white rounded-2xl p-10 text-center border border-gray-100">
             <Truck className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No completed tasks for this date</p>
+            <p className="text-sm text-gray-400">No completed tasks for this date{selectedShift ? " in the selected shift" : ""}</p>
           </div>
-        ) : tasks.map((t) => {
+        ) : shiftFilteredTasks.map((t) => {
           const w        = taskWeight(t)
           const totalQty = t.products.reduce((s, p) => s + p.quantity, 0)
           const dur      = t.planned_start_time && t.planned_end_time
@@ -888,6 +897,10 @@ export default function DispatchDashboard() {
 
   // ── DESKTOP view (xl+) ────────────────────────────────────────────────────
   function DesktopLayout() {
+    // For desktop table, also filter by selected shift
+    const desktopFilteredTasks = selectedShift
+      ? tasks.filter(t => (t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)) === selectedShift)
+      : tasks
     return (
       <div className="hidden xl:grid xl:grid-cols-3 gap-5 p-5 pb-10">
         {loading ? (
@@ -917,10 +930,10 @@ export default function DispatchDashboard() {
               <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
                   <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
-                  <span className="text-xs text-gray-400">{tasks.length} records</span>
+                  <span className="text-xs text-gray-400">{desktopFilteredTasks.length} records{selectedShift ? ` · ${shiftDefs.find(s => s.id === selectedShift)?.name ?? ""}` : ""}</span>
                 </div>
-                {!tasks.length ? (
-                  <div className="py-12 text-center text-sm text-gray-400">No completed tasks for this date</div>
+                {!desktopFilteredTasks.length ? (
+                  <div className="py-12 text-center text-sm text-gray-400">No completed tasks for this date{selectedShift ? " in the selected shift" : ""}</div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -938,7 +951,7 @@ export default function DispatchDashboard() {
                         </tr>
                       </thead>
                       <tbody>
-                        {tasks.map((t, i) => {
+                        {desktopFilteredTasks.map((t, i) => {
                           const w = taskWeight(t)
                           const d = t.planned_start_time && t.planned_end_time ? durMin(t.planned_start_time, t.planned_end_time) : 0
                           const unload = isUnload(t.description)

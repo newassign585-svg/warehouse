@@ -46,6 +46,7 @@ export interface LoadingTask {
   bay_number: string | null
   invoice_number: string | null
   created_at: string | null
+  shift_id: number | null
 }
 
 export interface LoadingTaskAssignment {
