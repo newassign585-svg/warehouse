@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, Suspense } from "react"
-import { ArrowLeft, TrendingUp, Package, Truck, CheckCircle2, Clock, Activity, BarChart2, FileText } from "lucide-react"
+import { ArrowLeft, TrendingUp, Package, Truck, CheckCircle2, Activity, BarChart2, FileText, Zap } from "lucide-react"
 import Link from "next/link"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Sidebar from "@/components/sidebar"
@@ -49,32 +49,10 @@ function getDateRange(mode: "today" | "weekly" | "monthly") {
   return { start: fmt(start), end: fmt(now) }
 }
 
-// ─── Chart components (inline, no external deps) ─────────────────────────────
-function DonutChart({ value, max, label, color }: { value: number; max: number; label: string; color: string }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0
-  const r = 40, circ = 2 * Math.PI * r
-  const offset = circ - (pct / 100) * circ
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <div className="relative w-28 h-28">
-        <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-          <circle cx="50" cy="50" r={r} fill="none" stroke="#e5e7eb" strokeWidth="10" />
-          <circle cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="10"
-            strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
-            style={{ transition: "stroke-dashoffset 0.6s ease" }} />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-bold text-gray-900">{value}</span>
-          <span className="text-xs text-gray-500">{label}</span>
-        </div>
-      </div>
-      <p className="text-xs text-gray-400">{pct.toFixed(0)}% of {max}</p>
-    </div>
-  )
-}
+// ─── Chart components ────────────────────────────────────────────────────────
 
 function BarChart({ data, maxVal }: { data: { label: string; completed: number; total: number }[]; maxVal: number }) {
-  if (!data.length) return <p className="text-sm text-gray-400 text-center py-6">No data for this period</p>
+  if (!data.length) return <p className="text-sm text-gray-400 text-center py-8">No data for this period</p>
   const safe = maxVal || 1
   return (
     <div className="flex items-end gap-1.5 h-36 w-full">
@@ -103,7 +81,7 @@ function BarChart({ data, maxVal }: { data: { label: string; completed: number; 
 
 function TonnageSparkline({ data }: { data: { label: string; tonnage: number }[] }) {
   if (!data.length || data.every(d => d.tonnage === 0))
-    return <p className="text-sm text-gray-400 text-center py-6">No tonnage data for this period</p>
+    return <p className="text-sm text-gray-400 text-center py-8">No tonnage data for this period</p>
   const maxT = Math.max(...data.map(d => d.tonnage), 0.1)
   const W = 300, H = 70, pad = 8
   const xs = data.map((_, i) => data.length === 1 ? W / 2 : pad + (i / (data.length - 1)) * (W - 2 * pad))
@@ -129,18 +107,54 @@ function TonnageSparkline({ data }: { data: { label: string; tonnage: number }[]
   )
 }
 
-function StatCard({ icon: Icon, label, value, sub, color, bg }: {
-  icon: React.ElementType; label: string; value: string | number; sub?: string; color: string; bg: string
+// ─── Metric Card (clean minimal design) ──────────────────────────────────────
+function MetricCard({
+  icon: Icon, label, value, sub, accent,
+}: {
+  icon: React.ElementType
+  label: string
+  value: string | number
+  sub?: string
+  accent: "indigo" | "emerald" | "teal" | "rose"
 }) {
+  const accents = {
+    indigo: { icon: "text-indigo-500", ring: "ring-indigo-100", dot: "bg-indigo-500" },
+    emerald: { icon: "text-emerald-500", ring: "ring-emerald-100", dot: "bg-emerald-500" },
+    teal:   { icon: "text-teal-500",   ring: "ring-teal-100",   dot: "bg-teal-500" },
+    rose:   { icon: "text-rose-500",   ring: "ring-rose-100",   dot: "bg-rose-500" },
+  }
+  const a = accents[accent]
   return (
-    <div className={`rounded-xl p-4 ${bg} flex items-start gap-3`}>
-      <div className={`p-2 rounded-lg ${color} bg-white/60 flex-shrink-0`}>
-        <Icon className="h-4 w-4" />
+    <div className="bg-white rounded-2xl border border-gray-100 p-4 flex items-center gap-4 shadow-sm hover:shadow-md transition-shadow">
+      <div className={`w-10 h-10 rounded-xl ring-2 ${a.ring} flex items-center justify-center flex-shrink-0 bg-gray-50`}>
+        <Icon className={`h-5 w-5 ${a.icon}`} />
       </div>
-      <div className="min-w-0">
-        <p className="text-xs text-gray-600 font-medium truncate">{label}</p>
-        <p className="text-xl font-bold text-gray-900">{value}</p>
-        {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-medium text-gray-400 uppercase tracking-wide truncate">{label}</p>
+        <p className="text-2xl font-bold text-gray-900 leading-tight">{value}</p>
+        {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
+      </div>
+      <div className={`w-1.5 h-8 rounded-full ${a.dot} opacity-30 flex-shrink-0`} />
+    </div>
+  )
+}
+
+// ─── Progress Bar ─────────────────────────────────────────────────────────────
+function ProgressRow({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex justify-between items-center">
+        <span className="text-sm font-medium text-gray-600">{label}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-gray-900">{value}</span>
+          <span className="text-xs text-gray-400 w-10 text-right">{pct.toFixed(0)}%</span>
+        </div>
+      </div>
+      <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+        <div
+          className={`h-2 rounded-full transition-all duration-700 ${color}`}
+          style={{ width: `${Math.min(100, pct)}%` }}
+        />
       </div>
     </div>
   )
@@ -148,7 +162,6 @@ function StatCard({ icon: Icon, label, value, sub, color, bg }: {
 
 // ─── Data fetchers ────────────────────────────────────────────────────────────
 
-// For LOADING SUPERVISOR — filter loading_tasks by supervisor_id (users.id/bigint)
 async function fetchLoadingSupervisorPerformance(
   dbUserId: number,
   mode: "today" | "weekly" | "monthly"
@@ -195,7 +208,6 @@ async function fetchLoadingSupervisorPerformance(
     else if (status === "in-progress") inProgress++
     else pending++
 
-    // Planned tonnage from do_master → do_master_products
     const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
     const plannedTonnage = ((doMaster?.do_master_products as any[]) || []).reduce((sum: number, p: any) => {
       const product = Array.isArray(p.product) ? p.product[0] : p.product
@@ -203,7 +215,6 @@ async function fetchLoadingSupervisorPerformance(
     }, 0)
     totalTonnage += plannedTonnage
 
-    // Completed tonnage from submission products
     if (status === "completed") {
       const subs: any[] = task.loading_task_submissions || []
       if (subs.length > 0) {
@@ -238,7 +249,6 @@ async function fetchLoadingSupervisorPerformance(
   }
 }
 
-// For DO SUPERVISOR — show all do_master stats (no created_by field on do_master)
 async function fetchDOSupervisorPerformance(
   mode: "today" | "weekly" | "monthly"
 ): Promise<PerformanceData> {
@@ -333,7 +343,6 @@ function PerformancePageContent() {
   const [dbUserId, setDbUserId] = useState<number | null>(null)
   const supabase = createClientComponentClient()
 
-  // Fetch the DB users.id for the current auth user (needed to filter loading_tasks.supervisor_id)
   useEffect(() => {
     if (!user || !isLoadingSupervisor) return
     supabaseAnon.from("users").select("id").eq("auth_id", user.id).single()
@@ -344,7 +353,6 @@ function PerformancePageContent() {
 
   useEffect(() => {
     if (!user) return
-    // For loading supervisors, wait until we have dbUserId
     if (isLoadingSupervisor && dbUserId === null) return
 
     setLoading(true)
@@ -356,7 +364,6 @@ function PerformancePageContent() {
         if (isLoadingSupervisor && dbUserId !== null) {
           result = await fetchLoadingSupervisorPerformance(dbUserId, activeTab)
         } else {
-          // DO supervisor or admin: show all DO stats
           result = await fetchDOSupervisorPerformance(activeTab)
         }
         setData(result)
@@ -370,7 +377,6 @@ function PerformancePageContent() {
     run()
   }, [activeTab, dbUserId, user, isLoadingSupervisor])
 
-  // Labels for charts
   const fmtDate = (d: string) => {
     try {
       return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
@@ -384,197 +390,223 @@ function PerformancePageContent() {
     label: fmtDate(d.date), tonnage: d.totalTonnage
   }))
   const maxBarVal = Math.max(...barData.map(d => d.total), 1)
-
   const entityLabel = isLoadingSupervisor ? "Loading Tasks" : "DOs"
+  const tonnagePct = data && data.totalTonnage > 0
+    ? Math.min(100, (data.completedTonnage / data.totalTonnage) * 100)
+    : 0
 
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <main className="flex-1 min-w-0">
-        <div className="w-full max-w-5xl mx-auto p-4">
-          <div className="bg-white border border-gray-200 rounded-xl shadow-sm">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <Link href="/dashboard" className="text-gray-400 hover:text-gray-600 md:hidden">
-                  <ArrowLeft className="h-5 w-5" />
-                </Link>
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5 text-indigo-500" />
-                  <div>
-                    <h1 className="text-xl font-semibold text-gray-900">My Performance</h1>
-                    <p className="text-xs text-gray-400">{user?.name} · {isLoadingSupervisor ? "Loading Supervisor" : "DO Supervisor"}</p>
-                  </div>
-                </div>
-              </div>
-              <span className="text-xs text-gray-400 hidden sm:block">Live from database</span>
+      <main className="flex-1 min-w-0 flex flex-col">
+
+        {/* ── Page Header ─────────────────────────────────────────────────── */}
+        <div className="sticky top-0 z-10 bg-white border-b border-gray-100 px-4 sm:px-6 py-4 flex items-center gap-3">
+          <Link href="/dashboard" className="text-gray-400 hover:text-gray-700 md:hidden transition-colors">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center flex-shrink-0">
+              <TrendingUp className="h-4 w-4 text-white" />
             </div>
-
-            <div className="p-4 sm:p-5">
-              <Tabs defaultValue="today" onValueChange={v => setActiveTab(v as typeof activeTab)}>
-                <TabsList className="grid w-full grid-cols-3 mb-5 rounded-lg">
-                  {["today", "weekly", "monthly"].map(t => (
-                    <TabsTrigger key={t} value={t}
-                      className="data-[state=active]:bg-indigo-600 data-[state=active]:text-white capitalize rounded-md">
-                      {t.charAt(0).toUpperCase() + t.slice(1)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-
-                {["today", "weekly", "monthly"].map(tab => (
-                  <TabsContent key={tab} value={tab} className="mt-0">
-                    {loading ? (
-                      <div className="flex items-center justify-center py-20 flex-col gap-3">
-                        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-                        <p className="text-sm text-gray-400">Loading your performance data…</p>
-                      </div>
-                    ) : error ? (
-                      <div className="flex items-center justify-center py-20">
-                        <p className="text-sm text-red-400">{error}</p>
-                      </div>
-                    ) : !data ? null : (
-                      <div className="space-y-5">
-
-                        {/* ── 8 Stat Cards ── */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                          <StatCard icon={FileText} label={`Total ${entityLabel}`} value={data.total} color="text-indigo-600" bg="bg-indigo-50" />
-                          <StatCard icon={CheckCircle2} label="Completed" value={data.completed}
-                            sub={`${data.completionRate}% rate`} color="text-emerald-600" bg="bg-emerald-50" />
-                          <StatCard icon={Activity} label="In Progress" value={data.inProgress} color="text-blue-600" bg="bg-blue-50" />
-                          <StatCard icon={Clock} label="Pending" value={data.pending} color="text-amber-600" bg="bg-amber-50" />
-                          <StatCard icon={Package} label="Planned Tonnage" value={`${data.totalTonnage.toFixed(2)} T`} color="text-purple-600" bg="bg-purple-50" />
-                          <StatCard icon={Truck} label="Dispatched Tonnage" value={`${data.completedTonnage.toFixed(2)} T`} color="text-teal-600" bg="bg-teal-50" />
-                          <StatCard icon={BarChart2} label="Completion Rate" value={`${data.completionRate}%`}
-                            sub={`${data.completed}/${data.total} ${entityLabel}`} color="text-rose-600" bg="bg-rose-50" />
-                          <StatCard icon={TrendingUp} label="Remaining Tonnage"
-                            value={`${Math.max(0, data.totalTonnage - data.completedTonnage).toFixed(2)} T`}
-                            color="text-gray-600" bg="bg-gray-100" />
-                        </div>
-
-                        {/* ── Donut overview ── */}
-                        <div className="border border-gray-100 rounded-xl p-4 bg-gray-50">
-                          <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                            <BarChart2 className="h-4 w-4 text-indigo-500" />
-                            Completion Overview
-                          </h3>
-                          <div className="flex flex-wrap justify-around gap-4">
-                            <DonutChart value={data.completed} max={data.total} label="Done" color="#10b981" />
-                            <DonutChart value={data.inProgress} max={data.total} label="Active" color="#3b82f6" />
-                            <DonutChart value={data.pending} max={data.total} label="Pending" color="#f59e0b" />
-                          </div>
-                          <div className="flex justify-center gap-5 mt-3">
-                            {[{ label: "Completed", color: "bg-emerald-500" }, { label: "In Progress", color: "bg-blue-500" }, { label: "Pending", color: "bg-amber-500" }]
-                              .map(l => (
-                                <div key={l.label} className="flex items-center gap-1.5">
-                                  <div className={`w-2 h-2 rounded-full ${l.color}`} />
-                                  <span className="text-xs text-gray-500">{l.label}</span>
-                                </div>
-                              ))}
-                          </div>
-                        </div>
-
-                        {/* ── Today summary card ── */}
-                        {tab === "today" && (
-                          <div className="border border-gray-100 rounded-xl p-4 bg-white">
-                            <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                              <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Today's Summary
-                            </h3>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-                              <div><p className="text-2xl font-bold text-indigo-600">{data.total}</p><p className="text-xs text-gray-500 mt-0.5">{entityLabel}</p></div>
-                              <div><p className="text-2xl font-bold text-emerald-600">{data.completed}</p><p className="text-xs text-gray-500 mt-0.5">Completed</p></div>
-                              <div><p className="text-2xl font-bold text-purple-600">{data.totalTonnage.toFixed(2)}T</p><p className="text-xs text-gray-500 mt-0.5">Planned</p></div>
-                              <div><p className="text-2xl font-bold text-teal-600">{data.completedTonnage.toFixed(2)}T</p><p className="text-xs text-gray-500 mt-0.5">Dispatched</p></div>
-                            </div>
-                            <div className="mt-4 space-y-2">
-                              <div>
-                                <div className="flex justify-between text-xs text-gray-400 mb-1">
-                                  <span>Task Completion</span><span>{data.completionRate}%</span>
-                                </div>
-                                <div className="w-full bg-gray-100 rounded-full h-2.5">
-                                  <div className="h-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 transition-all duration-700"
-                                    style={{ width: `${data.completionRate}%` }} />
-                                </div>
-                              </div>
-                              <div>
-                                <div className="flex justify-between text-xs text-gray-400 mb-1">
-                                  <span>Tonnage Dispatched</span>
-                                  <span>{data.totalTonnage > 0 ? `${((data.completedTonnage / data.totalTonnage) * 100).toFixed(0)}%` : "0%"}</span>
-                                </div>
-                                <div className="w-full bg-gray-100 rounded-full h-2.5">
-                                  <div className="h-2.5 rounded-full bg-gradient-to-r from-indigo-500 to-teal-400 transition-all duration-700"
-                                    style={{ width: data.totalTonnage > 0 ? `${Math.min(100, (data.completedTonnage / data.totalTonnage) * 100)}%` : "0%" }} />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* ── Weekly/Monthly bar chart ── */}
-                        {tab !== "today" && (
-                          <div className="border border-gray-100 rounded-xl p-4 bg-white">
-                            <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                              <BarChart2 className="h-4 w-4 text-indigo-500" />
-                              Daily Activity ({tab === "weekly" ? "This Week" : "This Month"})
-                            </h3>
-                            <BarChart data={barData} maxVal={maxBarVal} />
-                            <div className="flex gap-4 mt-2">
-                              <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-indigo-100" /><span className="text-xs text-gray-400">Total</span></div>
-                              <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-indigo-500" /><span className="text-xs text-gray-400">Completed</span></div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* ── Tonnage sparkline ── */}
-                        {tab !== "today" && (
-                          <div className="border border-gray-100 rounded-xl p-4 bg-white">
-                            <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                              <TrendingUp className="h-4 w-4 text-indigo-500" />
-                              Tonnage Trend ({tab === "weekly" ? "This Week" : "This Month"})
-                            </h3>
-                            <TonnageSparkline data={tonnageData} />
-                          </div>
-                        )}
-
-                        {/* ── Period summary ── */}
-                        {tab !== "today" && (
-                          <div className="border border-gray-100 rounded-xl p-4 bg-gradient-to-br from-indigo-50 to-purple-50">
-                            <h3 className="text-sm font-semibold text-gray-700 mb-3">
-                              {tab === "weekly" ? "Weekly" : "Monthly"} Summary
-                            </h3>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                              <div><p className="text-xs text-gray-500">Total {entityLabel}</p><p className="text-lg font-bold text-gray-900">{data.total}</p></div>
-                              <div><p className="text-xs text-gray-500">Completed</p><p className="text-lg font-bold text-emerald-700">{data.completed}</p></div>
-                              <div><p className="text-xs text-gray-500">Total Tonnage</p><p className="text-lg font-bold text-indigo-700">{data.totalTonnage.toFixed(2)} T</p></div>
-                              <div><p className="text-xs text-gray-500">Completion Rate</p><p className="text-lg font-bold text-purple-700">{data.completionRate}%</p></div>
-                            </div>
-                            <div className="mt-4 space-y-2">
-                              <div>
-                                <div className="flex justify-between text-xs text-gray-400 mb-1"><span>Completion Rate</span><span>{data.completionRate}%</span></div>
-                                <div className="w-full bg-white rounded-full h-2.5">
-                                  <div className="h-2.5 rounded-full bg-indigo-500 transition-all duration-700" style={{ width: `${data.completionRate}%` }} />
-                                </div>
-                              </div>
-                              <div>
-                                <div className="flex justify-between text-xs text-gray-400 mb-1">
-                                  <span>Tonnage Dispatched</span>
-                                  <span>{data.totalTonnage > 0 ? `${((data.completedTonnage / data.totalTonnage) * 100).toFixed(0)}%` : "0%"}</span>
-                                </div>
-                                <div className="w-full bg-white rounded-full h-2.5">
-                                  <div className="h-2.5 rounded-full bg-teal-500 transition-all duration-700"
-                                    style={{ width: data.totalTonnage > 0 ? `${Math.min(100, (data.completedTonnage / data.totalTonnage) * 100)}%` : "0%" }} />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                      </div>
-                    )}
-                  </TabsContent>
-                ))}
-              </Tabs>
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold text-gray-900 leading-none">My Performance</h1>
+              <p className="text-xs text-gray-400 mt-0.5 truncate">
+                {user?.name} · {isLoadingSupervisor ? "Loading Supervisor" : "DO Supervisor"}
+              </p>
             </div>
           </div>
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400">
+            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Live
+          </div>
+        </div>
+
+        {/* ── Body ────────────────────────────────────────────────────────── */}
+        <div className="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-6 space-y-4">
+          <Tabs defaultValue="today" onValueChange={v => setActiveTab(v as typeof activeTab)}>
+
+            {/* Tab switcher */}
+            <TabsList className="grid w-full grid-cols-3 bg-gray-100 rounded-xl p-1 h-11">
+              {["today", "weekly", "monthly"].map(t => (
+                <TabsTrigger
+                  key={t} value={t}
+                  className="rounded-lg text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm capitalize transition-all"
+                >
+                  {t.charAt(0).toUpperCase() + t.slice(1)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            {["today", "weekly", "monthly"].map(tab => (
+              <TabsContent key={tab} value={tab} className="mt-4 space-y-4">
+
+                {/* Loading state */}
+                {loading && (
+                  <div className="flex flex-col items-center justify-center py-24 gap-4">
+                    <div className="w-10 h-10 border-[3px] border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                    <p className="text-sm text-gray-400">Loading performance data…</p>
+                  </div>
+                )}
+
+                {/* Error state */}
+                {!loading && error && (
+                  <div className="flex flex-col items-center justify-center py-24 gap-3">
+                    <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
+                      <Zap className="h-5 w-5 text-red-400" />
+                    </div>
+                    <p className="text-sm text-red-500">{error}</p>
+                  </div>
+                )}
+
+                {/* Content */}
+                {!loading && !error && data && (
+                  <>
+                    {/* ── Metric cards: Total | Completed | Dispatched | Rate ── */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <MetricCard
+                        icon={FileText}
+                        label={`Total ${entityLabel}`}
+                        value={data.total}
+                        accent="indigo"
+                      />
+                      <MetricCard
+                        icon={CheckCircle2}
+                        label="Completed"
+                        value={data.completed}
+                        sub={`${data.completionRate}% completion rate`}
+                        accent="emerald"
+                      />
+                      <MetricCard
+                        icon={Truck}
+                        label="Dispatched Tonnage"
+                        value={`${data.completedTonnage.toFixed(2)} T`}
+                        sub={`of ${data.totalTonnage.toFixed(2)} T planned`}
+                        accent="teal"
+                      />
+                      <MetricCard
+                        icon={BarChart2}
+                        label="Completion Rate"
+                        value={`${data.completionRate}%`}
+                        sub={`${data.completed} / ${data.total} ${entityLabel}`}
+                        accent="rose"
+                      />
+                    </div>
+
+                    {/* ── Progress overview card ── */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                      <div className="flex items-center gap-2">
+                        <Activity className="h-4 w-4 text-indigo-500" />
+                        <h2 className="text-sm font-semibold text-gray-800">Progress Overview</h2>
+                      </div>
+                      <ProgressRow
+                        label="Task Completion"
+                        value={`${data.completed} / ${data.total}`}
+                        pct={data.completionRate}
+                        color="bg-gradient-to-r from-emerald-500 to-green-400"
+                      />
+                      <ProgressRow
+                        label="Tonnage Dispatched"
+                        value={`${data.completedTonnage.toFixed(2)} T`}
+                        pct={tonnagePct}
+                        color="bg-gradient-to-r from-indigo-500 to-teal-400"
+                      />
+                    </div>
+
+                    {/* ── Today extra summary (big numbers) ── */}
+                    {tab === "today" && (
+                      <div className="bg-gradient-to-br from-indigo-600 to-indigo-700 rounded-2xl p-5 text-white shadow-md">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-200 mb-4">Today at a glance</p>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <p className="text-4xl font-bold">{data.total}</p>
+                            <p className="text-sm text-indigo-200 mt-1">{entityLabel}</p>
+                          </div>
+                          <div>
+                            <p className="text-4xl font-bold text-emerald-300">{data.completed}</p>
+                            <p className="text-sm text-indigo-200 mt-1">Completed</p>
+                          </div>
+                          <div>
+                            <p className="text-4xl font-bold text-teal-300">{data.completedTonnage.toFixed(1)}T</p>
+                            <p className="text-sm text-indigo-200 mt-1">Dispatched</p>
+                          </div>
+                          <div>
+                            <p className="text-4xl font-bold text-amber-300">{data.completionRate}%</p>
+                            <p className="text-sm text-indigo-200 mt-1">Rate</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ── Weekly/Monthly bar chart ── */}
+                    {tab !== "today" && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <div className="flex items-center justify-between mb-4">
+                          <div className="flex items-center gap-2">
+                            <BarChart2 className="h-4 w-4 text-indigo-500" />
+                            <h2 className="text-sm font-semibold text-gray-800">
+                              Daily Activity · {tab === "weekly" ? "This Week" : "This Month"}
+                            </h2>
+                          </div>
+                          <div className="flex gap-3">
+                            <div className="flex items-center gap-1.5">
+                              <div className="w-2.5 h-2.5 rounded bg-indigo-100" />
+                              <span className="text-xs text-gray-400">Total</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <div className="w-2.5 h-2.5 rounded bg-indigo-500" />
+                              <span className="text-xs text-gray-400">Completed</span>
+                            </div>
+                          </div>
+                        </div>
+                        <BarChart data={barData} maxVal={maxBarVal} />
+                      </div>
+                    )}
+
+                    {/* ── Tonnage sparkline ── */}
+                    {tab !== "today" && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <div className="flex items-center gap-2 mb-4">
+                          <TrendingUp className="h-4 w-4 text-indigo-500" />
+                          <h2 className="text-sm font-semibold text-gray-800">
+                            Tonnage Trend · {tab === "weekly" ? "This Week" : "This Month"}
+                          </h2>
+                        </div>
+                        <TonnageSparkline data={tonnageData} />
+                      </div>
+                    )}
+
+                    {/* ── Period summary (weekly/monthly) ── */}
+                    {tab !== "today" && (
+                      <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-2xl border border-indigo-100 p-5">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-400 mb-4">
+                          {tab === "weekly" ? "Weekly" : "Monthly"} Summary
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                          <div className="text-center">
+                            <p className="text-2xl font-bold text-gray-900">{data.total}</p>
+                            <p className="text-xs text-gray-500 mt-1">Total {entityLabel}</p>
+                          </div>
+                          <div className="text-center">
+                            <p className="text-2xl font-bold text-emerald-600">{data.completed}</p>
+                            <p className="text-xs text-gray-500 mt-1">Completed</p>
+                          </div>
+                          <div className="text-center">
+                            <p className="text-2xl font-bold text-indigo-600">{data.completedTonnage.toFixed(1)}T</p>
+                            <p className="text-xs text-gray-500 mt-1">Dispatched</p>
+                          </div>
+                          <div className="text-center">
+                            <p className="text-2xl font-bold text-purple-600">{data.completionRate}%</p>
+                            <p className="text-xs text-gray-500 mt-1">Completion Rate</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
         </div>
       </main>
     </div>
@@ -585,7 +617,7 @@ export default function PerformancePage() {
   return (
     <Suspense fallback={
       <div className="flex items-center justify-center min-h-screen">
-        <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-[3px] border-indigo-500 border-t-transparent rounded-full animate-spin" />
       </div>
     }>
       <PerformancePageContent />

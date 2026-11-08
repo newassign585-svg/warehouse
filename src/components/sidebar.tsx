@@ -35,10 +35,9 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   // ── Active item detection ─────────────────────────────────────────────────
   const getActiveItem = () => {
-    if (pathname.startsWith("/dashboard"))              return "dashboard"
-    if (pathname.startsWith("/spectator"))              return "spectator"
-    if (pathname.includes("/loader-performance-page")) return "loader-performance-page"
-    if (pathname.includes("/performance"))             return "performance"
+    if (pathname.startsWith("/dashboard"))  return "dashboard"
+    if (pathname.startsWith("/spectator"))  return "spectator"
+    if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile"))                 return "profile"
     if (pathname.includes("/supervisor-create-do"))    return "supervisor-create-do"
     if (pathname.includes("/create-do"))               return "create-do"
@@ -82,9 +81,8 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   // ── Nav items per role ────────────────────────────────────────────────────
   const loadingSupervisorItems = [
-    { id: "dashboard",               label: "Loading Dashboard",  icon: LayoutDashboard, href: getDashboardUrl(),          isLink: true },
-    { id: "loader-performance-page", label: "Loader Performance", icon: TrendingUp,      href: "/loader-performance-page", isLink: true },
-    { id: "performance",             label: "My Performance",     icon: TrendingUp,      href: "/performance",             isLink: true },
+    { id: "dashboard",   label: "Loading Dashboard", icon: LayoutDashboard, href: getDashboardUrl(), isLink: true },
+    { id: "performance", label: "My Performance",    icon: TrendingUp,      href: "/performance",    isLink: true },
     profileItem,
   ]
 
