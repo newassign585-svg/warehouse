@@ -462,7 +462,7 @@ function PerformancePageContent() {
                 {/* Content */}
                 {!loading && !error && data && (
                   <>
-                    {/* ── Metric cards: Total | Completed | Dispatched | Rate ── */}
+                    {/* ── Metric cards ── */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <MetricCard
                         icon={FileText}
@@ -477,11 +477,12 @@ function PerformancePageContent() {
                         sub={`${data.completionRate}% completion rate`}
                         accent="emerald"
                       />
+                      {/* Dispatched tonnage shown for all roles; "of X planned" sub only for DO Supervisor */}
                       <MetricCard
                         icon={Truck}
                         label="Dispatched Tonnage"
                         value={`${data.completedTonnage.toFixed(2)} T`}
-                        sub={`of ${data.totalTonnage.toFixed(2)} T planned`}
+                        sub={!isLoadingSupervisor ? `of ${data.totalTonnage.toFixed(2)} T planned` : undefined}
                         accent="teal"
                       />
                       <MetricCard
@@ -505,12 +506,15 @@ function PerformancePageContent() {
                         pct={data.completionRate}
                         color="bg-gradient-to-r from-emerald-500 to-green-400"
                       />
-                      <ProgressRow
-                        label="Tonnage Dispatched"
-                        value={`${data.completedTonnage.toFixed(2)} T`}
-                        pct={tonnagePct}
-                        color="bg-gradient-to-r from-indigo-500 to-teal-400"
-                      />
+                      {/* Tonnage progress bar only when planned tonnage exists (DO Supervisor) */}
+                      {!isLoadingSupervisor && (
+                        <ProgressRow
+                          label="Tonnage Dispatched"
+                          value={`${data.completedTonnage.toFixed(2)} T`}
+                          pct={tonnagePct}
+                          color="bg-gradient-to-r from-indigo-500 to-teal-400"
+                        />
+                      )}
                     </div>
 
                     {/* ── Today extra summary (big numbers) ── */}
@@ -563,7 +567,7 @@ function PerformancePageContent() {
                       </div>
                     )}
 
-                    {/* ── Tonnage sparkline ── */}
+                    {/* ── Tonnage sparkline: all roles ── */}
                     {tab !== "today" && (
                       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                         <div className="flex items-center gap-2 mb-4">
@@ -592,7 +596,7 @@ function PerformancePageContent() {
                             <p className="text-xs text-gray-500 mt-1">Completed</p>
                           </div>
                           <div className="text-center">
-                            <p className="text-2xl font-bold text-indigo-600">{data.completedTonnage.toFixed(1)}T</p>
+                            <p className="text-2xl font-bold text-teal-600">{data.completedTonnage.toFixed(1)}T</p>
                             <p className="text-xs text-gray-500 mt-1">Dispatched</p>
                           </div>
                           <div className="text-center">
