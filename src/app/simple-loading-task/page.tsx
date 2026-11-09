@@ -369,6 +369,11 @@ function SimpleLoadingTaskContent() {
 
   const timeTaken = calcTimeTaken(startDate, startTime, endDate, endTime)
 
+  // ─── Date/time validation ──────────────────────────────────────────────────
+  const isEndInvalid =
+    !!startDate && !!startTime && !!endDate && !!endTime &&
+    new Date(`${endDate}T${endTime}:00+05:30`) <= new Date(`${startDate}T${startTime}:00+05:30`)
+
   const fetchDbUser = useCallback(async () => {
     if (!user) return
     const { data, error } = await supabase.from("users").select("*").eq("auth_id", user.id).single()
@@ -786,20 +791,27 @@ function SimpleLoadingTaskContent() {
                     <Input
                       type="date"
                       value={endDate}
+                      min={startDate}
                       onChange={(e) => setEndDate(e.target.value)}
                       required
                       disabled={isSubmitting}
-                      className="h-9 text-xs px-2"
+                      className={`h-9 text-xs px-2 ${isEndInvalid ? "border-red-500 focus-visible:ring-red-400" : ""}`}
                     />
                     <Input
                       type="time"
                       value={endTime}
+                      min={endDate === startDate ? startTime : undefined}
                       onChange={(e) => setEndTime(e.target.value)}
                       required
                       disabled={isSubmitting}
-                      className="h-9 text-xs px-2"
+                      className={`h-9 text-xs px-2 ${isEndInvalid ? "border-red-500 focus-visible:ring-red-400" : ""}`}
                     />
                   </div>
+                  {isEndInvalid && (
+                    <p className="text-red-500 text-[10px] leading-tight pt-0.5">
+                      End date/time must be later than start date/time.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1110,7 +1122,7 @@ function SimpleLoadingTaskContent() {
                 <Button type="button" variant="outline" className="flex-1 h-10 text-sm" onClick={() => router.push("/dashboard")} disabled={isSubmitting}>
                   Cancel
                 </Button>
-                <Button type="submit" className="flex-1 h-10 text-sm bg-purple-600 hover:bg-purple-700 text-white font-semibold" disabled={isSubmitting || !!vehicleError}>
+                <Button type="submit" className="flex-1 h-10 text-sm bg-purple-600 hover:bg-purple-700 text-white font-semibold" disabled={isSubmitting || !!vehicleError || isEndInvalid}>
                   {isSubmitting ? (
                     <span className="flex items-center gap-2">
                       <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
