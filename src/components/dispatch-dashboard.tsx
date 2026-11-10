@@ -316,46 +316,55 @@ export default function DispatchDashboard() {
     ? shiftStats.filter(s => shiftDefs.find(sd => sd.id === selectedShift)?.name === s.label)
     : shiftStats
 
-  // People stats — weight split evenly per person
-  const loaderMap = new Map<string, { tasks: number; w: number }>()
-  const boptMap   = new Map<string, { tasks: number; w: number }>()
+  // People stats — weight split evenly per person; hrs = sum of each assigned task's duration
+  // T/HR = individual tonnage / individual total task hours (not clock hours)
+  const loaderMap = new Map<string, { tasks: number; w: number; hrs: number }>()
+  const boptMap   = new Map<string, { tasks: number; w: number; hrs: number }>()
   for (const t of tasks) {
-    const w  = taskWeight(t)
-    const lw = t.loaders.length > 0 ? w / t.loaders.length : 0
-    const bw = t.bopts.length   > 0 ? w / t.bopts.length   : 0
+    const w       = taskWeight(t)
+    const lw      = t.loaders.length > 0 ? w / t.loaders.length : 0
+    const bw      = t.bopts.length   > 0 ? w / t.bopts.length   : 0
+    // Each assigned person worked for the full task duration (they all handled the same truck)
+    const taskHrs = (t.planned_start_time && t.planned_end_time)
+      ? durMin(t.planned_start_time, t.planned_end_time) / 60
+      : 0
     for (const name of t.loaders) {
-      const e = loaderMap.get(name) ?? { tasks: 0, w: 0 }
-      e.tasks++; e.w += lw; loaderMap.set(name, e)
+      const e = loaderMap.get(name) ?? { tasks: 0, w: 0, hrs: 0 }
+      e.tasks++; e.w += lw; e.hrs += taskHrs; loaderMap.set(name, e)
     }
     for (const name of t.bopts) {
-      const e = boptMap.get(name) ?? { tasks: 0, w: 0 }
-      e.tasks++; e.w += bw; boptMap.set(name, e)
+      const e = boptMap.get(name) ?? { tasks: 0, w: 0, hrs: 0 }
+      e.tasks++; e.w += bw; e.hrs += taskHrs; boptMap.set(name, e)
     }
   }
   const allLoaders = [...loaderMap.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.w - a.w)
   const allBopts   = [...boptMap.entries()].map(([name, v])   => ({ name, ...v })).sort((a, b) => b.w - a.w)
   const topLoaders = allLoaders.slice(0, 6)
 
-  const supMap = new Map<string, { tasks: number; w: number }>()
+  const supMap = new Map<string, { tasks: number; w: number; hrs: number }>()
   for (const t of tasks) {
     if (!t.supervisor) continue
-    const e = supMap.get(t.supervisor) ?? { tasks: 0, w: 0 }
-    e.tasks++; e.w += taskWeight(t); supMap.set(t.supervisor, e)
+    const taskHrs = (t.planned_start_time && t.planned_end_time)
+      ? durMin(t.planned_start_time, t.planned_end_time) / 60
+      : 0
+    const e = supMap.get(t.supervisor) ?? { tasks: 0, w: 0, hrs: 0 }
+    e.tasks++; e.w += taskWeight(t); e.hrs += taskHrs; supMap.set(t.supervisor, e)
   }
   const allSups  = [...supMap.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.w - a.w)
   const topSups  = allSups.slice(0, 6)
 
-  // Bay stats
-  const bayMap = new Map<string, { tasks: number; w: number; ds: number[] }>()
+  // Bay stats — totalHrs = sum of all task durations at this bay
+  const bayMap = new Map<string, { tasks: number; w: number; ds: number[]; hrs: number }>()
   for (const t of tasks) {
     const bay = t.bay_number || "?"
-    const e = bayMap.get(bay) ?? { tasks: 0, w: 0, ds: [] }
+    const e = bayMap.get(bay) ?? { tasks: 0, w: 0, ds: [], hrs: 0 }
     e.tasks++; e.w += taskWeight(t)
     const d = t.planned_start_time && t.planned_end_time ? durMin(t.planned_start_time, t.planned_end_time) : 0
-    if (d > 0) e.ds.push(d); bayMap.set(bay, e)
+    if (d > 0) { e.ds.push(d); e.hrs += d / 60 }
+    bayMap.set(bay, e)
   }
   const bayStats = [...bayMap.entries()]
-    .map(([bay, v]) => ({ bay, tasks: v.tasks, weightT: v.w, avgMin: v.ds.length ? Math.round(v.ds.reduce((a,b)=>a+b)/v.ds.length) : 0 }))
+    .map(([bay, v]) => ({ bay, tasks: v.tasks, weightT: v.w, hrs: v.hrs, avgMin: v.ds.length ? Math.round(v.ds.reduce((a,b)=>a+b)/v.ds.length) : 0 }))
     .sort((a,b) => Number(a.bay)-Number(b.bay))
 
   // ── Shared stat card colours ──────────────────────────────────────────────
@@ -752,7 +761,8 @@ export default function DispatchDashboard() {
               </div>
               <div className="divide-y divide-gray-50">
                 {rows.map((r, i) => {
-                  const thr = hoursElapsed > 0 ? r.w / hoursElapsed : 0
+                  // T/HR = individual tonnage / individual total task hours
+                  const thr = r.hrs > 0 ? r.w / r.hrs : 0
                   const initials = r.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
                   const pct = maxW > 0 ? (r.w / maxW) * 100 : 0
                   return (
@@ -774,7 +784,7 @@ export default function DispatchDashboard() {
                           <span className={`text-[11px] font-black ${accentColor}`}>{fmt(r.w)}</span>
                         </div>
                         <div className="col-span-2 text-right">
-                          <span className="text-[10px] font-bold text-gray-500">{fmt(thr, 2)}</span>
+                          <span className="text-[10px] font-bold text-gray-500">{thr > 0 ? fmt(thr, 2) : "—"}</span>
                         </div>
                       </div>
                       <div className="mt-1.5 ml-9 h-1 bg-gray-100 rounded-full overflow-hidden">
@@ -807,7 +817,8 @@ export default function DispatchDashboard() {
               </div>
               <div className="divide-y divide-gray-50">
                 {bayStats.map((b, i) => {
-                  const thr = hoursElapsed > 0 ? b.weightT / hoursElapsed : 0
+                  // T/HR = bay total tonnage / sum of all task durations at this bay
+                  const thr = b.hrs > 0 ? b.weightT / b.hrs : 0
                   const pct = maxW > 0 ? (b.weightT / maxW) * 100 : 0
                   const BAY_BG = ["bg-blue-100","bg-violet-100","bg-amber-100","bg-emerald-100","bg-rose-100","bg-cyan-100"]
                   const BAY_TXT = ["text-blue-700","text-violet-700","text-amber-700","text-emerald-700","text-rose-700","text-cyan-700"]
@@ -832,7 +843,7 @@ export default function DispatchDashboard() {
                           <span className={`text-[11px] font-black ${accentColor}`}>{fmt(b.weightT)}</span>
                         </div>
                         <div className="col-span-1 text-right">
-                          <span className="text-[10px] font-bold text-gray-500">{fmt(thr, 2)}</span>
+                          <span className="text-[10px] font-bold text-gray-500">{thr > 0 ? fmt(thr, 2) : "—"}</span>
                         </div>
                         <div className="col-span-2 text-right">
                           <span className="text-[10px] font-bold text-gray-500">{b.avgMin > 0 ? fmtDur(b.avgMin) : "—"}</span>
