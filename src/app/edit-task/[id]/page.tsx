@@ -248,6 +248,8 @@ function EditTaskInner() {
     const validProducts = products.filter(p => p.productCode && p.quantity)
     if (!validProducts.length) { toast.error("Add at least one product"); return }
     if (!startDate || !startTime || !endDate || !endTime) { toast.error("Fill in all dates and times"); return }
+    if (selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
+    if (selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
 
     const startIST  = `${startDate}T${startTime}:00`
     const endIST    = `${endDate}T${endTime}:00`

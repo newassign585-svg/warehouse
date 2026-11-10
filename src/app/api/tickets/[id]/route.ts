@@ -112,6 +112,14 @@ export async function PATCH(
     submission_id,
   } = payload
 
+  // ── Require at least one loader and one BOPT ───────────────────────────────
+  if (!Array.isArray(loader_ids) || loader_ids.length === 0) {
+    return NextResponse.json({ error: "At least one loader is required" }, { status: 422 })
+  }
+  if (!Array.isArray(bopt_ids) || bopt_ids.length === 0) {
+    return NextResponse.json({ error: "At least one BOPT operator is required" }, { status: 422 })
+  }
+
   // 1. Update loading_task row
   const { error: taskErr } = await supabase
     .from("loading_tasks")

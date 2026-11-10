@@ -548,7 +548,8 @@ function SimpleUnloadingTaskContent() {
     const validProducts = products.filter((p) => p.productCode && p.quantity)
     if (validProducts.length === 0) { toast.error("Please add at least one product with quantity"); return }
 
-    if (selectedLoaders.length === 0) { toast.error("Please select at least one team member"); return }
+    if (selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
+    if (selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
 
     if (!startDate || !startTime || !endDate || !endTime) {
       toast.error("Please fill in start and end dates & times"); return
