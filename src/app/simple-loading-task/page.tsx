@@ -322,7 +322,7 @@ function ConfirmationPage({ data, onDone }: { data: ConfirmationData; onDone: ()
 // ─── Inner content ────────────────────────────────────────────────────────────
 
 function SimpleLoadingTaskContent() {
-  const { user } = useUser()
+  const { user, isLoading: authLoading } = useUser()
   const router = useRouter()
   const supabase = createClientComponentClient()
 
@@ -380,6 +380,15 @@ function SimpleLoadingTaskContent() {
     if (error) console.error("Error fetching DB user:", error)
     else setDbUserId(data.id)
   }, [user, supabase])
+
+  // ─── Auth guard ────────────────────────────────────────────────────────────
+  // Redirect unauthenticated users once auth loading is complete
+  useEffect(() => {
+    if (!authLoading && !user) {
+      toast.error("Session expired. Please log in again.")
+      router.replace("/")
+    }
+  }, [authLoading, user, router])
 
   useEffect(() => { fetchDbUser() }, [fetchDbUser])
 
@@ -519,6 +528,17 @@ function SimpleLoadingTaskContent() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+
+    // ── Authentication & session guard ─────────────────────────────────────
+    if (!user) {
+      toast.error("You must be logged in to create a task.")
+      router.replace("/")
+      return
+    }
+    if (dbUserId === null) {
+      toast.error("Your session is still loading. Please wait a moment and try again.")
+      return
+    }
 
     const cleanVehicle = vehicleNo.trim()
     if (!cleanVehicle) { toast.error("Vehicle number is required"); return }

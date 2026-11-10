@@ -228,6 +228,17 @@ function EditTaskInner() {
 
   // ── Save ─────────────────────────────────────────────────────────────────────
   const handleSave = async () => {
+    // ── Auth guard ─────────────────────────────────────────────────────────
+    if (!user) {
+      toast.error("Session expired. Please log in again.")
+      router.replace("/")
+      return
+    }
+    if (callerDbId === null) {
+      toast.error("Your session is still loading. Please wait a moment and try again.")
+      return
+    }
+
     const cleanVehicle = vehicleNo.trim()
     if (!cleanVehicle) { toast.error("Vehicle number is required"); return }
     const vErr = getVehicleValidationError(cleanVehicle)
