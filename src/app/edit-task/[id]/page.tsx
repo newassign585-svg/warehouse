@@ -100,6 +100,7 @@ function EditTaskInner() {
   const [selectedBopts,   setSelectedBopts]   = useState<Person[]>([])
   const [loaderSearch, setLoaderSearch] = useState("")
   const [boptSearch,   setBoptSearch]   = useState("")
+  const [productSearch, setProductSearch] = useState<Record<number, string>>({})
   const [showLoaders, setShowLoaders] = useState(false)
   const [showBopts,   setShowBopts]   = useState(false)
 
@@ -214,6 +215,7 @@ function EditTaskInner() {
       if (field === "productCode") {
         const sel = productOptions.find(o => o.value === value)
         const qty = Number(p.quantity) || 0
+        setProductSearch(prev => ({ ...prev, [id]: "" }))
         return {
           ...p, productCode: value,
           productName: sel?.name ?? "", unit: sel?.unit ?? "",
@@ -461,14 +463,45 @@ function EditTaskInner() {
                     <div>
                       {i === 0 && <p className="text-[10px] text-gray-400 mb-0.5">Product</p>}
                       <Select value={p.productCode} onValueChange={v => updateProduct(p.id, "productCode", v)}>
-                        <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select product" /></SelectTrigger>
+                        <SelectTrigger className="h-8 text-xs">
+                          {p.productCode ? (
+                            <div className="flex flex-col items-start text-left">
+                              <span className="font-medium text-gray-800 text-xs leading-tight truncate max-w-full">{p.productName}</span>
+                              <span className="text-[9px] text-gray-400 leading-tight">{p.productCode}</span>
+                            </div>
+                          ) : (
+                            <span className="text-gray-400 text-xs">Select product</span>
+                          )}
+                        </SelectTrigger>
                         <SelectContent>
-                          {productOptions.map(o => (
-                            <SelectItem key={o.value} value={o.value}>
-                              <span className="font-semibold">{o.name}</span>
-                              <span className="text-gray-400 text-[10px] ml-1">{o.value}</span>
-                            </SelectItem>
-                          ))}
+                          {/* Search bar */}
+                          <div
+                            className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                            <input
+                              autoFocus
+                              value={productSearch[p.id] ?? ""}
+                              onChange={(e) =>
+                                setProductSearch((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => e.stopPropagation()}
+                              placeholder="Search products…"
+                              className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
+                            />
+                          </div>
+                          {productOptions
+                            .filter((o) => {
+                              const q = (productSearch[p.id] ?? "").toLowerCase()
+                              return !q || o.name.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)
+                            })
+                            .map(o => (
+                              <SelectItem key={o.value} value={o.value}>
+                                <span className="font-semibold">{o.name}</span>
+                                <span className="text-gray-400 text-[10px] ml-1">{o.value}</span>
+                              </SelectItem>
+                            ))}
                         </SelectContent>
                       </Select>
                     </div>

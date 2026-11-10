@@ -364,6 +364,7 @@ function SimpleUnloadingTaskContent() {
   // Search state for selectors
   const [loaderSearch, setLoaderSearch] = useState("")
   const [boptSearch, setBoptSearch] = useState("")
+  const [productSearch, setProductSearch] = useState<Record<number, string>>({})
 
   // Confirmation page state
   const [confirmationData, setConfirmationData] = useState<ConfirmationData | null>(null)
@@ -475,6 +476,7 @@ function SimpleUnloadingTaskContent() {
       const productName = selected ? selected.name : ""
       const unit = selected ? selected.unit : ""
       const unit_weight = selected ? selected.unit_weight : 0
+      setProductSearch((prev) => ({ ...prev, [id]: "" }))
       setProducts((prev) =>
         prev.map((p) => {
           if (p.id !== id) return p
@@ -886,14 +888,36 @@ function SimpleUnloadingTaskContent() {
                                 )}
                               </SelectTrigger>
                               <SelectContent>
-                                {productOptions.map((opt) => (
-                                  <SelectItem key={opt.value} value={opt.value}>
-                                    <div className="flex flex-col">
-                                      <span className="font-medium text-gray-800 text-xs">{opt.name}</span>
-                                      <span className="text-[10px] text-gray-400">{opt.value}</span>
-                                    </div>
-                                  </SelectItem>
-                                ))}
+                                {/* Search bar */}
+                                <div
+                                  className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                >
+                                  <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                                  <input
+                                    autoFocus
+                                    value={productSearch[product.id] ?? ""}
+                                    onChange={(e) =>
+                                      setProductSearch((prev) => ({ ...prev, [product.id]: e.target.value }))
+                                    }
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                    placeholder="Search products…"
+                                    className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
+                                  />
+                                </div>
+                                {productOptions
+                                  .filter((opt) => {
+                                    const q = (productSearch[product.id] ?? "").toLowerCase()
+                                    return !q || opt.name.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)
+                                  })
+                                  .map((opt) => (
+                                    <SelectItem key={opt.value} value={opt.value}>
+                                      <div className="flex flex-col">
+                                        <span className="font-medium text-gray-800 text-xs">{opt.name}</span>
+                                        <span className="text-[10px] text-gray-400">{opt.value}</span>
+                                      </div>
+                                    </SelectItem>
+                                  ))}
                               </SelectContent>
                             </Select>
                           </td>
