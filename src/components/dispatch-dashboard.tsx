@@ -280,14 +280,16 @@ export default function DispatchDashboard() {
   const targetW = Math.max(weekMax * 1.1, totalW + 1) // 10% above best day
   const dispatchPct = Math.min(100, Math.round((totalW / targetW) * 100))
 
-  // Hours elapsed today (IST)
-  const now = new Date()
-  const istNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
-  // For historical dates, treat as full 24h elapsed. For today, use current clock hours.
-  const hoursElapsed = date === todayStr
-    ? (istNow.getHours() + istNow.getMinutes() / 60)
-    : 24
-  const throughput = hoursElapsed > 0 ? totalW / hoursElapsed : 0
+  // Warehouse throughput: total tonnage ÷ sum of all individual truck durations
+  // Count every truck's duration separately (even when trucks overlap in time).
+  // Excludes trucks with missing timestamps (they don't contribute to the divisor).
+  const totalTaskHrs = tasks.reduce((s, t) => {
+    const d = (t.planned_start_time && t.planned_end_time)
+      ? durMin(t.planned_start_time, t.planned_end_time) / 60
+      : 0
+    return s + d
+  }, 0)
+  const throughput = totalTaskHrs > 0 ? totalW / totalTaskHrs : 0
 
   // Shift breakdown
   const shiftMap = new Map<number, { label: string; tasks: number; weightT: number; ds: number[] }>()
