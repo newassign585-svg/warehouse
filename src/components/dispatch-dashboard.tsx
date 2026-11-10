@@ -53,6 +53,15 @@ function fmtDateFull(d: string) {
 }
 function fmtTime(iso: string) {
   if (!iso) return "—"
+  // planned_start_time / planned_end_time are stored WITHOUT timezone (bare IST)
+  const s = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "+05:30"
+  return new Date(s).toLocaleTimeString("en-IN", {
+    hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata"
+  })
+}
+// For UTC columns (created_at, submit_time) — bare strings are UTC, not IST
+function fmtTimeUTC(iso: string) {
+  if (!iso) return "—"
   const s = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "Z"
   return new Date(s).toLocaleTimeString("en-IN", {
     hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata"
@@ -638,7 +647,7 @@ export default function DispatchDashboard() {
                       unload
                         ? "bg-orange-50 text-orange-600 border border-orange-200"
                         : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    }`}>✓ {t.created_at ? `Submitted: ${fmtTime(t.created_at)}` : "Submitted"}</span>
+                    }`}>✓ {t.created_at ? `Submitted: ${fmtTimeUTC(t.created_at)}` : "Submitted"}</span>
                   </div>
 
                   {/* Start / End / Duration */}
