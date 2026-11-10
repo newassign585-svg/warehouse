@@ -38,7 +38,7 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
       setError(null)
       
       try {
-        const selectedDate = dateFilter || new Date().toISOString().split('T')[0]
+        const selectedDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
         console.log("🔍 Loading compact loader data for date:", selectedDate)
         const data = await fetchCompactLoaderData(selectedDate)
         console.log("✅ Compact loader data loaded:", data)
@@ -126,7 +126,7 @@ export default function CompactLoaderTable({ searchQuery = "", dateFilter }: Com
         {filteredData.map((loader) => (
         <Link
           key={loader.loader_id}
-          href={`/loader-details/${loader.loader_id}?date=${dateFilter || new Date().toISOString().split('T')[0]}`}
+          href={`/loader-details/${loader.loader_id}?date=${dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}`}
         >
           <div className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
             {/* Status Dot at the very start */}

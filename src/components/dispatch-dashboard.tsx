@@ -283,7 +283,10 @@ export default function DispatchDashboard() {
   // Hours elapsed today (IST)
   const now = new Date()
   const istNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
-  const hoursElapsed = istNow.getHours() + istNow.getMinutes() / 60
+  // For historical dates, treat as full 24h elapsed. For today, use current clock hours.
+  const hoursElapsed = date === todayStr
+    ? (istNow.getHours() + istNow.getMinutes() / 60)
+    : 24
   const throughput = hoursElapsed > 0 ? totalW / hoursElapsed : 0
 
   // Shift breakdown

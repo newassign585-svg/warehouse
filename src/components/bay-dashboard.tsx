@@ -14,7 +14,7 @@ import type { BayTaskData } from "@/types/bay-types"
 function BayDashboardContent() {
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedDate, setSelectedDate] = useState(() => {
-    return new Date().toISOString().split('T')[0]
+    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
   })
   const [activeTab, setActiveTab] = useState("all")
   const [bayData, setBayData] = useState<BayTaskData[]>([])

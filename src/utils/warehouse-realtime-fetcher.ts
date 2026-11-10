@@ -351,8 +351,8 @@ export class WarehouseRealtimeFetcher {
 
       // If we have a date filter, also fetch completed tasks from other dates that were completed on the target date
       if (dateFilter) {
-        const startOfDay = `${dateFilter}T00:00:00.000Z`
-        const endOfDay = `${dateFilter}T23:59:59.999Z`
+        const startOfDay = new Date(`${dateFilter}T00:00:00+05:30`).toISOString()
+        const endOfDay = new Date(`${dateFilter}T23:59:59.999+05:30`).toISOString()
         
         // First, get all loading_task_submissions that were submitted on the target date
         const { data: submissionsOnDate, error: submissionsError } = await supabase

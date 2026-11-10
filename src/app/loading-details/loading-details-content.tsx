@@ -1288,7 +1288,7 @@ export default function LoadingDetailsContent() {
           <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
             <button
               onClick={() => {
-                const currentDate = new Date().toISOString().split("T")[0]
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
@@ -1298,7 +1298,7 @@ export default function LoadingDetailsContent() {
             </button>
             <button
               onClick={() => {
-                const currentDate = new Date().toISOString().split("T")[0]
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -1308,7 +1308,7 @@ export default function LoadingDetailsContent() {
             </button>
             <button
               onClick={() => {
-                const currentDate = new Date().toISOString().split("T")[0]
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -1318,7 +1318,7 @@ export default function LoadingDetailsContent() {
             </button>
             <button
               onClick={() => {
-                const currentDate = new Date().toISOString().split("T")[0]
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -1328,7 +1328,7 @@ export default function LoadingDetailsContent() {
             </button>
             <button
               onClick={() => {
-                const currentDate = new Date().toISOString().split("T")[0]
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
               }}
               className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"

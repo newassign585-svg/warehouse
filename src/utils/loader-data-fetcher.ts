@@ -271,8 +271,7 @@ export async function fetchLoaderDashboardData(selectedDate: string): Promise<Lo
     const dateStart = `${selectedDate}T00:00:00`
     const dateEnd = `${selectedDate}T23:59:59`
     const recentDate = new Date(new Date(selectedDate).getTime() - 7 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split("T")[0]
+      .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
 
     // Get contributions for the selected date first
     const { data: todayContributions, error: todayContributionsError } = await supabase

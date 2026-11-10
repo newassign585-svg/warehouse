@@ -21,7 +21,7 @@ export default function LoaderTable({ searchQuery = "", dateFilter }: LoaderTabl
       setError(null)
       
       try {
-        const selectedDate = dateFilter || new Date().toISOString().split('T')[0]
+        const selectedDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
         console.log("🔍 Loading loader data for date:", selectedDate)
         const data = await fetchLoaderDashboardData(selectedDate)
         console.log("✅ Loader data loaded:", data)
@@ -78,7 +78,7 @@ export default function LoaderTable({ searchQuery = "", dateFilter }: LoaderTabl
   }
 
   const handleCardClick = (loaderId: number) => {
-    const currentDate = dateFilter || new Date().toISOString().split('T')[0]
+    const currentDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
     router.push(`/loader-details/${loaderId}?date=${currentDate}`)
   }
 

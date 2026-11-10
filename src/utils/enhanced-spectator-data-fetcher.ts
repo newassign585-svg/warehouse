@@ -91,8 +91,9 @@ async function fetchDetailedLoadingTasks(selectedDate: string): Promise<Record<s
   // Complex filter: 
   // 1. Tasks with submissions (completed) - filter by submit_time date
   // 2. Tasks without submissions (pending/in-progress) - filter by loading_date
-  const startOfDay = `${selectedDate}T00:00:00.000Z`
-  const endOfDay = `${selectedDate}T23:59:59.999Z`
+  // IST day boundaries (UTC+5:30) so midnight-to-midnight IST is fully captured
+  const startOfDay = new Date(`${selectedDate}T00:00:00+05:30`).toISOString()
+  const endOfDay = new Date(`${selectedDate}T23:59:59.999+05:30`).toISOString()
   
   const { data, error } = await supabase
     .from("loading_tasks")
@@ -522,8 +523,8 @@ async function fetchDOMasterData(selectedDate: string) {
         )
       )
     `)
-    .gte("created_at", `${selectedDate}T00:00:00.000Z`)
-    .lte("created_at", `${selectedDate}T23:59:59.999Z`)
+    .gte("created_at", new Date(`${selectedDate}T00:00:00+05:30`).toISOString())
+    .lte("created_at", new Date(`${selectedDate}T23:59:59.999+05:30`).toISOString())
     .order("created_at", { ascending: false })
 
   if (error) {
@@ -642,8 +643,8 @@ async function fetchLoaderActivities(selectedDate: string) {
         role
       )
     `)
-    .gte("activity_time", `${selectedDate}T00:00:00.000Z`)
-    .lte("activity_time", `${selectedDate}T23:59:59.999Z`)
+    .gte("activity_time", new Date(`${selectedDate}T00:00:00+05:30`).toISOString())
+    .lte("activity_time", new Date(`${selectedDate}T23:59:59.999+05:30`).toISOString())
     .order("activity_time", { ascending: false })
     .limit(2000)
 
@@ -676,8 +677,8 @@ async function fetchNotifications(selectedDate: string) {
         client (name)
       )
     `)
-    .gte("created_at", `${selectedDate}T00:00:00.000Z`)
-    .lte("created_at", `${selectedDate}T23:59:59.999Z`)
+    .gte("created_at", new Date(`${selectedDate}T00:00:00+05:30`).toISOString())
+    .lte("created_at", new Date(`${selectedDate}T23:59:59.999+05:30`).toISOString())
     .order("created_at", { ascending: false })
 
   if (error) {

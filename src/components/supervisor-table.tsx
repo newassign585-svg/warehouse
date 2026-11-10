@@ -27,7 +27,7 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
       setError(null)
       
       try {
-        const selectedDate = dateFilter || new Date().toISOString().split('T')[0]
+        const selectedDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
         const data = await fetchSupervisorDashboardData(selectedDate)
         setSupervisorData(data)
       } catch (err) {
@@ -77,7 +77,7 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   }
 
   const handleCardClick = (supervisorId: number) => {
-    const currentDate = dateFilter || new Date().toISOString().split('T')[0]
+    const currentDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
     router.push(`/supervisor-details/${supervisorId}?date=${currentDate}`)
   }
 

@@ -21,7 +21,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
       setError(null)
       
       try {
-        const selectedDate = dateFilter || new Date().toISOString().split('T')[0]
+        const selectedDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
         console.log("🔍 Loading bay data for date:", selectedDate)
         const data = await fetchBayDashboardData(selectedDate)
         console.log("✅ Bay data loaded:", data)
@@ -92,7 +92,7 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
   // }
 
   const handleCardClick = (bayNumber: string) => {
-    const currentDate = dateFilter || new Date().toISOString().split('T')[0]
+    const currentDate = dateFilter || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
     router.push(`/bay-details/${encodeURIComponent(bayNumber)}?date=${currentDate}`)
   }
 

@@ -148,7 +148,7 @@ export default function BayStatsDashboard() {
   const [bayStats, setBayStats] = useState<BayTaskData[]>([])
   const [selectedBay, setSelectedBay] = useState<BayTaskData | null>(null)
   const [selectedDate, setSelectedDate] = useState(() => {
-    return new Date().toISOString().split('T')[0]
+    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
   })
   const [activeTab, setActiveTab] = useState("overview")
   const [loading, setLoading] = useState(true)

@@ -575,7 +575,7 @@ function LoaderDetailsContent() {
         <p className="text-gray-500 text-sm mb-4">Could not load loader details</p>
         <Button
           onClick={() => {
-            const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+            const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
             router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
           }}
           variant="outline"
@@ -595,7 +595,7 @@ function LoaderDetailsContent() {
           <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
             <Button
               onClick={() => {
-                const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+                const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
                 router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
               }}
               variant="ghost"
@@ -648,7 +648,7 @@ function LoaderDetailsContent() {
         <div className="flex justify-around items-center max-w-full mx-auto overflow-x-auto scrollbar-hide">
           <button
             onClick={() => {
-              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
               router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -658,7 +658,7 @@ function LoaderDetailsContent() {
           </button>
           <button
             onClick={() => {
-              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
               router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -668,7 +668,7 @@ function LoaderDetailsContent() {
           </button>
           <button
             onClick={() => {
-              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
               router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
@@ -678,7 +678,7 @@ function LoaderDetailsContent() {
           </button>
           <button
             onClick={() => {
-              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
               router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative bg-gradient-to-t from-purple-500 to-purple-600 text-white shadow-lg scale-105"
@@ -688,7 +688,7 @@ function LoaderDetailsContent() {
           </button>
           <button
             onClick={() => {
-              const currentDate = selectedDate || new Date().toISOString().split("T")[0]
+              const currentDate = selectedDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
               router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
             }}
             className="flex flex-col items-center py-2 px-2 rounded-2xl transition-all duration-300 min-w-[50px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"

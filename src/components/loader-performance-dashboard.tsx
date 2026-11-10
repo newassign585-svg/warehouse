@@ -65,8 +65,8 @@ export default function LoaderPerformanceDashboard() {
   const [performanceData, setPerformanceData] = useState<LoaderPerformance[]>([])
   const [loading, setLoading] = useState(true)
   const [filters, setFilters] = useState<PerformanceFilters>({
-    dateFrom: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0], // Last 30 days
-    dateTo: new Date().toISOString().split("T")[0],
+    dateFrom: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), // Last 30 days
+    dateTo: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
     shift: "all",
     loader: "all",
   })

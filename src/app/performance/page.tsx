@@ -229,7 +229,7 @@ async function fetchLoadingSupervisorPerformance(
     }
 
     const dateKey: string = (task.loading_date as string | null) ||
-      (task.created_at ? new Date(task.created_at as string).toISOString().split("T")[0] : "unknown")
+      (task.created_at ? new Date(task.created_at as string).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "unknown")
     if (!dailyMap[dateKey]) {
       dailyMap[dateKey] = { date: dateKey, total: 0, completed: 0, pending: 0, inProgress: 0, totalTonnage: 0, completedTonnage: 0 }
     }
@@ -272,8 +272,8 @@ async function fetchDOSupervisorPerformance(
         product:product_id (unit_weight)
       )
     `)
-    .gte("created_at", `${start}T00:00:00`)
-    .lte("created_at", `${end}T23:59:59.999`)
+    .gte("created_at", new Date(`${start}T00:00:00+05:30`).toISOString())
+    .lte("created_at", new Date(`${end}T23:59:59.999+05:30`).toISOString())
     .order("created_at", { ascending: true })
 
   if (error) throw error
@@ -313,7 +313,7 @@ async function fetchDOSupervisorPerformance(
     }
 
     const rawDate: string | null = doItem.do_date || doItem.created_at
-    const dateKey: string = rawDate ? new Date(rawDate).toISOString().split("T")[0] : "unknown"
+    const dateKey: string = rawDate ? new Date(rawDate).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "unknown"
     if (!dailyMap[dateKey]) {
       dailyMap[dateKey] = { date: dateKey, total: 0, completed: 0, pending: 0, inProgress: 0, totalTonnage: 0, completedTonnage: 0 }
     }

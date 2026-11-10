@@ -144,7 +144,7 @@ function EditDOPageContent() {
       // Populate form data
       setFormData({
         do_number: doData.do_number || "",
-        do_date: doData.do_date ? new Date(doData.do_date).toISOString().split("T")[0] : "",
+        do_date: doData.do_date ? new Date(doData.do_date).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "",
         vehicle_no: doData.vehicle_no || "",
         client_id: doData.client_id ? doData.client_id.toString() : "",
         transporter_id: doData.transporter_id ? doData.transporter_id.toString() : "",
