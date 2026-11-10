@@ -1096,8 +1096,11 @@ export interface SimpleLoadingTaskSummary {
   id: number
   vehicle_no: string | null
   is_unloading: boolean
-  quantity: string | null
+  /** Quantities grouped by unit, e.g. [{unit:"BAGS",qty:120},{unit:"BOXES",qty:30}] */
+  quantityByUnit: { unit: string; qty: number }[]
   weight: string | null
+  /** ISO timestamp of task creation (loading_tasks.created_at) */
+  created_at: string | null
   start_time: string | null
   end_time: string | null
   duration: string
@@ -1121,10 +1124,15 @@ export const fetchSimpleLoadingTasks = async (
       planned_end_time,
       loading_date,
       supervisor_id,
+      created_at,
       loading_task_submissions (
         id,
         submit_time,
-        remark
+        remark,
+        loading_task_submission_products (
+          quantity,
+          product:product_id ( unit, unit_weight )
+        )
       ),
       loading_task_assignments (
         loader_id,
@@ -1153,7 +1161,15 @@ export const fetchSimpleLoadingTasks = async (
   }
 
   return (data || []).map((task) => {
-    const submission = (task.loading_task_submissions as unknown as { id: number; submit_time: string; remark: string | null }[] | null)?.[0]
+    const submission = (task.loading_task_submissions as unknown as {
+      id: number
+      submit_time: string
+      remark: string | null
+      loading_task_submission_products: {
+        quantity: number
+        product: { unit: string | null; unit_weight: number | null } | { unit: string | null; unit_weight: number | null }[] | null
+      }[]
+    }[] | null)?.[0]
 
     // Parse loaders
     const loaders: { name: string; id: number }[] = []
@@ -1170,14 +1186,24 @@ export const fetchSimpleLoadingTasks = async (
       })
     }
 
-    // Parse remark for quantity/weight
-    // Remark format: "Vehicle: MH12AB1234 | Qty: 120 | Weight: 5.4 T"
-    let quantity: string | null = null
+    // Build quantity grouped by unit from submission products
+    const quantityByUnit: { unit: string; qty: number }[] = []
+    if (submission?.loading_task_submission_products) {
+      const unitMap = new Map<string, number>()
+      for (const sp of submission.loading_task_submission_products) {
+        const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product
+        const u = (prod?.unit ?? "").toUpperCase() || "UNITS"
+        unitMap.set(u, (unitMap.get(u) ?? 0) + (Number(sp.quantity) || 0))
+      }
+      for (const [u, qty] of unitMap) {
+        quantityByUnit.push({ unit: u, qty })
+      }
+    }
+
+    // Total weight from remark (already summed by backend)
     let weight: string | null = null
     if (submission?.remark) {
-      const qtyMatch = submission.remark.match(/Qty:\s*([\d.]+)/)
       const wMatch = submission.remark.match(/Weight:\s*([\d.]+)/)
-      if (qtyMatch) quantity = qtyMatch[1]
       if (wMatch) weight = wMatch[1]
     }
 
@@ -1185,6 +1211,9 @@ export const fetchSimpleLoadingTasks = async (
     const rawDesc = (task as Record<string, unknown>).description as string | null
     const isUnloading = typeof rawDesc === 'string' && rawDesc.startsWith('UNLOADING:')
     const vehicleNo = isUnloading ? rawDesc.replace(/^UNLOADING:/, '') : rawDesc
+
+    // created_at for "Submitted" timestamp
+    const createdAt = (task as Record<string, unknown>).created_at as string | null
 
     // Duration
     const startISO = task.planned_start_time as string | null
@@ -1199,8 +1228,9 @@ export const fetchSimpleLoadingTasks = async (
       id: task.id,
       vehicle_no: vehicleNo,
       is_unloading: isUnloading,
-      quantity,
+      quantityByUnit,
       weight,
+      created_at: createdAt,
       start_time: startISO,
       end_time: submission?.submit_time || endISO,
       duration,

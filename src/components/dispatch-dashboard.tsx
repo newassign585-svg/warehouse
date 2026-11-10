@@ -19,12 +19,13 @@ interface TaskRow {
   loading_date: string
   planned_start_time: string
   planned_end_time: string
+  created_at: string
   submit_time: string
   remark: string
   supervisor: string
   loaders: string[]
   bopts: string[]
-  products: { name: string; code: string; quantity: number; unit_weight: number }[]
+  products: { name: string; code: string; quantity: number; unit_weight: number; unit: string }[]
   shift_id: number | null
 }
 
@@ -52,7 +53,7 @@ function fmtDateFull(d: string) {
 }
 function fmtTime(iso: string) {
   if (!iso) return "—"
-  const s = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "+05:30"
+  const s = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "Z"
   return new Date(s).toLocaleTimeString("en-IN", {
     hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata"
   })
@@ -190,6 +191,7 @@ export default function DispatchDashboard() {
       loading_date: t.loading_date ?? "",
       planned_start_time: t.planned_start_time ?? "",
       planned_end_time: t.planned_end_time ?? "",
+      created_at: t.created_at ?? "",
       submit_time: sub?.submit_time ?? "",
       remark,
       supervisor: sup?.name ?? "",
@@ -198,6 +200,7 @@ export default function DispatchDashboard() {
       products: (sub?.loading_task_submission_products ?? []).map((sp: any) => ({
         name: sp.product?.name ?? "", code: sp.product?.product_code ?? "",
         quantity: Number(sp.quantity) || 0, unit_weight: Number(sp.product?.unit_weight) || 0,
+        unit: (sp.product?.unit ?? "").toUpperCase() || "UNITS",
       })),
       shift_id: t.shift_id ?? null,
     }
@@ -205,10 +208,10 @@ export default function DispatchDashboard() {
 
   const TASK_SELECT = `
     id, description, bay_number, loading_date, planned_start_time, planned_end_time,
-    shift_id,
+    shift_id, created_at,
     users:supervisor_id ( name ),
     loading_task_submissions!inner ( submit_time, remark,
-      loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight ) )
+      loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight, unit ) )
     ),
     loading_task_assignments ( loaders:loader_id ( name ) ),
     loading_task_bopt_assignments ( bopts:bopt_id ( name ) )
@@ -597,10 +600,18 @@ export default function DispatchDashboard() {
           </div>
         ) : shiftFilteredTasks.map((t) => {
           const w        = taskWeight(t)
-          const totalQty = t.products.reduce((s, p) => s + p.quantity, 0)
           const dur      = t.planned_start_time && t.planned_end_time
             ? durMin(t.planned_start_time, t.planned_end_time) : 0
           const unload   = isUnload(t.description)
+          // Build quantity grouped by unit: e.g. "12 BOXES · 13 BAGS"
+          const qtyByUnit = new Map<string, number>()
+          for (const p of t.products) {
+            const u = p.unit || "UNITS"
+            qtyByUnit.set(u, (qtyByUnit.get(u) ?? 0) + p.quantity)
+          }
+          const qtyLabel = qtyByUnit.size > 0
+            ? Array.from(qtyByUnit.entries()).map(([u, q]) => `${q} ${u}`).join(' · ')
+            : null
           return (
             <Link key={t.id} href={`/simple-task-detail/${t.id}?${searchParams.toString()}`}
               className="block bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-100 active:scale-[0.99] transition-transform"
@@ -620,14 +631,14 @@ export default function DispatchDashboard() {
                     <div className="min-w-0">
                       <p className="text-sm font-black text-gray-900 truncate leading-tight">{vehicle(t.description)}</p>
                       <p className="text-[11px] text-gray-400 mt-0.5">
-                        Qty: {totalQty > 0 ? totalQty : "—"}{w > 0 ? ` · ${fmt(w)} T` : ""}
+                        {qtyLabel ?? "—"}{w > 0 ? <> · <strong>{fmt(w)} T</strong></> : ""}
                       </p>
                     </div>
                     <span className={`text-[9px] font-bold px-2 py-1 rounded-full flex-shrink-0 ${
                       unload
                         ? "bg-orange-50 text-orange-600 border border-orange-200"
                         : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    }`}>✓ Completed</span>
+                    }`}>✓ {t.created_at ? `Submitted: ${fmtTime(t.created_at)}` : "Submitted"}</span>
                   </div>
 
                   {/* Start / End / Duration */}

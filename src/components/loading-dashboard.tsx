@@ -493,15 +493,27 @@ function LoadingDashboardContent() {
                           <div>
                             <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
                             <p className="text-xs text-gray-500">
-                              {task.quantity ? `Qty: ${task.quantity}` : ""}
-                              {task.weight ? ` · ${task.weight} T` : ""}
+                              {task.quantityByUnit.length > 0
+                                ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(' · ')
+                                : ""}
+                              {task.weight ? (
+                                <>{task.quantityByUnit.length > 0 ? " · " : ""}<strong>{task.weight} T</strong></>
+                              ) : null}
                             </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <Badge className={badgeCls}>
                             <CheckCircle className="h-3 w-3 mr-1" />
-                            Completed
+                            {task.created_at
+                              ? `Submitted: ${(() => {
+                                  const iso = task.created_at!.includes('+') || task.created_at!.endsWith('Z')
+                                    ? task.created_at! : task.created_at! + 'Z'
+                                  return new Date(iso).toLocaleTimeString('en-IN', {
+                                    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata'
+                                  })
+                                })()}`
+                              : 'Submitted'}
                           </Badge>
                           <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
                         </div>
