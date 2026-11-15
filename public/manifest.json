@@ -1,7 +1,7 @@
 {
-  "name": "Warehouse Incharge",
-  "short_name": "Warehouse",
-  "description": "Warehouse Management System for loading operations and task management",
+  "name": "Dockflow",
+  "short_name": "Dockflow",
+  "description": "Dockflow – Dock & Warehouse Management System for loading operations and task management",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
@@ -38,6 +38,12 @@
     {
       "src": "/icons/icon-152x152.png",
       "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-180x180.png",
+      "sizes": "180x180",
       "type": "image/png",
       "purpose": "any maskable"
     },

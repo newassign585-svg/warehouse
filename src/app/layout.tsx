@@ -8,27 +8,27 @@ import { Toaster } from "sonner"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Warehouse Incharge",
-  description: "Warehouse Management System for loading operations and task management",
+  title: "Dockflow",
+  description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Warehouse Incharge",
+    title: "Dockflow",
   },
   formatDetection: {
     telephone: false,
   },
   openGraph: {
     type: "website",
-    siteName: "Warehouse Incharge",
-    title: "Warehouse Incharge",
-    description: "Warehouse Management System for loading operations and task management",
+    siteName: "Dockflow",
+    title: "Dockflow",
+    description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
   },
   twitter: {
     card: "summary",
-    title: "Warehouse Incharge",
-    description: "Warehouse Management System for loading operations and task management",
+    title: "Dockflow",
+    description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
   },
 }
 
@@ -50,13 +50,13 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Warehouse" />
+        <meta name="apple-mobile-web-app-title" content="Dockflow" />
         
         {/* Icons */}
-        <link rel="icon" href="/icon.svg" />
-        <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
+        <link rel="icon" href="/icon.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/icons/icon-180x180.png" />
         <link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152x152.png" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-192x192.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180x180.png" />
         
         {/* Splash Screens */}
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
