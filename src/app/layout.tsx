@@ -8,27 +8,27 @@ import { Toaster } from "sonner"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Dockflow",
-  description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
+  title: "DockFlow",
+  description: "DockFlow – Dock & Warehouse Management System for loading operations and task management",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Dockflow",
+    title: "DockFlow",
   },
   formatDetection: {
     telephone: false,
   },
   openGraph: {
     type: "website",
-    siteName: "Dockflow",
-    title: "Dockflow",
-    description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
+    siteName: "DockFlow",
+    title: "DockFlow",
+    description: "DockFlow – Dock & Warehouse Management System for loading operations and task management",
   },
   twitter: {
     card: "summary",
-    title: "Dockflow",
-    description: "Dockflow – Dock & Warehouse Management System for loading operations and task management",
+    title: "DockFlow",
+    description: "DockFlow – Dock & Warehouse Management System for loading operations and task management",
   },
 }
 
@@ -50,7 +50,7 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Dockflow" />
+        <meta name="apple-mobile-web-app-title" content="DockFlow" />
         
         {/* Icons */}
         <link rel="icon" href="/icon.png" type="image/png" />

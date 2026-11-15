@@ -1,7 +1,7 @@
 {
-  "name": "Dockflow",
-  "short_name": "Dockflow",
-  "description": "Dockflow – Dock & Warehouse Management System for loading operations and task management",
+  "name": "DockFlow",
+  "short_name": "DockFlow",
+  "description": "DockFlow – Dock & Warehouse Management System for loading operations and task management",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
