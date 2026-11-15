@@ -107,6 +107,14 @@ function EditTaskInner() {
   const [isSaving, setIsSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
+  // ── Date/time cross-field validation ─────────────────────────────────────────
+  const dateTimeError: string = (() => {
+    if (!startDate || !startTime || !endDate || !endTime) return ""
+    const start = new Date(`${startDate}T${startTime}:00`)
+    const end   = new Date(`${endDate}T${endTime}:00`)
+    return end <= start ? "End Date & Time must be later than Start Date & Time." : ""
+  })()
+
   const timeTaken = calcTimeTaken(startDate, startTime, endDate, endTime)
 
   // ── Load reference data (products, loaders, BOPTs) ──────────────────────────
@@ -250,6 +258,7 @@ function EditTaskInner() {
     const validProducts = products.filter(p => p.productCode && p.quantity)
     if (!validProducts.length) { toast.error("Add at least one product"); return }
     if (!startDate || !startTime || !endDate || !endTime) { toast.error("Fill in all dates and times"); return }
+    if (dateTimeError) { toast.error(dateTimeError); return }
     if (selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
     if (selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
 
@@ -441,9 +450,14 @@ function EditTaskInner() {
                 </div>
                 <div className="grid grid-cols-[auto_1fr_1fr] gap-2 items-center">
                   <span className="text-xs font-semibold text-gray-500 w-8">End</span>
-                  <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="h-9 text-xs px-2" />
-                  <Input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="h-9 text-xs px-2" />
+                  <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={`h-9 text-xs px-2 ${dateTimeError ? "border-red-500 focus-visible:ring-red-400" : ""}`} />
+                  <Input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className={`h-9 text-xs px-2 ${dateTimeError ? "border-red-500 focus-visible:ring-red-400" : ""}`} />
                 </div>
+                {dateTimeError && (
+                  <p className="text-red-500 text-[11px] mt-0.5 flex items-center gap-1">
+                    <span>⚠</span> {dateTimeError}
+                  </p>
+                )}
               </div>
             </div>
 
