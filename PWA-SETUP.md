@@ -62,7 +62,7 @@ mkdir -p public/icons
 **Desktop (Chrome/Edge):**
 1. Open your app in browser
 2. Look for install button in address bar
-3. Click "Install Warehouse Incharge"
+3. Click "Install DockFlow Incharge"
 
 **Mobile (Android):**
 1. Open in Chrome/Samsung Internet
