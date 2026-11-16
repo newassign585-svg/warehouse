@@ -1,11 +1,12 @@
 "use client"
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname, useSearchParams } from "next/navigation"
 import {
   LogOut, LayoutDashboard, TrendingUp, User, Plus,
   Menu, X, Database, KeyRound, ChevronRight,
-  Warehouse, ShieldCheck
+  ShieldCheck
 } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 
@@ -114,12 +115,18 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
       {/* Brand */}
       <div className="px-4 pt-5 pb-4 border-b border-gray-100">
         <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0">
-            <Warehouse className="h-4 w-4 text-white" />
+          <div className="h-9 w-9 rounded-lg border border-gray-200 bg-white p-1 flex items-center justify-center flex-shrink-0 shadow-sm overflow-hidden">
+            <Image
+              src="/icon.png"
+              alt="DockFlow Logo"
+              width={32}
+              height={32}
+              className="object-contain"
+            />
           </div>
           <div>
-            <p className="text-sm font-bold text-gray-900 leading-none">Warehouse</p>
-            <p className="text-xs text-gray-400 mt-0.5">Management System</p>
+            <p className="text-sm font-bold text-gray-900 leading-none">DockFlow</p>
+            <p className="text-xs text-gray-400 mt-0.5">Warehouse System</p>
           </div>
         </div>
       </div>

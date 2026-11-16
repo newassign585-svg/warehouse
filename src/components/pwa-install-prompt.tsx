@@ -1,9 +1,10 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { X, Download, Smartphone } from "lucide-react"
+import { X, Download } from "lucide-react"
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[]
@@ -85,8 +86,14 @@ export default function PWAInstallPrompt() {
       <CardContent className="p-4">
         <div className="flex items-start gap-3">
           <div className="flex-shrink-0">
-            <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-              <Smartphone className="h-5 w-5 text-blue-600" />
+            <div className="w-11 h-11 bg-white rounded-xl shadow-sm border border-blue-100 flex items-center justify-center p-1 overflow-hidden">
+              <Image
+                src="/icon.png"
+                alt="DockFlow Logo"
+                width={36}
+                height={36}
+                className="object-contain"
+              />
             </div>
           </div>
           

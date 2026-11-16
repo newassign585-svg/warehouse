@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dockflow-v1';
+const CACHE_NAME = 'dockflow-v2';
 // Only cache non-versioned assets; _next/static files have hashes and must
 // never be served stale — doing so causes "ChunkLoadError" after redeployment.
 const urlsToCache = [
