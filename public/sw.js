@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warehouse-v2';
+const CACHE_NAME = 'dockflow-v1';
 // Only cache non-versioned assets; _next/static files have hashes and must
 // never be served stale — doing so causes "ChunkLoadError" after redeployment.
 const urlsToCache = [
@@ -85,7 +85,7 @@ function doBackgroundSync() {
 // Push notifications (optional)
 self.addEventListener('push', (event) => {
   const options = {
-    body: event.data ? event.data.text() : 'New warehouse notification',
+    body: event.data ? event.data.text() : 'New DockFlow notification',
     icon: '/icons/icon-192x192.png',
     badge: '/icons/icon-72x72.png',
     vibrate: [100, 50, 100],
@@ -108,7 +108,7 @@ self.addEventListener('push', (event) => {
   };
   
   event.waitUntil(
-    self.registration.showNotification('Warehouse Incharge', options)
+    self.registration.showNotification('DockFlow', options)
   );
 });
 
