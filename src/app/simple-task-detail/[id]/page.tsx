@@ -1,21 +1,15 @@
 "use client"
 
 import { useEffect, useState, Suspense } from "react"
+import Image from "next/image"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText, Pencil, Trash2, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
+import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 import { useUser } from "@/lib/user-context"
 import type { Database } from "@/types/loading-table-types"
-
-// ─── Bottom Nav (mirrors spectator tabs) ─────────────────────────────────────────
-const BOTTOM_TABS = [
-  { id: "overview",     label: "Home",        icon: LayoutDashboard },
-  { id: "tasks",        label: "Tasks",        icon: ClipboardList },
-  { id: "performance",  label: "Performance",  icon: TrendingUp },
-  { id: "reports",      label: "Reports",      icon: FileText },
-] as const
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Product {
@@ -83,7 +77,7 @@ function SimpleTaskDetailInner() {
   const searchParams = useSearchParams()
   const id = params?.id as string
   const supabase = createClientComponentClient<Database>()
-  const { user, isAdmin, isSpectator } = useUser()
+  const { user, isAdmin, isSpectator, isLoadingSupervisor } = useUser()
 
   // back URL: preserve spectator state params (tab, date, shift) if present
   const spectatorParams = searchParams.toString()
@@ -541,26 +535,65 @@ function SimpleTaskDetailInner() {
           </div>
         )}
 
-        {/* ─── Bottom Nav — spectator only ───────────── */}
+        {/* ─── Bottom Nav — spectator (matches dispatch-dashboard style) ── */}
         {isSpectator && (
-          <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.04)]">
-            <div className="flex">
-              {BOTTOM_TABS.map((t) => (
-                <a
-                  key={t.id}
-                  href={`/spectator?tab=${t.id}${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
-                  className={`flex-1 flex flex-col items-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
-                    activeTab === t.id ? "text-gray-900" : "text-gray-400"
-                  }`}
-                >
-                  <t.icon className={`h-5 w-5 transition-transform ${activeTab === t.id ? "scale-110" : ""}`} />
-                  {t.label}
-                  {activeTab === t.id && <div className="h-0.5 w-4 bg-gray-900 rounded-full" />}
-                </a>
-              ))}
+          <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.06)]">
+            <div className="flex items-end h-16">
+
+              {/* Home */}
+              <a
+                href={`/spectator?tab=overview${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${activeTab === "overview" ? "text-teal-600" : "text-gray-400"}`}
+              >
+                <LayoutDashboard className={`h-5 w-5 transition-transform ${activeTab === "overview" ? "scale-110" : ""}`} />
+                Home
+                {activeTab === "overview" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5" />}
+              </a>
+
+              {/* Tasks */}
+              <a
+                href={`/spectator?tab=tasks${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${activeTab === "tasks" ? "text-teal-600" : "text-gray-400"}`}
+              >
+                <ClipboardList className={`h-5 w-5 transition-transform ${activeTab === "tasks" ? "scale-110" : ""}`} />
+                Tasks
+                {activeTab === "tasks" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5" />}
+              </a>
+
+              {/* Centre — floating DockFlow icon */}
+              <a href="/spectator" className="flex-1 flex flex-col items-center justify-end pb-2 relative">
+                <div className="absolute -top-6 w-14 h-14 rounded-full bg-white shadow-[0_4px_20px_rgba(0,0,0,0.18)] border-2 border-gray-100 flex items-center justify-center">
+                  <Image src="/icon.png" alt="DockFlow" width={34} height={34} className="object-contain" />
+                </div>
+                <div className="h-6 w-6 opacity-0" />
+              </a>
+
+              {/* Performance */}
+              <a
+                href={`/spectator?tab=performance${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${activeTab === "performance" ? "text-teal-600" : "text-gray-400"}`}
+              >
+                <TrendingUp className={`h-5 w-5 transition-transform ${activeTab === "performance" ? "scale-110" : ""}`} />
+                Performance
+                {activeTab === "performance" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5" />}
+              </a>
+
+              {/* Reports */}
+              <a
+                href={`/spectator?tab=reports${searchParams.get("date") ? `&date=${searchParams.get("date")}` : ""}${searchParams.get("shift") ? `&shift=${searchParams.get("shift")}` : ""}`}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${activeTab === "reports" ? "text-teal-600" : "text-gray-400"}`}
+              >
+                <FileText className={`h-5 w-5 transition-transform ${activeTab === "reports" ? "scale-110" : ""}`} />
+                Reports
+                {activeTab === "reports" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5" />}
+              </a>
+
             </div>
           </div>
         )}
+
+        {/* ─── Bottom Nav — loading supervisor (matches loading-supervisor-nav) ── */}
+        {isLoadingSupervisor && <LoadingSupervisorNav />}
       </div>
     </div>
   )
