@@ -18,7 +18,7 @@ export default function Home() {
               />
             </div>
             <h1 className="text-2xl font-semibold text-center text-gray-800">Shraddha Enterprises</h1>
-            <p className="text-xs text-gray-400 mt-1">DockFlow Management System</p>
+            <p className="text-xs text-gray-400 mt-1">DockFlow</p>
           </div>
           <LoginFormLoading />
         </div>
