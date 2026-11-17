@@ -16,13 +16,17 @@ function getTodayStr(): string {
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`
 }
 
-function toIST(iso: string): Date {
-  return new Date(iso.includes("+") || iso.endsWith("Z") ? iso : iso + "+05:30")
+function parseIST(ts: string | null | undefined): Date {
+  if (!ts) return new Date(NaN)
+  const s = (ts.includes("+") || ts.endsWith("Z")) ? ts : ts + "+05:30"
+  return new Date(s)
 }
 
-function durMin(s: string, e: string): number {
-  if (!s || !e) return 0
-  return Math.max(0, Math.round((toIST(e).getTime() - toIST(s).getTime()) / 60000))
+function durMin(start: string | null, end: string | null): number {
+  if (!start || !end) return 0
+  const s = parseIST(start), e = parseIST(end)
+  if (isNaN(s.getTime()) || isNaN(e.getTime())) return 0
+  return Math.max(0, Math.round((e.getTime() - s.getTime()) / 60000))
 }
 
 function fmtDur(m: number): string {
@@ -39,37 +43,87 @@ function fmtDateFull(d: string): string {
 function fmt(n: number, dec = 2): string { return n.toFixed(dec) }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+// product can come back as an object OR a single-element array from Supabase join
+type MaybeArrayProduct = { unit: string | null; unit_weight: number | null } | { unit: string | null; unit_weight: number | null }[] | null
+
 interface SubmissionProduct {
   quantity: number
-  product: { name: string; product_code: string; unit_weight: number; unit: string }
+  product: MaybeArrayProduct
 }
+
+interface RawSubmission {
+  submit_time: string | null
+  remark: string | null
+  loading_task_submission_products: SubmissionProduct[]
+}
+
 interface RawTask {
   id: number
-  description: string
-  bay_number: string
-  loading_date: string
-  planned_start_time: string
-  planned_end_time: string
-  created_at: string
-  users: { name: string } | null
-  loading_task_submissions: {
-    submit_time: string
-    remark: string
-    loading_task_submission_products: SubmissionProduct[]
-  }[]
+  description: string | null
+  bay_number: string | null
+  loading_date: string | null
+  planned_start_time: string | null
+  planned_end_time: string | null
+  created_at: string | null
+  users: { name: string } | { name: string }[] | null
+  loading_task_submissions: RawSubmission[]
 }
+
 interface ReportRow {
   id: number; srNo: number; truckNumber: string
   tonnage: number; bagQty: number; boxQty: number; timeTakenMin: number
 }
 
+/** Safely unwrap product that Supabase may return as object or array */
+function unwrapProduct(p: MaybeArrayProduct): { unit: string; unit_weight: number } {
+  if (!p) return { unit: "", unit_weight: 0 }
+  const obj = Array.isArray(p) ? p[0] : p
+  if (!obj) return { unit: "", unit_weight: 0 }
+  return { unit: (obj.unit ?? "").toUpperCase(), unit_weight: obj.unit_weight ?? 0 }
+}
+
 function buildRows(tasks: RawTask[]): ReportRow[] {
   return tasks.map((t, idx) => {
-    const products = t.loading_task_submissions.flatMap(s => s.loading_task_submission_products ?? [])
-    const tonnage = products.reduce((a, p) => a + (p.quantity ?? 0) * (p.product?.unit_weight ?? 0), 0) / 1000
-    const bagQty = products.filter(p => (p.product?.unit ?? "").toUpperCase() === "BAG").reduce((a, p) => a + p.quantity, 0)
-    const boxQty = products.filter(p => (p.product?.unit ?? "").toUpperCase() === "BOX").reduce((a, p) => a + p.quantity, 0)
-    return { id: t.id, srNo: idx + 1, truckNumber: t.description ?? "—", tonnage, bagQty, boxQty, timeTakenMin: durMin(t.planned_start_time, t.planned_end_time) }
+    // Use only the FIRST submission (there should only be one per task)
+    const sub: RawSubmission | undefined = t.loading_task_submissions?.[0]
+    const products = sub?.loading_task_submission_products ?? []
+
+    // Tonnage: computed from products
+    const tonnage = products.reduce((a, sp) => {
+      const prod = unwrapProduct(sp.product)
+      return a + (sp.quantity ?? 0) * prod.unit_weight
+    }, 0) / 1000
+
+    // Bags & Boxes: group by unit (handle "BAG", "BAGS" and "BOX", "BOXES")
+    let bagQty = 0, boxQty = 0
+    for (const sp of products) {
+      const { unit } = unwrapProduct(sp.product)
+      const qty = sp.quantity ?? 0
+      if (unit.startsWith("BAG")) bagQty += qty
+      else if (unit.startsWith("BOX")) boxQty += qty
+    }
+
+    // If tonnage is still 0, try parsing from remark "Weight: X.XX"
+    let finalTonnage = tonnage
+    if (finalTonnage === 0 && sub?.remark) {
+      const m = sub.remark.match(/Weight:\s*([\d.]+)/i)
+      if (m) finalTonnage = parseFloat(m[1]) / 1000
+    }
+
+    // Time taken: start is planned_start_time; end is submit_time (most reliable) or planned_end_time
+    const startISO = t.planned_start_time
+    const endISO = sub?.submit_time || t.planned_end_time
+    const timeTakenMin = durMin(startISO, endISO)
+
+    return {
+      id: t.id,
+      srNo: idx + 1,
+      truckNumber: (t.description ?? "—").replace(/^UNLOADING:/, ""),
+      tonnage: finalTonnage,
+      bagQty,
+      boxQty,
+      timeTakenMin,
+    }
   })
 }
 
@@ -98,9 +152,12 @@ export default function SupervisorDailyReportContent() {
         .from("loading_tasks")
         .select(`id, description, bay_number, loading_date, planned_start_time, planned_end_time, created_at,
           users!supervisor_id ( name ),
-          loading_task_submissions (
+          loading_task_submissions!inner (
             submit_time, remark,
-            loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight, unit ) )
+            loading_task_submission_products (
+              quantity,
+              product:product_id ( unit, unit_weight )
+            )
           )`)
         .eq("loading_date", date)
         .eq("supervisor_id", dbUser.id)
