@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
@@ -1146,24 +1147,33 @@ export default function DispatchDashboard() {
       <Sidebar />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* ── Header ── */}
+        {/* ── Header — matches reference: ≡  Shraddha Enterprises  [date 📅] [⟳] ── */}
         <div className="bg-white border-b border-gray-100 sticky top-0 z-20 shadow-sm">
           <div className="px-4 py-3 flex items-center gap-3 min-w-0">
-            <div className="mr-auto min-w-0 flex-1 pl-8 md:pl-0">
-              <p className="text-sm font-black text-gray-900 leading-tight tracking-tight truncate">Dispatch</p>
-              <p className="text-[10px] text-gray-400 font-medium">{fmtDateFull(date)}</p>
+
+            {/* Hamburger placeholder (sidebar toggle area) */}
+            <div className="pl-8 md:pl-0 flex-shrink-0" />
+
+            {/* Company name — main title like reference */}
+            <p className="flex-1 text-base font-bold text-gray-900 truncate tracking-tight">
+              Shraddha Enterprises
+            </p>
+
+            {/* Date picker with calendar icon styling */}
+            <div className="flex items-center gap-1.5 border border-gray-200 rounded-xl px-2.5 py-1.5 bg-gray-50 flex-shrink-0">
+              <input
+                type="date" value={date}
+                onChange={e => setDate(e.target.value)}
+                className="text-xs text-gray-700 bg-transparent focus:outline-none w-[88px]"
+              />
             </div>
-            <input
-              type="date" value={date}
-              onChange={e => setDate(e.target.value)}
-              className="text-xs border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-200 bg-gray-50"
-            />
+
+            {/* Refresh */}
             <button onClick={fetchAll}
-              className="h-8 w-8 rounded-xl border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 transition-colors">
+              className="h-8 w-8 rounded-xl border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 transition-colors flex-shrink-0">
               <RefreshCw className={`h-3.5 w-3.5 ${loading?"animate-spin":""}`}/>
             </button>
           </div>
-
         </div>
 
         {/* ── Body ── */}
@@ -1191,19 +1201,58 @@ export default function DispatchDashboard() {
         </div>
 
         {/* ── Bottom nav (mobile only) ── */}
-        <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.04)]">
-          <div className="flex">
-            {BOTTOM_TABS.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id as Tab)}
-                className={`flex-1 flex flex-col items-center gap-0.5 py-3 text-[10px] font-semibold transition-colors ${
-                  tab===t.id ? "text-gray-900" : "text-gray-400"
-                }`}
-              >
-                <t.icon className={`h-5 w-5 transition-transform ${tab===t.id?"scale-110":""}`}/>
-                {t.label}
-                {tab===t.id && <div className="h-0.5 w-4 bg-gray-900 rounded-full"/>}
-              </button>
-            ))}
+        <div className="xl:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 z-30 shadow-[0_-1px_8px_rgba(0,0,0,0.06)]">
+          <div className="flex items-end h-16">
+
+            {/* Home */}
+            <button onClick={() => setTab("overview")}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${
+                tab==="overview" ? "text-teal-600" : "text-gray-400"
+              }`}>
+              <LayoutDashboard className={`h-5 w-5 transition-transform ${tab==="overview"?"scale-110":""}`}/>
+              Home
+              {tab==="overview" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5"/>}
+            </button>
+
+            {/* Tasks */}
+            <button onClick={() => setTab("tasks")}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${
+                tab==="tasks" ? "text-teal-600" : "text-gray-400"
+              }`}>
+              <ClipboardList className={`h-5 w-5 transition-transform ${tab==="tasks"?"scale-110":""}`}/>
+              Tasks
+              {tab==="tasks" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5"/>}
+            </button>
+
+            {/* Centre — DockFlow product icon, white circle with shadow (matches ref) */}
+            <div className="flex-1 flex flex-col items-center justify-end pb-2 relative">
+              <div className="absolute -top-6 w-14 h-14 rounded-full bg-white shadow-[0_4px_20px_rgba(0,0,0,0.18)] border-2 border-gray-100 flex items-center justify-center">
+                <Image src="/icon.png" alt="DockFlow" width={34} height={34} className="object-contain"/>
+              </div>
+              {/* spacer */}
+              <div className="h-6 w-6 opacity-0"/>
+            </div>
+
+            {/* Performance */}
+            <button onClick={() => setTab("performance")}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${
+                tab==="performance" ? "text-teal-600" : "text-gray-400"
+              }`}>
+              <TrendingUp className={`h-5 w-5 transition-transform ${tab==="performance"?"scale-110":""}`}/>
+              Performance
+              {tab==="performance" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5"/>}
+            </button>
+
+            {/* Reports */}
+            <button onClick={() => setTab("reports")}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-full text-[10px] font-semibold transition-colors ${
+                tab==="reports" ? "text-teal-600" : "text-gray-400"
+              }`}>
+              <FileText className={`h-5 w-5 transition-transform ${tab==="reports"?"scale-110":""}`}/>
+              Reports
+              {tab==="reports" && <div className="h-0.5 w-5 bg-teal-500 rounded-full mt-0.5"/>}
+            </button>
+
           </div>
         </div>
       </div>

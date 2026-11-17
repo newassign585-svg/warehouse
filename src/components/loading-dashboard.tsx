@@ -10,6 +10,7 @@ import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashbo
 import WarehouseLayoutSpectator from "@/components/warehouse-layout-spectator"
 import PWAInstallPrompt from "@/components/pwa-install-prompt"
 import Sidebar from "@/components/sidebar"
+import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -816,42 +817,13 @@ function LoadingDashboardContent() {
 
 
   const renderMobileBottomNav = () => {
-    // For Loading Supervisors, show 3 nav items: Loading + Unloading + History
+    // For Loading Supervisors — use the shared spectator-style nav
     if (!isWareHouseIncharge && !isViewer) {
       return (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-4 py-2 shadow-2xl z-50">
-          <div className="flex justify-around items-center max-w-full mx-auto gap-2">
-            <Link href="/simple-loading-task" className="flex-1">
-              <button
-                className="w-full flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 bg-gradient-to-t from-purple-600 to-purple-500 text-white shadow-lg"
-              >
-                <Plus className="h-4 w-4 mb-1" />
-                <span className="text-[9px] font-medium leading-tight">Loading</span>
-              </button>
-            </Link>
-
-            <Link href="/simple-unloading-task" className="flex-1">
-              <button
-                className="w-full flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 bg-gradient-to-t from-orange-600 to-orange-500 text-white shadow-lg"
-              >
-                <Plus className="h-4 w-4 mb-1" />
-                <span className="text-[9px] font-medium leading-tight">Unloading</span>
-              </button>
-            </Link>
-
-            <button
-              onClick={() => setActiveTabWithUrl("completed")}
-              className={`flex-1 flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 relative ${
-                activeTab === "completed"
-                  ? "bg-gradient-to-t from-green-500 to-green-600 text-white shadow-lg scale-105"
-                  : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
-                }`}
-            >
-              <CheckCircle className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium leading-tight">History</span>
-            </button>
-          </div>
-        </div>
+        <LoadingSupervisorNav
+          activeTab={activeTab === "completed" ? "history" : undefined}
+          onHistoryClick={() => setActiveTabWithUrl("completed")}
+        />
       )
     }
 

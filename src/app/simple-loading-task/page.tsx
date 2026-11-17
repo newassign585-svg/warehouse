@@ -23,6 +23,7 @@ import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-
 import { dateUtils } from "@/lib/utils"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 import Sidebar from "@/components/sidebar"
+import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1186,14 +1187,7 @@ function SimpleLoadingTaskContent() {
         </div>
 
         {/* ── Mobile bottom nav ── */}
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-2 py-2 shadow-2xl z-50">
-          <div className="flex justify-around items-center gap-1">
-            <Link href="/dashboard" className="flex flex-col items-center py-2 px-4 rounded-2xl text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-all">
-              <ArrowLeft className="h-4 w-4 mb-1" />
-              <span className="text-[9px] font-medium">Back</span>
-            </Link>
-          </div>
-        </div>
+        <LoadingSupervisorNav activeTab="loading" />
       </div>
     </div>
   )
