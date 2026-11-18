@@ -80,6 +80,20 @@ function unwrapProduct(p: MaybeArrayProduct): { unit: string; unit_weight: numbe
   return { unit: (obj.unit ?? "").toUpperCase(), unit_weight: obj.unit_weight ?? 0 }
 }
 
+function parseRemarkQty(remark: string | null | undefined, unitKey: string): number {
+  // Remark format: "... Products: ProductName ×611 BOX (5.67T), ProductName2 ×100 BAG (1.23T)"
+  // Matches: "×611 BOX", "611 BOX", "611 BOXES", "611 BAGS", etc.
+  if (!remark) return 0
+  // Match: optional "×" then digits then space then unitKey (optionally followed by S)
+  const re = new RegExp(`[x×]?(\\d+)\\s+${unitKey}S?\\b`, "gi")
+  let total = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(remark)) !== null) {
+    total += parseInt(m[1], 10)
+  }
+  return total
+}
+
 function buildRows(tasks: RawTask[]): ReportRow[] {
   return tasks.map((t, idx) => {
     const sub: RawSubmission | undefined = t.loading_task_submissions?.[0]
@@ -98,10 +112,19 @@ function buildRows(tasks: RawTask[]): ReportRow[] {
       else if (unit.startsWith("BOX")) boxQty += qty
     }
 
+    // Fallback: if product join returned empty (race condition or missing products),
+    // parse quantities from remark field (always written at task submission time)
+    if (bagQty === 0 && boxQty === 0 && sub?.remark) {
+      const rBags = parseRemarkQty(sub.remark, "BAG")
+      const rBoxes = parseRemarkQty(sub.remark, "BOX")
+      if (rBags > 0) bagQty = rBags
+      if (rBoxes > 0) boxQty = rBoxes
+    }
+
     let finalTonnage = tonnage
     if (finalTonnage === 0 && sub?.remark) {
       const m = sub.remark.match(/Weight:\s*([\d.]+)/i)
-      if (m) finalTonnage = parseFloat(m[1]) / 1000
+      if (m) finalTonnage = parseFloat(m[1])
     }
 
     const startISO = t.planned_start_time
