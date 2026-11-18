@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -43,7 +43,6 @@ function fmtDateFull(d: string): string {
 function fmt(n: number, dec = 2): string { return n.toFixed(dec) }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-// product can come back as an object OR a single-element array from Supabase join
 type MaybeArrayProduct = { unit: string | null; unit_weight: number | null } | { unit: string | null; unit_weight: number | null }[] | null
 
 interface SubmissionProduct {
@@ -74,7 +73,6 @@ interface ReportRow {
   tonnage: number; bagQty: number; boxQty: number; timeTakenMin: number
 }
 
-/** Safely unwrap product that Supabase may return as object or array */
 function unwrapProduct(p: MaybeArrayProduct): { unit: string; unit_weight: number } {
   if (!p) return { unit: "", unit_weight: 0 }
   const obj = Array.isArray(p) ? p[0] : p
@@ -84,17 +82,14 @@ function unwrapProduct(p: MaybeArrayProduct): { unit: string; unit_weight: numbe
 
 function buildRows(tasks: RawTask[]): ReportRow[] {
   return tasks.map((t, idx) => {
-    // Use only the FIRST submission (there should only be one per task)
     const sub: RawSubmission | undefined = t.loading_task_submissions?.[0]
     const products = sub?.loading_task_submission_products ?? []
 
-    // Tonnage: computed from products
     const tonnage = products.reduce((a, sp) => {
       const prod = unwrapProduct(sp.product)
       return a + (sp.quantity ?? 0) * prod.unit_weight
     }, 0) / 1000
 
-    // Bags & Boxes: group by unit (handle "BAG", "BAGS" and "BOX", "BOXES")
     let bagQty = 0, boxQty = 0
     for (const sp of products) {
       const { unit } = unwrapProduct(sp.product)
@@ -103,14 +98,12 @@ function buildRows(tasks: RawTask[]): ReportRow[] {
       else if (unit.startsWith("BOX")) boxQty += qty
     }
 
-    // If tonnage is still 0, try parsing from remark "Weight: X.XX"
     let finalTonnage = tonnage
     if (finalTonnage === 0 && sub?.remark) {
       const m = sub.remark.match(/Weight:\s*([\d.]+)/i)
       if (m) finalTonnage = parseFloat(m[1]) / 1000
     }
 
-    // Time taken: start is planned_start_time; end is submit_time (most reliable) or planned_end_time
     const startISO = t.planned_start_time
     const endISO = sub?.submit_time || t.planned_end_time
     const timeTakenMin = durMin(startISO, endISO)
@@ -133,6 +126,14 @@ export default function SupervisorDailyReportContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [selectedDate, setSelectedDate] = useState(() => searchParams.get("date") ?? getTodayStr())
+
+  const setDateAndSync = useCallback((d: string) => {
+    setSelectedDate(d)
+    const params = new URLSearchParams(searchParams.toString())
+    params.set("date", d)
+    router.replace(`/supervisor-daily-report?${params.toString()}`, { scroll: false })
+  }, [router, searchParams])
+
   const [rows, setRows] = useState<ReportRow[]>([])
   const [supervisorName, setSupervisorName] = useState("")
   const [loading, setLoading] = useState(true)
@@ -140,14 +141,30 @@ export default function SupervisorDailyReportContent() {
   const [refreshing, setRefreshing] = useState(false)
   const supabase = createClientComponentClient()
 
-  const fetchReport = useCallback(async (date: string, isRefresh = false) => {
-    if (!user?.id) return
+  // Cache DB user profile so we don't re-fetch it on every date change
+  const dbProfileRef = useRef<{ id: string; name: string } | null>(null)
+
+  const doFetch = useCallback(async (date: string, userId: string, isRefresh = false) => {
     if (isRefresh) setRefreshing(true); else setLoading(true)
     setError(null)
     try {
-      const { data: dbUser, error: dbErr } = await supabase.from("users").select("id, name").eq("auth_id", user.id).single()
-      if (dbErr || !dbUser) { setError("Could not load your profile."); return }
-      setSupervisorName(dbUser.name ?? user.name ?? "—")
+      // Fetch profile only once; subsequent date changes skip this
+      if (!dbProfileRef.current) {
+        const { data: dbUser, error: dbErr } = await supabase
+          .from("users")
+          .select("id, name")
+          .eq("auth_id", userId)
+          .single()
+        if (dbErr || !dbUser) {
+          setError("Could not load your profile.")
+          return
+        }
+        dbProfileRef.current = { id: dbUser.id, name: dbUser.name ?? "" }
+        setSupervisorName(dbUser.name ?? "")
+      }
+
+      const { id: dbId } = dbProfileRef.current
+
       const { data: tasks, error: taskErr } = await supabase
         .from("loading_tasks")
         .select(`id, description, bay_number, loading_date, planned_start_time, planned_end_time, created_at,
@@ -160,19 +177,40 @@ export default function SupervisorDailyReportContent() {
             )
           )`)
         .eq("loading_date", date)
-        .eq("supervisor_id", dbUser.id)
+        .eq("supervisor_id", dbId)
         .order("planned_start_time", { ascending: true })
-      if (taskErr) { setError("Failed to load: " + taskErr.message); return }
+
+      if (taskErr) {
+        setError("Failed to load: " + taskErr.message)
+        return
+      }
       setRows(buildRows((tasks as unknown as RawTask[]) ?? []))
     } catch (e: unknown) {
       setError("Error: " + (e instanceof Error ? e.message : String(e)))
     } finally {
-      setLoading(false); setRefreshing(false)
+      setLoading(false)
+      setRefreshing(false)
     }
-  }, [user?.id, supabase])
+  }, [supabase])
 
-  useEffect(() => { if (!userLoading && user?.id) fetchReport(selectedDate) }, [userLoading, user?.id, selectedDate, fetchReport])
-  useEffect(() => { if (!userLoading && user && !isLoadingSupervisor) router.replace("/dashboard") }, [userLoading, user, isLoadingSupervisor, router])
+  // Key fix: effect only depends on stable primitives (userLoading, user?.id, selectedDate)
+  // NOT on doFetch function reference — prevents double-fire from useCallback re-creation
+  useEffect(() => {
+    if (userLoading || !user?.id) return
+    doFetch(selectedDate, user.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLoading, user?.id, selectedDate])
+
+  // Role guard
+  useEffect(() => {
+    if (!userLoading && user && !isLoadingSupervisor) router.replace("/dashboard")
+  }, [userLoading, user, isLoadingSupervisor, router])
+
+  // Manual refresh
+  const handleRefresh = useCallback(() => {
+    if (!user?.id) return
+    doFetch(selectedDate, user.id, true)
+  }, [user?.id, selectedDate, doFetch])
 
   const totalTonnage = rows.reduce((s, r) => s + r.tonnage, 0)
   const totalBags = rows.reduce((s, r) => s + r.bagQty, 0)
@@ -202,12 +240,12 @@ export default function SupervisorDailyReportContent() {
               type="date"
               value={selectedDate}
               max={getTodayStr()}
-              onChange={(e) => setSelectedDate(e.target.value)}
+              onChange={(e) => setDateAndSync(e.target.value)}
               className="bg-transparent outline-none text-xs text-gray-700 w-24"
             />
           </label>
           <button
-            onClick={() => fetchReport(selectedDate, true)}
+            onClick={handleRefresh}
             disabled={refreshing}
             className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors disabled:opacity-50 flex-shrink-0"
           >
@@ -229,7 +267,7 @@ export default function SupervisorDailyReportContent() {
             </div>
             <div className="text-right flex-shrink-0">
               <p className="text-xs font-semibold text-gray-800">{fmtDateFull(selectedDate)}</p>
-              <p className="text-[10px] text-gray-400">{rows.length} truck{rows.length !== 1 ? "s" : ""}</p>
+              <p className="text-[10px] text-gray-400">{loading ? "…" : `${rows.length} truck${rows.length !== 1 ? "s" : ""}`}</p>
             </div>
           </div>
 
@@ -237,7 +275,7 @@ export default function SupervisorDailyReportContent() {
             <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2.5 mb-3 text-xs">{error}</div>
           )}
 
-          {/* Table — no horizontal scroll, all 6 cols fit in mobile viewport */}
+          {/* Table */}
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
             <table className="w-full text-xs border-collapse">
               <thead>
