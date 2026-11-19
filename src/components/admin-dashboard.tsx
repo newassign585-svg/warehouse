@@ -11,6 +11,7 @@ import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import MasterDataManager from "@/components/master-data-manager"
 import Sidebar from "@/components/sidebar"
+import { getCurrentOperationalDate } from "@/lib/utils"
 import Link from "next/link"
 import { Calendar, RotateCcw, Users, MapPin, FileText, Package, Database } from "lucide-react"
 import { CreateUserModal } from "@/components/create-user-modal"
@@ -26,13 +27,10 @@ function AdminDashboardContent() {
   const [createUserModalOpen, setCreateUserModalOpen] = useState(false)
   const [createProductModalOpen, setCreateProductModalOpen] = useState(false)
 
-  // Get today's date in YYYY-MM-DD format
+  // Get today's operational date in YYYY-MM-DD format
+  // (midnight–4 AM IST maps to previous operational day)
   const getTodayDate = useCallback(() => {
-    const today = new Date()
-    const yyyy = today.getFullYear()
-    const mm = String(today.getMonth() + 1).padStart(2, "0")
-    const dd = String(today.getDate()).padStart(2, "0")
-    return `${yyyy}-${mm}-${dd}`
+    return getCurrentOperationalDate()
   }, [])
 
   // Initialize date from URL params only once

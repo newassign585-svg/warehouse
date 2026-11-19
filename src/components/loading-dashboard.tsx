@@ -38,7 +38,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { format } from "date-fns"
-import { cn, dateUtils } from "@/lib/utils"
+import { cn, dateUtils, getCurrentOperationalDate } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS, fetchSimpleLoadingTasks } from "@/utils/loading-data-fetcher"
@@ -111,13 +111,17 @@ function LoadingDashboardContent() {
   })
 
   const supabase = createClientComponentClient()
-  const [date, setDate] = useState<Date>(new Date())
+  const [date, setDate] = useState<Date>(() => {
+    const opDate = getCurrentOperationalDate()
+    const [y, m, d] = opDate.split("-").map(Number)
+    return new Date(y, m - 1, d)
+  })
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const urlDate = searchParams.get('date')
     if (urlDate) return urlDate
 
-    // Get today's date in local timezone using utility function
-    return dateUtils.getCurrentLocalDate()
+    // Use operational date (accounts for midnight–4 AM IST belonging to previous date)
+    return getCurrentOperationalDate()
   })
 
   // Fetch simple loading tasks for loading supervisors

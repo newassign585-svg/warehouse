@@ -9,11 +9,13 @@ import { ArrowLeft, RefreshCw, CalendarDays } from "lucide-react"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 import { useUser } from "@/lib/user-context"
+import { getCurrentOperationalDate } from "@/lib/utils"
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function getTodayStr(): string {
-  const n = new Date()
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`
+  // Returns the current operational date in IST.
+  // Between midnight and 4 AM IST, returns yesterday's date.
+  return getCurrentOperationalDate()
 }
 
 function parseIST(ts: string | null | undefined): Date {
@@ -43,27 +45,29 @@ function fmtDateFull(d: string): string {
 function fmt(n: number, dec = 2): string { return n.toFixed(dec) }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type MaybeArrayProduct = { unit: string | null; unit_weight: number | null } | { unit: string | null; unit_weight: number | null }[] | null
+interface ProductInfo {
+  id: number
+  unit: string
+  unit_weight: number
+}
 
-interface SubmissionProduct {
+interface RawSubmissionProduct {
+  product_id: number | null
   quantity: number
-  product: MaybeArrayProduct
 }
 
 interface RawSubmission {
+  id: number
   submit_time: string | null
   remark: string | null
-  loading_task_submission_products: SubmissionProduct[]
+  loading_task_submission_products: RawSubmissionProduct[]
 }
 
 interface RawTask {
   id: number
   description: string | null
-  bay_number: string | null
-  loading_date: string | null
   planned_start_time: string | null
   planned_end_time: string | null
-  created_at: string | null
   users: { name: string } | { name: string }[] | null
   loading_task_submissions: RawSubmission[]
 }
@@ -73,59 +77,27 @@ interface ReportRow {
   tonnage: number; bagQty: number; boxQty: number; timeTakenMin: number
 }
 
-function unwrapProduct(p: MaybeArrayProduct): { unit: string; unit_weight: number } {
-  if (!p) return { unit: "", unit_weight: 0 }
-  const obj = Array.isArray(p) ? p[0] : p
-  if (!obj) return { unit: "", unit_weight: 0 }
-  return { unit: (obj.unit ?? "").toUpperCase(), unit_weight: obj.unit_weight ?? 0 }
-}
-
-function parseRemarkQty(remark: string | null | undefined, unitKey: string): number {
-  // Remark format: "... Products: ProductName ×611 BOX (5.67T), ProductName2 ×100 BAG (1.23T)"
-  // Matches: "×611 BOX", "611 BOX", "611 BOXES", "611 BAGS", etc.
-  if (!remark) return 0
-  // Match: optional "×" then digits then space then unitKey (optionally followed by S)
-  const re = new RegExp(`[x×]?(\\d+)\\s+${unitKey}S?\\b`, "gi")
-  let total = 0
-  let m: RegExpExecArray | null
-  while ((m = re.exec(remark)) !== null) {
-    total += parseInt(m[1], 10)
-  }
-  return total
-}
-
-function buildRows(tasks: RawTask[]): ReportRow[] {
+// productMap: product.id → { unit, unit_weight } — fetched separately, 100% reliable
+function buildRows(tasks: RawTask[], productMap: Map<number, ProductInfo>): ReportRow[] {
   return tasks.map((t, idx) => {
     const sub: RawSubmission | undefined = t.loading_task_submissions?.[0]
-    const products = sub?.loading_task_submission_products ?? []
+    const subProducts = sub?.loading_task_submission_products ?? []
 
-    const tonnage = products.reduce((a, sp) => {
-      const prod = unwrapProduct(sp.product)
-      return a + (sp.quantity ?? 0) * prod.unit_weight
-    }, 0) / 1000
+    let tonnage = 0, bagQty = 0, boxQty = 0
 
-    let bagQty = 0, boxQty = 0
-    for (const sp of products) {
-      const { unit } = unwrapProduct(sp.product)
+    for (const sp of subProducts) {
+      if (!sp.product_id) continue
+      const info = productMap.get(sp.product_id)
+      if (!info) continue
       const qty = sp.quantity ?? 0
+      const unit = info.unit.toUpperCase()
+      tonnage += qty * info.unit_weight
       if (unit.startsWith("BAG")) bagQty += qty
       else if (unit.startsWith("BOX")) boxQty += qty
     }
 
-    // Fallback: if product join returned empty (race condition or missing products),
-    // parse quantities from remark field (always written at task submission time)
-    if (bagQty === 0 && boxQty === 0 && sub?.remark) {
-      const rBags = parseRemarkQty(sub.remark, "BAG")
-      const rBoxes = parseRemarkQty(sub.remark, "BOX")
-      if (rBags > 0) bagQty = rBags
-      if (rBoxes > 0) boxQty = rBoxes
-    }
-
-    let finalTonnage = tonnage
-    if (finalTonnage === 0 && sub?.remark) {
-      const m = sub.remark.match(/Weight:\s*([\d.]+)/i)
-      if (m) finalTonnage = parseFloat(m[1])
-    }
+    // Convert grams → tonnes (unit_weight is stored in grams per unit)
+    const finalTonnage = tonnage / 1000
 
     const startISO = t.planned_start_time
     const endISO = sub?.submit_time || t.planned_end_time
@@ -171,7 +143,7 @@ export default function SupervisorDailyReportContent() {
     if (isRefresh) setRefreshing(true); else setLoading(true)
     setError(null)
     try {
-      // Fetch profile only once; subsequent date changes skip this
+      // ── Step 1: Fetch profile (cached after first load) ──────────────
       if (!dbProfileRef.current) {
         const { data: dbUser, error: dbErr } = await supabase
           .from("users")
@@ -188,26 +160,62 @@ export default function SupervisorDailyReportContent() {
 
       const { id: dbId } = dbProfileRef.current
 
+      // ── Step 2: Fetch tasks + submissions + submission_products ──────
+      // No nested product join here — we fetch product data separately (Step 3)
       const { data: tasks, error: taskErr } = await supabase
         .from("loading_tasks")
-        .select(`id, description, bay_number, loading_date, planned_start_time, planned_end_time, created_at,
+        .select(`
+          id, description, planned_start_time, planned_end_time,
           users!supervisor_id ( name ),
           loading_task_submissions!inner (
-            submit_time, remark,
+            id, submit_time, remark,
             loading_task_submission_products (
-              quantity,
-              product:product_id ( unit, unit_weight )
+              product_id, quantity
             )
-          )`)
+          )
+        `)
         .eq("loading_date", date)
         .eq("supervisor_id", dbId)
         .order("planned_start_time", { ascending: true })
 
       if (taskErr) {
-        setError("Failed to load: " + taskErr.message)
+        setError("Failed to load tasks: " + taskErr.message)
         return
       }
-      setRows(buildRows((tasks as unknown as RawTask[]) ?? []))
+
+      const rawTasks = (tasks as unknown as RawTask[]) ?? []
+
+      // ── Step 3: Collect all unique product_ids across all submissions ─
+      const productIdSet = new Set<number>()
+      for (const t of rawTasks) {
+        for (const sub of (t.loading_task_submissions ?? [])) {
+          for (const sp of (sub.loading_task_submission_products ?? [])) {
+            if (sp.product_id) productIdSet.add(sp.product_id)
+          }
+        }
+      }
+
+      // ── Step 4: Fetch product unit + unit_weight in one flat query ───
+      const productMap = new Map<number, ProductInfo>()
+      if (productIdSet.size > 0) {
+        const { data: products, error: prodErr } = await supabase
+          .from("product")
+          .select("id, unit, unit_weight")
+          .in("id", Array.from(productIdSet))
+
+        if (!prodErr && products) {
+          for (const p of products) {
+            productMap.set(p.id, {
+              id: p.id,
+              unit: (p.unit ?? "").toUpperCase(),
+              unit_weight: p.unit_weight ?? 0,
+            })
+          }
+        }
+      }
+
+      // ── Step 5: Build rows with reliable product data ────────────────
+      setRows(buildRows(rawTasks, productMap))
     } catch (e: unknown) {
       setError("Error: " + (e instanceof Error ? e.message : String(e)))
     } finally {

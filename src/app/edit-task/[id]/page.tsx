@@ -15,6 +15,7 @@ import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 import Sidebar from "@/components/sidebar"
+import { getOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ProductOption { value: string; label: string; name: string; unit: string; unit_weight: number }
@@ -288,7 +289,7 @@ function EditTaskInner() {
           callerRole,
           description: isUnloading ? `UNLOADING:${cleanVehicle}` : cleanVehicle,
           bay_number: bayNumber,
-          loading_date: startDate,
+          loading_date: getOperationalDate(startDate, startTime),
           planned_start_time: startIST,
           planned_end_time: endIST,
           submit_time: submitUTC,

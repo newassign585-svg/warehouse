@@ -18,6 +18,7 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
+import { getOperationalDate } from "@/lib/utils"
 
 interface Loader {
   id: number
@@ -262,13 +263,22 @@ export default function LoadingFormContent() {
       const durationMins = estimatedDurationMins ?? 0
       const endDateTime = new Date(startDateTime.getTime() + durationMins * 60 * 1000)
 
+      // Compute IST calendar date and time for operational date logic
+      const istCalendarDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+      const istTimeStr = new Date().toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+
       // Step 1: Create loading task without team
       const { data: loadingTaskData, error: loadingTaskError } = await supabase
         .from("loading_tasks")
         .insert([
           {
             do_id: Number(doId),
-            loading_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+            loading_date: getOperationalDate(istCalendarDate, istTimeStr),
             // invoice_number: formData.invoiceNumber,
             bay_number: formData.bayNumber,
             planned_start_time: startDateTime.toISOString(),

@@ -20,7 +20,7 @@ import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
-import { dateUtils } from "@/lib/utils"
+import { dateUtils, getOperationalDate } from "@/lib/utils"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
@@ -577,7 +577,7 @@ function SimpleLoadingTaskContent() {
       const { data: taskData, error: taskError } = await supabase
         .from("loading_tasks")
         .insert([{
-          loading_date: startDate,
+          loading_date: getOperationalDate(startDate, startTime),
           planned_start_time: startIST,
           planned_end_time: endIST,
           is_active: false,

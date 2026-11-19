@@ -11,6 +11,7 @@ import {
   BarChart3, FileText, Package, ChevronRight, Activity
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
+import { getCurrentOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface TaskRow {
@@ -161,7 +162,8 @@ export default function DispatchDashboard() {
   const supabase = createClientComponentClient()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+  // Use operational date so midnight–4 AM IST maps to previous day
+  const todayStr = getCurrentOperationalDate()
 
   // ── URL-synced state (preserves state across back navigation) ──────────────
   const date = searchParams.get("date") ?? todayStr
