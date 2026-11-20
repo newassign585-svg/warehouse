@@ -702,7 +702,11 @@ export default function DispatchDashboard() {
   // ── Render: Performance ───────────────────────────────────────────────────
 
   function PerformanceContent() {
-    const [perfTab, setPerfTab] = useState<"loaders"|"supervisors"|"bopts"|"bays">("loaders")
+    // Sync perfTab to URL so back-navigation restores the active sub-tab
+    const perfTab = (searchParams.get("perfTab") as "loaders"|"supervisors"|"bopts"|"bays") ?? "loaders"
+    function setPerfTab(t: "loaders"|"supervisors"|"bopts"|"bays") {
+      pushParam("perfTab", t)
+    }
 
     const isBays = perfTab === "bays"
     const rows = perfTab === "loaders" ? allLoaders
@@ -779,7 +783,12 @@ export default function DispatchDashboard() {
             <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
               <div className="grid grid-cols-12 gap-1 px-3 py-2 bg-gray-50 border-b border-gray-100">
                 <div className="col-span-1 text-[9px] text-gray-400 font-semibold">#</div>
-                <div className="col-span-5 text-[9px] text-gray-400 font-semibold">NAME</div>
+                <div className="col-span-5 text-[9px] text-gray-400 font-semibold">
+                  NAME
+                  {(perfTab === "loaders" || perfTab === "supervisors") && (
+                    <span className="ml-1 text-[8px] text-gray-300 font-normal normal-case">· tap for report</span>
+                  )}
+                </div>
                 <div className="col-span-2 text-center text-[9px] text-gray-400 font-semibold">TASKS</div>
                 <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">TONNAGE</div>
                 <div className="col-span-2 text-right text-[9px] text-gray-400 font-semibold">T/HR</div>
@@ -790,8 +799,19 @@ export default function DispatchDashboard() {
                   const thr = r.hrs > 0 ? r.w / r.hrs : 0
                   const initials = r.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
                   const pct = maxW > 0 ? (r.w / maxW) * 100 : 0
+                  // Only loaders and supervisors have individual reports
+                  const isClickable = perfTab === "loaders" || perfTab === "supervisors"
+                  const reportUrl = `/spectator/individual-report?name=${encodeURIComponent(r.name)}&type=${perfTab}&date=${date}&perfTab=${perfTab}`
                   return (
-                    <div key={r.name} className="px-3 py-2.5">
+                    <div
+                      key={r.name}
+                      className={`px-3 py-2.5 ${isClickable ? "cursor-pointer hover:bg-gray-50 active:bg-gray-100 transition-colors" : ""}`}
+                      onClick={isClickable ? () => router.push(reportUrl) : undefined}
+                      role={isClickable ? "button" : undefined}
+                      tabIndex={isClickable ? 0 : undefined}
+                      onKeyDown={isClickable ? (e) => { if (e.key === "Enter" || e.key === " ") router.push(reportUrl) } : undefined}
+                      aria-label={isClickable ? `View ${r.name}'s daily report` : undefined}
+                    >
                       <div className="grid grid-cols-12 gap-1 items-center">
                         <div className="col-span-1">
                           <span className="text-[10px] font-bold text-gray-300">{i + 1}</span>
@@ -800,7 +820,7 @@ export default function DispatchDashboard() {
                           <div className={`h-7 w-7 rounded-full ${avatarBg} flex items-center justify-center flex-shrink-0`}>
                             <span className={`text-[9px] font-black ${avatarText}`}>{initials}</span>
                           </div>
-                          <p className="text-[11px] font-semibold text-gray-800 truncate">{r.name}</p>
+                          <p className={`text-[11px] font-semibold truncate ${isClickable ? "text-gray-800 group-hover:underline" : "text-gray-800"}`}>{r.name}</p>
                         </div>
                         <div className="col-span-2 text-center">
                           <span className="text-[11px] font-bold text-gray-700">{r.tasks}</span>
@@ -808,8 +828,9 @@ export default function DispatchDashboard() {
                         <div className="col-span-2 text-right">
                           <span className={`text-[11px] font-black ${accentColor}`}>{fmt(r.w)}</span>
                         </div>
-                        <div className="col-span-2 text-right">
+                        <div className="col-span-2 text-right flex items-center justify-end gap-1">
                           <span className="text-[10px] font-bold text-gray-500">{thr > 0 ? fmt(thr, 2) : "—"}</span>
+                          {isClickable && <span className="text-gray-300 text-[10px]">›</span>}
                         </div>
                       </div>
                       <div className="mt-1.5 ml-9 h-1 bg-gray-100 rounded-full overflow-hidden">
