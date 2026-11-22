@@ -412,6 +412,22 @@ export default function DispatchDashboard() {
     },
   ]
 
+  // ── Computed: per-shift supervisor stats (shift-filtered) ─────────────────
+  function getShiftSupStats(shiftId: number | null) {
+    const filteredTasks = shiftId
+      ? tasks.filter(t => (t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)) === shiftId)
+      : tasks
+    const map = new Map<string, { tasks: number; w: number; hrs: number }>()
+    for (const t of filteredTasks) {
+      if (!t.supervisor) continue
+      const taskHrs = (t.planned_start_time && t.planned_end_time)
+        ? durMin(t.planned_start_time, t.planned_end_time) / 60 : 0
+      const e = map.get(t.supervisor) ?? { tasks: 0, w: 0, hrs: 0 }
+      e.tasks++; e.w += taskWeight(t); e.hrs += taskHrs; map.set(t.supervisor, e)
+    }
+    return [...map.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.w - a.w)
+  }
+
   // ── Render: Overview ──────────────────────────────────────────────────────
   function OverviewContent() {
     return (
@@ -557,30 +573,119 @@ export default function DispatchDashboard() {
           ) : (
             <div className="divide-y divide-gray-50">
               {visibleShiftStats.map((s) => {
+                const shiftDef = shiftDefs.find(sd => sd.name === s.label)
+                const shiftId  = shiftDef?.id ?? null
+                const isOpen   = selectedShift === shiftId
                 const shiftPct = s.weightT > 0 && totalW > 0
                   ? Math.min(100, Math.round((s.weightT / totalW) * 100)) : 0
                 const avgDur = s.ds.length ? Math.round(s.ds.reduce((a, b) => a + b) / s.ds.length) : 0
+                const shiftSups = isOpen ? getShiftSupStats(shiftId) : []
+                const maxSupW   = shiftSups.length > 0 ? shiftSups[0].w : 1
                 return (
-                  <div key={s.label} className="px-3 py-2.5 flex items-center gap-2.5">
-                    <div className={`h-8 w-8 rounded-lg ${s.color.bg} flex items-center justify-center flex-shrink-0`}>
-                      <span className={`text-[11px] font-black ${s.color.label}`}>{s.label?.charAt(0) ?? "S"}</span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className={`text-[11px] font-bold ${s.color.label}`}>{s.label}</span>
-                          <span className="text-base font-black text-gray-900">{fmt(s.weightT)}<span className="text-[10px] text-gray-400 ml-0.5">T</span></span>
+                  <div key={s.label}>
+                    {/* Shift header row — clickable */}
+                    <div
+                      className={`px-3 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${isOpen ? "bg-violet-50/60" : "hover:bg-gray-50 active:bg-gray-100"}`}
+                      onClick={() => setSelectedShift(isOpen ? null : shiftId)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setSelectedShift(isOpen ? null : shiftId) }}
+                      aria-expanded={isOpen}
+                      aria-label={`${isOpen ? "Collapse" : "Expand"} ${s.label} shift supervisors`}
+                    >
+                      <div className={`h-8 w-8 rounded-lg ${s.color.bg} flex items-center justify-center flex-shrink-0`}>
+                        <span className={`text-[11px] font-black ${s.color.label}`}>{s.label?.charAt(0) ?? "S"}</span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className={`text-[11px] font-bold ${s.color.label}`}>{s.label}</span>
+                            <span className="text-base font-black text-gray-900">{fmt(s.weightT)}<span className="text-[10px] text-gray-400 ml-0.5">T</span></span>
+                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            {avgDur > 0 && <span className="text-[9px] text-gray-400">{fmtDur(avgDur)}/task</span>}
+                            <span className="text-[9px] text-gray-500">{s.tasks}t</span>
+                            <span className={`text-[10px] font-bold ${s.color.label}`}>{shiftPct}%</span>
+                            <span className={`text-[10px] text-gray-400 transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`}>›</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          {avgDur > 0 && <span className="text-[9px] text-gray-400">{fmtDur(avgDur)}/task</span>}
-                          <span className="text-[9px] text-gray-500">{s.tasks}t</span>
-                          <span className={`text-[10px] font-bold ${s.color.label}`}>{shiftPct}%</span>
+                        <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+                          <div className={`h-1 ${s.color.bar} rounded-full transition-all duration-500`} style={{ width: `${shiftPct}%` }} />
                         </div>
                       </div>
-                      <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
-                        <div className={`h-1 ${s.color.bar} rounded-full transition-all duration-500`} style={{ width: `${shiftPct}%` }} />
-                      </div>
                     </div>
+
+                    {/* Expanded: supervisor summary for this shift */}
+                    {isOpen && (
+                      <div className="bg-violet-50/40 border-t border-violet-100/60 pb-1">
+                        {/* Section header */}
+                        <div className="flex items-center gap-1.5 px-3 pt-2.5 pb-1.5">
+                          <Users className="h-3 w-3 text-violet-500" />
+                          <span className="text-[9px] font-bold text-violet-600 uppercase tracking-wider">Supervisors · {s.label} Shift</span>
+                        </div>
+
+                        {shiftSups.length === 0 ? (
+                          <div className="px-3 py-3 text-center text-[10px] text-gray-400">
+                            No supervisor data for this shift
+                          </div>
+                        ) : (
+                          <>
+                            {/* Column headers */}
+                            <div className="grid grid-cols-12 gap-1 px-3 py-1 border-b border-violet-100/60">
+                              <div className="col-span-1 text-[8px] text-gray-400 font-semibold">#</div>
+                              <div className="col-span-5 text-[8px] text-gray-400 font-semibold">NAME</div>
+                              <div className="col-span-2 text-center text-[8px] text-gray-400 font-semibold">TASKS</div>
+                              <div className="col-span-2 text-right text-[8px] text-gray-400 font-semibold">TONNAGE</div>
+                              <div className="col-span-2 text-right text-[8px] text-gray-400 font-semibold">T/HR</div>
+                            </div>
+
+                            {/* Supervisor rows */}
+                            {shiftSups.map((sup, idx) => {
+                              const thr      = sup.hrs > 0 ? sup.w / sup.hrs : 0
+                              const pct      = maxSupW > 0 ? (sup.w / maxSupW) * 100 : 0
+                              const initials = sup.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
+                              const reportUrl = `/spectator/individual-report?name=${encodeURIComponent(sup.name)}&type=supervisors&date=${date}&perfTab=supervisors`
+                              return (
+                                <div
+                                  key={sup.name}
+                                  className="px-3 py-2 cursor-pointer hover:bg-violet-100/50 active:bg-violet-100 transition-colors"
+                                  onClick={() => router.push(reportUrl)}
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") router.push(reportUrl) }}
+                                  aria-label={`View ${sup.name}'s individual report`}
+                                >
+                                  <div className="grid grid-cols-12 gap-1 items-center">
+                                    <div className="col-span-1">
+                                      <span className="text-[9px] font-bold text-gray-300">{idx + 1}</span>
+                                    </div>
+                                    <div className="col-span-5 flex items-center gap-1.5 min-w-0">
+                                      <div className="h-6 w-6 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
+                                        <span className="text-[8px] font-black text-violet-700">{initials}</span>
+                                      </div>
+                                      <p className="text-[10px] font-semibold text-gray-800 truncate">{sup.name}</p>
+                                    </div>
+                                    <div className="col-span-2 text-center">
+                                      <span className="text-[10px] font-bold text-gray-700">{sup.tasks}</span>
+                                    </div>
+                                    <div className="col-span-2 text-right">
+                                      <span className="text-[10px] font-black text-violet-600">{fmt(sup.w)}</span>
+                                    </div>
+                                    <div className="col-span-2 text-right flex items-center justify-end gap-0.5">
+                                      <span className="text-[9px] font-bold text-gray-500">{thr > 0 ? fmt(thr, 2) : "—"}</span>
+                                      <span className="text-gray-300 text-[9px]">›</span>
+                                    </div>
+                                  </div>
+                                  <div className="mt-1 ml-7 h-0.5 bg-gray-100 rounded-full overflow-hidden">
+                                    <div className="h-0.5 bg-violet-400 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
