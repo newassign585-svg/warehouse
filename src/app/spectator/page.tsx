@@ -2,6 +2,7 @@
 
 import { Suspense } from "react"
 import DispatchDashboard from "@/components/dispatch-dashboard"
+import AIChatWidget from "@/components/ai-chat-widget"
 
 function Loading() {
   return (
@@ -16,8 +17,13 @@ function Loading() {
 
 export default function SpectatorPage() {
   return (
-    <Suspense fallback={<Loading />}>
-      <DispatchDashboard />
-    </Suspense>
+    <>
+      <Suspense fallback={<Loading />}>
+        <DispatchDashboard />
+      </Suspense>
+
+      {/* AI Chat — floating button bottom-right, mobile-friendly bottom sheet */}
+      <AIChatWidget />
+    </>
   )
 }
