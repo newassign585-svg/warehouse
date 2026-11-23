@@ -482,27 +482,28 @@ export default function AIChatWidget() {
   return (
     <>
       {/* ── Chat Window ───────────────────────────────────────────────────── */}
-      {/* Mobile: fullscreen bottom sheet  |  Desktop: fixed popup */}
+      {/* Mobile: slides up from above the bottom nav bar (bottom-16 = 64px nav height)
+          Desktop md+: fixed 380×600 popup panel bottom-right               */}
       <div
         className={cn(
           "fixed z-50 transition-all duration-300 ease-in-out",
-          // Mobile
-          "bottom-0 left-0 right-0 h-[88dvh] rounded-t-3xl",
-          // md+: floating panel
-          "md:bottom-24 md:right-5 md:left-auto md:w-[380px] md:h-[600px] md:rounded-2xl",
-          "overflow-hidden shadow-2xl",
+          // Mobile: start above the bottom nav (h-16), leave room for safe area
+          "bottom-16 left-0 right-0 rounded-t-3xl overflow-hidden shadow-2xl",
+          // Height: fill remaining screen above the nav
+          "h-[calc(88dvh-4rem)]",
+          // md+: floating panel (no bottom nav at xl, but keep consistent)
+          "md:bottom-6 md:right-5 md:left-auto md:w-[380px] md:h-[600px] md:rounded-2xl",
           isOpen
             ? "translate-y-0 opacity-100 pointer-events-auto"
             : "translate-y-full opacity-0 pointer-events-none md:translate-y-4"
         )}
       >
-        {/* Rendered lazily after first open to avoid unnecessary API calls */}
         {hasOpened && (
           <ChatWindow onClose={() => setIsOpen(false)} />
         )}
       </div>
 
-      {/* ── Backdrop (mobile only) ─────────────────────────────────────────── */}
+      {/* ── Backdrop (mobile only) — sits above page, below chat window ──── */}
       {isOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/40 md:hidden backdrop-blur-sm"
@@ -511,28 +512,31 @@ export default function AIChatWidget() {
       )}
 
       {/* ── Floating Button ───────────────────────────────────────────────── */}
+      {/* On mobile: raise above the h-16 bottom nav + a little breathing room.
+          Hide entirely while chat is open on mobile — header has the X button. */}
       <button
         onClick={isOpen ? () => setIsOpen(false) : handleOpen}
         aria-label="Open Warehouse AI"
         className={cn(
-          "fixed z-50 bottom-5 right-5",
-          "w-14 h-14 rounded-full",
+          "fixed z-50 right-4",
+          // Mobile: sit above the bottom nav bar (64px) + 12px gap
+          "bottom-[calc(4rem+12px)]",
+          // md+: standard bottom-right position
+          "md:bottom-6 md:right-5",
+          "w-12 h-12 md:w-14 md:h-14 rounded-full",
           "bg-blue-600 text-white",
           "shadow-lg hover:shadow-xl hover:bg-blue-700",
           "flex items-center justify-center",
           "transition-all duration-300 active:scale-90",
-          isOpen && "rotate-45"
+          // Hide on mobile when chat is open — the header X closes it
+          isOpen && "hidden md:flex"
         )}
       >
         {/* Pulse ring */}
         {pulse && !isOpen && (
           <span className="absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-60 animate-ping" />
         )}
-        {isOpen ? (
-          <X size={22} />
-        ) : (
-          <Bot size={22} />
-        )}
+        <Bot size={22} />
       </button>
     </>
   )
