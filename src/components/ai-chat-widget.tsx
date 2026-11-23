@@ -29,10 +29,12 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 const SUGGESTED_PROMPTS = [
   "How many loading tasks are active today?",
-  "Show loaders available right now",
+  "Which loaders are available right now?",
   "Total quantity loaded this week by product",
-  "Which DOs are assigned today?",
-  "Top 5 loaders by quantity this month",
+  "Show today's task submissions and remarks",
+  "Top 5 loaders by quantity loaded this month",
+  "Which shift is currently active?",
+  "Show loader attendance for today",
 ]
 
 // ─────────────────────────────────────────────────────────────────────────────
