@@ -28,7 +28,7 @@ import {
 // Suggested prompts shown on empty state
 // ─────────────────────────────────────────────────────────────────────────────
 const SUGGESTED_PROMPTS = [
-  "How many loading tasks are active today?",
+  "How many loading tasks are done today today?",
   "Which loaders are available right now?",
   "Total quantity loaded this week by product",
   "Show today's task submissions and remarks",

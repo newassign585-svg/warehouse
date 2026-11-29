@@ -8,7 +8,7 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Truck, Clock, MapPin, Users, HardHat, User,
   RefreshCw, TrendingUp, LayoutDashboard, ClipboardList,
-  BarChart3, FileText, Package, ChevronRight, Activity
+  BarChart3, FileText, Package, ChevronRight, Activity, Search, X
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
 import { getCurrentOperationalDate } from "@/lib/utils"
@@ -178,7 +178,7 @@ export default function DispatchDashboard() {
   }
 
   function setDate(d: string) { pushParam("date", d) }
-  function setTab(t: Tab)     { pushParam("tab", t) }
+  function setTab(t: Tab)     { setSearchQuery(""); pushParam("tab", t) }
   function setSelectedShift(s: number | null) { pushParam("shift", s === null ? null : String(s)) }
 
   const [tasks, setTasks]     = useState<TaskRow[]>([])
@@ -186,6 +186,7 @@ export default function DispatchDashboard() {
   const [weekData, setWeekData]   = useState<DayBucket[]>([])
   const [loading, setLoading] = useState(true)
   const [headcounts, setHeadcounts] = useState({ loaders: 0, supervisors: 0, bopts: 0 })
+  const [searchQuery, setSearchQuery] = useState("")
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
   const mapTask = (t: any): TaskRow => {
@@ -703,19 +704,40 @@ export default function DispatchDashboard() {
     const shiftFilteredTasks = selectedShift
       ? tasks.filter(t => (t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)) === selectedShift)
       : tasks
+
+    // Apply search query on top of shift filter
+    const q = searchQuery.trim().toLowerCase()
+    const filteredTasks = q
+      ? shiftFilteredTasks.filter(t => {
+          const veh = vehicle(t.description).toLowerCase()
+          const sup = t.supervisor.toLowerCase()
+          const bay = t.bay_number.toLowerCase()
+          const loaders = t.loaders.map(l => l.toLowerCase()).join(" ")
+          const bopts = t.bopts.map(b => b.toLowerCase()).join(" ")
+          return veh.includes(q) || sup.includes(q) || bay.includes(q) || loaders.includes(q) || bopts.includes(q)
+        })
+      : shiftFilteredTasks
+
     return (
       <div className="space-y-3 pb-6">
         <div className="flex items-center justify-between">
           <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
-          <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">{shiftFilteredTasks.length}</span>
+          <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">{filteredTasks.length}{q ? ` of ${shiftFilteredTasks.length}` : ""}</span>
         </div>
 
-        {!shiftFilteredTasks.length ? (
+        {!filteredTasks.length ? (
           <div className="bg-white rounded-2xl p-10 text-center border border-gray-100">
             <Truck className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No completed tasks for this date{selectedShift ? " in the selected shift" : ""}</p>
+            <p className="text-sm text-gray-400">
+              {q ? `No tasks match "${searchQuery}"` : `No completed tasks for this date${selectedShift ? " in the selected shift" : ""}`}
+            </p>
+            {q && (
+              <button onClick={() => setSearchQuery("")} className="mt-2 text-xs text-teal-600 font-semibold hover:underline">
+                Clear search
+              </button>
+            )}
           </div>
-        ) : shiftFilteredTasks.map((t) => {
+        ) : filteredTasks.map((t) => {
           const w        = taskWeight(t)
           const dur      = t.planned_start_time && t.planned_end_time
             ? durMin(t.planned_start_time, t.planned_end_time) : 0
@@ -1063,9 +1085,22 @@ export default function DispatchDashboard() {
   // ── DESKTOP view (xl+) ────────────────────────────────────────────────────
   function DesktopLayout() {
     // For desktop table, also filter by selected shift
-    const desktopFilteredTasks = selectedShift
+    const desktopShiftFiltered = selectedShift
       ? tasks.filter(t => (t.shift_id ?? getShiftId(t.planned_start_time, shiftDefs)) === selectedShift)
       : tasks
+
+    // Apply search query
+    const dq = searchQuery.trim().toLowerCase()
+    const desktopFilteredTasks = dq
+      ? desktopShiftFiltered.filter(t => {
+          const veh = vehicle(t.description).toLowerCase()
+          const sup = t.supervisor.toLowerCase()
+          const bay = t.bay_number.toLowerCase()
+          const loaders = t.loaders.map(l => l.toLowerCase()).join(" ")
+          const bopts = t.bopts.map(b => b.toLowerCase()).join(" ")
+          return veh.includes(dq) || sup.includes(dq) || bay.includes(dq) || loaders.includes(dq) || bopts.includes(dq)
+        })
+      : desktopShiftFiltered
     return (
       <div className="hidden xl:grid xl:grid-cols-3 gap-5 p-5 pb-10">
         {loading ? (
@@ -1093,12 +1128,40 @@ export default function DispatchDashboard() {
 
               {/* Tasks table */}
               <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
-                  <span className="text-xs text-gray-400">{desktopFilteredTasks.length} records{selectedShift ? ` · ${shiftDefs.find(s => s.id === selectedShift)?.name ?? ""}` : ""}</span>
+                <div className="px-5 py-3.5 border-b border-gray-100 flex items-center gap-3">
+                  <p className="text-sm font-bold text-gray-800 flex-shrink-0">Completed Tasks</p>
+                  <span className="text-xs text-gray-400 flex-shrink-0">
+                    {desktopFilteredTasks.length}{dq ? ` of ${desktopShiftFiltered.length}` : ""} records{selectedShift ? ` · ${shiftDefs.find(s => s.id === selectedShift)?.name ?? ""}` : ""}
+                  </span>
+                  {/* Desktop search bar */}
+                  <div className="flex-1 relative flex items-center max-w-xs ml-auto">
+                    <Search className="absolute left-3 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      placeholder="Search vehicle, supervisor, loader, bay…"
+                      className="w-full pl-9 pr-8 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-400/40 focus:border-teal-400 transition-all placeholder:text-gray-400"
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery("")}
+                        className="absolute right-2.5 h-4 w-4 rounded-full bg-gray-300 flex items-center justify-center hover:bg-gray-400 transition-colors"
+                      >
+                        <X className="h-2.5 w-2.5 text-white" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {!desktopFilteredTasks.length ? (
-                  <div className="py-12 text-center text-sm text-gray-400">No completed tasks for this date{selectedShift ? " in the selected shift" : ""}</div>
+                  <div className="py-12 text-center text-sm text-gray-400">
+                    {dq ? `No tasks match "${searchQuery}"` : `No completed tasks for this date${selectedShift ? " in the selected shift" : ""}`}
+                    {dq && (
+                      <button onClick={() => setSearchQuery("")} className="ml-2 text-teal-600 font-semibold hover:underline">
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -1302,6 +1365,30 @@ export default function DispatchDashboard() {
               <RefreshCw className={`h-3.5 w-3.5 ${loading?"animate-spin":""}`}/>
             </button>
           </div>
+
+          {/* ── Search bar — only shown on Tasks tab ── */}
+          {tab === "tasks" && (
+            <div className="px-4 pb-3">
+              <div className="relative flex items-center">
+                <Search className="absolute left-3 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search by vehicle no., supervisor, loader, bay…"
+                  className="w-full pl-9 pr-8 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-400/40 focus:border-teal-400 transition-all placeholder:text-gray-400"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2.5 h-4 w-4 rounded-full bg-gray-300 flex items-center justify-center hover:bg-gray-400 transition-colors"
+                  >
+                    <X className="h-2.5 w-2.5 text-white" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ── Body ── */}
