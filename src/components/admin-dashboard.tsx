@@ -10,10 +10,11 @@ import BayTable from "@/components/bay-table"
 import CompactLoaderTable from "@/components/compact-loader-table"
 import ComprehensiveStatsDashboard from "@/components/comprehensive-stats-dashboard"
 import MasterDataManager from "@/components/master-data-manager"
+import LiveBaysBoard from "@/components/live-bays-board"
 import Sidebar from "@/components/sidebar"
 import { getCurrentOperationalDate } from "@/lib/utils"
 import Link from "next/link"
-import { Calendar, RotateCcw, Users, MapPin, FileText, Package, Database } from "lucide-react"
+import { Calendar, RotateCcw, Users, MapPin, FileText, Package, Database, Radio } from "lucide-react"
 import { CreateUserModal } from "@/components/create-user-modal"
 import { CreateProductModal } from "@/components/create-product-modal"
 
@@ -106,6 +107,7 @@ function AdminDashboardContent() {
   }
 
   const adminTabs = [
+    { id: "live", label: "Live Bays", icon: Radio },
     { id: "dos", label: "Operations", icon: Package },
     { id: "supervisors", label: "Supervisors", icon: Users },
     { id: "bays", label: "Bays", icon: MapPin },
@@ -165,6 +167,7 @@ function AdminDashboardContent() {
 
           {/* Content */}
           <div className={activeTab === "manage" ? "px-2 py-2" : "px-3 py-3"}>
+            {activeTab === "live" && <LiveBaysBoard />}
             {activeTab === "dos" && <AdminOperationsView dateFilter={dateFilter} />}
             {activeTab === "supervisors" && <SupervisorTable dateFilter={dateFilter} searchQuery="" />}
             {activeTab === "bays" && <BayTable dateFilter={dateFilter} searchQuery="" />}
@@ -300,6 +303,7 @@ function AdminDashboardContent() {
 
                 {/* Content */}
                 <div className="w-full min-w-0">
+                  {activeTab === "live" && <LiveBaysBoard />}
                   {activeTab === "dos" && <AdminOperationsView dateFilter={dateFilter} />}
                   {activeTab === "supervisors" && <SupervisorTable dateFilter={dateFilter} searchQuery="" />}
                   {activeTab === "bays" && <BayTable dateFilter={dateFilter} searchQuery="" />}

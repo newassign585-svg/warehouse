@@ -258,9 +258,9 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
                   )}
                 </td>
                 <td className="px-4 py-3">
-                  <Link href={`/loading-details?id=${op.loading_task_id}`}>
+                  <Link href={op.status === "completed" ? `/simple-task-detail/${op.loading_task_id}` : `/task-live/${op.loading_task_id}`}>
                     <button className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium">
-                      View <ChevronRight className="h-3 w-3" />
+                      {op.status === "completed" ? "View" : "Live"} <ChevronRight className="h-3 w-3" />
                     </button>
                   </Link>
                 </td>
@@ -273,7 +273,7 @@ export default function AdminOperationsView({ dateFilter }: AdminOperationsViewP
       {/* ── Mobile Cards ─────────────────────────────────────────────────────── */}
       <div className="md:hidden space-y-3">
         {filtered.map((op) => (
-          <Link key={op.id} href={`/loading-details?id=${op.loading_task_id}`}>
+          <Link key={op.id} href={op.status === "completed" ? `/simple-task-detail/${op.loading_task_id}` : `/task-live/${op.loading_task_id}`}>
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden active:bg-gray-50 mb-3">
               <div className={`h-1 w-full ${
                 op.task_type === "unloading" ? "bg-gradient-to-r from-orange-400 to-amber-400"

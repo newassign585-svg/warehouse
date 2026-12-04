@@ -8,9 +8,10 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Truck, MapPin, Users, User,
   RefreshCw, TrendingUp, LayoutDashboard, ClipboardList,
-  FileText, ChevronRight, Search, X
+  FileText, ChevronRight, Search, X, Radio
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
+import LiveBaysBoard from "@/components/live-bays-board"
 import { getCurrentOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -863,6 +864,8 @@ export default function DispatchDashboard() {
   const [loading, setLoading]       = useState(true)
   const [headcounts, setHeadcounts] = useState({ loaders: 0, supervisors: 0, bopts: 0 })
   const [searchQuery, setSearchQuery] = useState("")
+  const [desktopLeftView, setDesktopLeftView] = useState<"live" | "completed">("live")
+  const [mobileTasksView, setMobileTasksView] = useState<"live" | "completed">("live")
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
   const mapTask = (t: any): TaskRow => {
@@ -1195,17 +1198,59 @@ export default function DispatchDashboard() {
         getShiftSupStats={getShiftSupStats}
         onOpenSupervisorReport={(name) => openIndividualReport(name, "supervisors")}
       />
+
+      {/* Live Bays Feed on Home Overview */}
+      <div className="pt-1">
+        <div className="flex items-center justify-between mb-2 px-0.5">
+          <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+            <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+            Live Bay Operations
+          </span>
+        </div>
+        <LiveBaysBoard compact />
+      </div>
     </div>
   )
 
   const mobileTasks = (
     <div className="space-y-3 pb-6">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
-        <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">
-          {filteredTasks.length}{hasQuery ? ` of ${shiftFiltered.length}` : ""}
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex bg-gray-100 p-0.5 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMobileTasksView("live")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              mobileTasksView === "live"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            <Radio className="h-3 w-3" /> Live Bays
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTasksView("completed")}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              mobileTasksView === "completed"
+                ? "bg-white text-gray-900 shadow-sm"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            Completed ({filteredTasks.length})
+          </button>
+        </div>
       </div>
+
+      {mobileTasksView === "live" ? (
+        <LiveBaysBoard />
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
+            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">
+              {filteredTasks.length}{hasQuery ? ` of ${shiftFiltered.length}` : ""}
+            </span>
+          </div>
 
       {!filteredTasks.length ? (
         <div className="bg-white rounded-2xl p-10 text-center border border-gray-100">
@@ -1289,6 +1334,8 @@ export default function DispatchDashboard() {
           </Link>
         )
       })}
+        </>
+      )}
     </div>
   )
 
@@ -1450,14 +1497,34 @@ export default function DispatchDashboard() {
           {/* ── Main Workspace Row: Tasks Table (Left) + Shift & Performance (Right) ── */}
           <div className="flex-1 min-h-0 grid grid-cols-12 gap-3">
 
-            {/* Left: Completed Tasks (scrollable internally, clickable rows) */}
+            {/* Left: Live Bays / Completed Tasks Toggle */}
             <div className="col-span-7 flex flex-col min-h-0 bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
               <div className="px-4 py-2.5 border-b border-gray-100 flex items-center gap-2.5 flex-shrink-0">
-                <p className="text-xs font-bold text-gray-800 flex-shrink-0">Completed Tasks</p>
-                <span className="text-[10px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
-                  {filteredTasks.length}{hasQuery ? ` of ${shiftFiltered.length}` : ""}
-                </span>
-                {activeShiftName && (
+                <div className="inline-flex bg-gray-100 p-0.5 rounded-xl flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDesktopLeftView("live")}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all ${
+                      desktopLeftView === "live"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    <Radio className="h-3 w-3" /> Live Bays
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDesktopLeftView("completed")}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all ${
+                      desktopLeftView === "completed"
+                        ? "bg-white text-gray-900 shadow-sm"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    Completed ({filteredTasks.length}{hasQuery ? `/${shiftFiltered.length}` : ""})
+                  </button>
+                </div>
+                {activeShiftName && desktopLeftView === "completed" && (
                   <button
                     onClick={() => setSelectedShift(null)}
                     className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors flex-shrink-0"
@@ -1468,28 +1535,34 @@ export default function DispatchDashboard() {
                   </button>
                 )}
 
-                <div className="flex-1 relative flex items-center max-w-xs ml-auto">
-                  <Search className="absolute left-2.5 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="Search vehicle, supervisor, loader, bay…"
-                    className="w-full pl-8 pr-7 py-1 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-400/40 focus:border-teal-400 transition-all placeholder:text-gray-400"
-                  />
-                  {searchQuery && (
-                    <button
-                      onClick={() => setSearchQuery("")}
-                      className="absolute right-2 h-4 w-4 rounded-full bg-gray-300 flex items-center justify-center hover:bg-gray-400 transition-colors"
-                      aria-label="Clear search"
-                    >
-                      <X className="h-2.5 w-2.5 text-white" />
-                    </button>
-                  )}
-                </div>
+                {desktopLeftView === "completed" && (
+                  <div className="flex-1 relative flex items-center max-w-xs ml-auto">
+                    <Search className="absolute left-2.5 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      placeholder="Search vehicle, supervisor, loader, bay…"
+                      className="w-full pl-8 pr-7 py-1 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-400/40 focus:border-teal-400 transition-all placeholder:text-gray-400"
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery("")}
+                        className="absolute right-2 h-4 w-4 rounded-full bg-gray-300 flex items-center justify-center hover:bg-gray-400 transition-colors"
+                        aria-label="Clear search"
+                      >
+                        <X className="h-2.5 w-2.5 text-white" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {!filteredTasks.length ? (
+              {desktopLeftView === "live" ? (
+                <div className="flex-1 min-h-0 overflow-y-auto p-3.5 bg-gray-50/40">
+                  <LiveBaysBoard compact />
+                </div>
+              ) : !filteredTasks.length ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center text-xs text-gray-400">
                   <Truck className="h-8 w-8 text-gray-200 mb-2" />
                   <p>{hasQuery ? `No tasks match "${searchQuery}"` : `No completed tasks for this date${selectedShift ? " in the selected shift" : ""}`}</p>

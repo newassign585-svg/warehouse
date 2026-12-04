@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dockflow-v2';
+const CACHE_NAME = 'dockflow-v3';
 // Only cache non-versioned assets; _next/static files have hashes and must
 // never be served stale — doing so causes "ChunkLoadError" after redeployment.
 const urlsToCache = [
@@ -24,7 +24,11 @@ self.addEventListener('install', (event) => {
 
 // Fetch event
 self.addEventListener('fetch', (event) => {
+  // Never intercept or cache non-GET requests (POST, PATCH, DELETE) or /api/ routes
+  if (event.request.method !== 'GET') return;
+
   const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/')) return;
 
   // ALWAYS go network-first for Next.js built assets (hashed filenames).
   // These change on every deployment; never serve from cache.

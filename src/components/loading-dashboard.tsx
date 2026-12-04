@@ -11,6 +11,7 @@ import WarehouseLayoutSpectator from "@/components/warehouse-layout-spectator"
 import PWAInstallPrompt from "@/components/pwa-install-prompt"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
+import LiveBaysBoard from "@/components/live-bays-board"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -29,7 +30,8 @@ import {
   UserPlus,
   MapPin,
   Truck,
-  ChevronRight
+  ChevronRight,
+  Zap
 } from "lucide-react"
 import { useState, useEffect, Suspense } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -93,6 +95,12 @@ function LoadingDashboardContent() {
 
   // Initialize state from URL params or defaults
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || "all")
+  const [showLiveBaysOnHome, setShowLiveBaysOnHome] = useState(false)
+
+  useEffect(() => {
+    const urlTab = searchParams.get('tab') || "all"
+    setActiveTab(urlTab)
+  }, [searchParams])
   const [activeBottomTab, setActiveBottomTab] = useState(() => searchParams.get('bottomTab') || "do")
   const [assignedSubFilter, setAssignedSubFilter] = useState<"all" | "not-picked" | "progress" | "completed">(() =>
     (searchParams.get('subFilter') as "all" | "not-picked" | "progress" | "completed") || "all"
@@ -466,108 +474,334 @@ function LoadingDashboardContent() {
     </div>
   )
 
-  const renderSimpleTasksList = (tasks: SimpleLoadingTaskSummary[]) => {
-    if (tasks.length === 0) return null
+  const renderSupervisorHomeAndLists = (tasks: SimpleLoadingTaskSummary[]) => {
+    const q = searchQuery.trim().toLowerCase()
+    const filtered = q
+      ? tasks.filter(
+          (t) =>
+            (t.vehicle_no ?? "").toLowerCase().includes(q) ||
+            (t.do_number ?? "").toLowerCase().includes(q) ||
+            (t.bay_number ?? "").toLowerCase().includes(q),
+        )
+      : tasks
+
+    const liveTasks = filtered.filter((t) => t.status === "in_progress")
+    const plannedTasks = filtered.filter((t) => t.status === "planned")
+    const completedTasks = filtered.filter((t) => t.status === "completed")
+
+    const totalDispatchedT = tasks
+      .filter((t) => t.status === "completed")
+      .reduce((sum, t) => sum + (parseFloat(t.weight ?? "0") || 0), 0)
+    const activeBaySet = new Set(tasks.filter((t) => t.status === "in_progress" && t.bay_number).map((t) => t.bay_number))
+
+    const istHour = Number(
+      new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }),
+    )
+    const greeting = istHour < 12 ? "Good Morning" : istHour < 17 ? "Good Afternoon" : "Good Evening"
+
+    const showHero = activeTab !== "completed" && activeTab !== "dos"
+    const showCompleted = activeTab === "completed"
+
+    const activeAndReadyJobs = [...liveTasks, ...plannedTasks]
+
     return (
-      <div className="p-4 space-y-3">
-        <div className="flex items-center gap-2 mb-2">
-          <CheckCircle className="h-4 w-4 text-green-600" />
-          <h3 className="text-sm font-semibold text-gray-700">Completed Loading Tasks</h3>
-          <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">{tasks.length}</Badge>
-        </div>
-        {tasks.map((task) => {
-          const isUnloading = task.is_unloading
-          const accentGradient = isUnloading
-            ? "from-orange-400 to-amber-500"
-            : "from-green-400 to-emerald-500"
-          const badgeCls = isUnloading
-            ? "bg-orange-100 text-orange-700 border-0 text-xs"
-            : "bg-green-100 text-green-700 border-0 text-xs"
-          return (
-            <Link key={task.id} href={`/simple-task-detail/${task.id}`} className="block">
-              <Card className="bg-white border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden cursor-pointer group">
-                <CardContent className="p-0">
-                  <div className="relative">
-                    <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${accentGradient}`} />
-                    <div className="p-4 pl-5">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-10 h-10 bg-gradient-to-br ${accentGradient} rounded-xl flex items-center justify-center shadow`}>
-                            <Truck className="h-5 w-5 text-white" />
-                          </div>
-                          <div>
-                            <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
-                            <p className="text-xs text-gray-500">
-                              {task.quantityByUnit.length > 0
-                                ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(' · ')
-                                : ""}
-                              {task.weight ? (
-                                <>{task.quantityByUnit.length > 0 ? " · " : ""}<strong>{task.weight} T</strong></>
-                              ) : null}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Badge className={badgeCls}>
-                            <CheckCircle className="h-3 w-3 mr-1" />
-                            {task.created_at
-                              ? `Submitted: ${(() => {
-                                  const iso = task.created_at!.includes('+') || task.created_at!.endsWith('Z')
-                                    ? task.created_at! : task.created_at! + 'Z'
-                                  return new Date(iso).toLocaleTimeString('en-IN', {
-                                    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata'
-                                  })
-                                })()}`
-                              : 'Submitted'}
-                          </Badge>
-                          <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
-                        </div>
-                      </div>
-                      <div className="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-500">
-                        <div>
-                          <span className="block text-gray-400">Start</span>
-                          <span className="font-medium text-gray-700">
-                            {task.start_time
-                              ? (() => {
-                                  const iso = (task.start_time.includes('+') || task.start_time.endsWith('Z'))
-                                    ? task.start_time : task.start_time + '+05:30'
-                                  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
-                                })()
-                              : 'N/A'}
+      <div className="p-4 space-y-5 max-w-2xl mx-auto">
+        {showHero && (
+          <div className="space-y-4">
+            {/* Greeting */}
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">
+                {greeting}, {user?.name || "Supervisor"}
+              </h2>
+              <p className="text-xs text-gray-500">Loading Supervisor</p>
+            </div>
+
+            {/* 1-Tap Active Jobs Quick Switcher */}
+            {activeAndReadyJobs.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                    <Zap className="h-3.5 w-3.5 text-purple-600" />
+                    Active Jobs ({activeAndReadyJobs.length})
+                  </span>
+                  <span className="text-[10px] text-gray-400">1-tap switch</span>
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {activeAndReadyJobs.map((job) => {
+                    const isLiveJob = job.status === "in_progress"
+                    return (
+                      <Link
+                        key={job.id}
+                        href={`/task-live/${job.id}`}
+                        className={`flex-shrink-0 min-w-[140px] rounded-xl px-3 py-2 border transition-all ${
+                          isLiveJob
+                            ? "bg-purple-50 border-purple-300 hover:border-purple-500"
+                            : "bg-white border-amber-200 hover:border-amber-400"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-gray-900">
+                            Bay {String(job.bay_number ?? "—").padStart(2, "0")}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                isLiveJob ? "bg-emerald-500 animate-pulse" : "bg-amber-400"
+                              }`}
+                            />
+                            {job.products_done_count}/{job.products_count}
                           </span>
                         </div>
-                        <div>
-                          <span className="block text-gray-400">End</span>
-                          <span className="font-medium text-gray-700">
-                            {task.end_time
-                              ? (() => {
-                                  const iso = (task.end_time.includes('+') || task.end_time.endsWith('Z'))
-                                    ? task.end_time : task.end_time + '+05:30'
-                                  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
-                                })()
-                              : 'N/A'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-gray-400">Duration</span>
-                          <span className="font-medium text-gray-700">{task.duration}</span>
-                        </div>
-                      </div>
-                      {task.loaders.length > 0 && (
-                        <div className="mt-2 flex items-center gap-1 flex-wrap">
-                          <Users className="h-3 w-3 text-gray-400" />
-                          <span className="text-xs text-gray-500">
-                            {task.loaders.map((l) => l.name).join(", ")}
-                          </span>
-                        </div>
-                      )}
+                        <p className="text-[11px] font-semibold text-purple-700 truncate mt-0.5">
+                          {job.vehicle_no || job.do_number || `DO #${job.id}`}
+                        </p>
+                      </Link>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 2 Primary CTAs */}
+            <div className="space-y-2.5">
+              <Link href="/simple-loading-task" className="block">
+                <div className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-2xl px-4 py-3.5 shadow-md flex items-center justify-between transition-all">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center">
+                      <Truck className="h-5 w-5 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-xs text-purple-100 font-medium">New</p>
+                      <p className="text-base font-bold leading-tight">Loading DO</p>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            </Link>
-          )
-        })}
+                  <ChevronRight className="h-5 w-5 text-white/80" />
+                </div>
+              </Link>
+
+              <Link href="/simple-unloading-task" className="block">
+                <div className="bg-purple-50 hover:bg-purple-100/80 border border-purple-200 text-gray-900 rounded-2xl px-4 py-3.5 flex items-center justify-between transition-all">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-white border border-purple-200 flex items-center justify-center">
+                      <Truck className="h-5 w-5 text-purple-600" />
+                    </div>
+                    <div>
+                      <p className="text-xs text-purple-600 font-medium">New</p>
+                      <p className="text-base font-bold leading-tight text-gray-900">Unloading DO</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 text-purple-500" />
+                </div>
+              </Link>
+            </div>
+
+            {/* Today's Operations 2x2 KPI Grid */}
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-2">Today&apos;s Operations</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTabWithUrl("completed")}
+                  className="bg-white border border-gray-200 rounded-2xl p-3 text-left shadow-sm hover:border-green-300 transition-colors flex items-center gap-2.5"
+                >
+                  <div className="h-9 w-9 rounded-xl bg-green-50 flex items-center justify-center flex-shrink-0">
+                    <Truck className="h-4 w-4 text-green-600" />
+                  </div>
+                  <div>
+                    <p className="text-lg font-black text-gray-900 leading-none">{completedTasks.length}</p>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-tight">Trucks Completed</p>
+                  </div>
+                </button>
+
+                <div className="bg-white border border-gray-200 rounded-2xl p-3 shadow-sm flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl bg-purple-50 flex items-center justify-center flex-shrink-0">
+                    <Package className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <div>
+                    <p className="text-lg font-black text-gray-900 leading-none">{totalDispatchedT.toFixed(1)} T</p>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-tight">Dispatched</p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTabWithUrl("dos")}
+                  className="bg-white border border-gray-200 rounded-2xl p-3 text-left shadow-sm hover:border-amber-300 transition-colors flex items-center gap-2.5"
+                >
+                  <div className="h-9 w-9 rounded-xl bg-amber-50 flex items-center justify-center flex-shrink-0">
+                    <PlayCircle className="h-4 w-4 text-amber-600" />
+                  </div>
+                  <div>
+                    <p className="text-lg font-black text-gray-900 leading-none">{liveTasks.length}</p>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-tight">DOs In Progress</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTabWithUrl("dos")}
+                  className="bg-white border border-gray-200 rounded-2xl p-3 text-left shadow-sm hover:border-blue-300 transition-colors flex items-center gap-2.5"
+                >
+                  <div className="h-9 w-9 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
+                    <Clock className="h-4 w-4 text-blue-600" />
+                  </div>
+                  <div>
+                    <p className="text-lg font-black text-gray-900 leading-none">{plannedTasks.length}</p>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-tight">DOs Ready</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Live Bay Status Bar */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowLiveBaysOnHome((v) => !v)}
+                className="w-full bg-white border border-gray-200 rounded-2xl px-4 py-3 flex items-center justify-between shadow-sm hover:bg-gray-50 transition-colors"
+              >
+                <span className="text-xs font-bold text-gray-800">Live Bay Status</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                  <span className={`h-2 w-2 rounded-full ${activeBaySet.size > 0 ? "bg-emerald-500 animate-pulse" : "bg-gray-300"}`} />
+                  {activeBaySet.size} / 12 Bays Active
+                  <ChevronRight className={`h-4 w-4 text-gray-400 transition-transform ${showLiveBaysOnHome ? "rotate-90" : ""}`} />
+                </span>
+              </button>
+              {showLiveBaysOnHome && <LiveBaysBoard compact linkToExecution />}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "dos" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-gray-900">Active &amp; Queued DOs</h3>
+              <Link href="/simple-loading-task">
+                <Button size="sm" className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white">
+                  <Plus className="h-3.5 w-3.5 mr-1" /> New DO
+                </Button>
+              </Link>
+            </div>
+            <LiveBaysBoard compact linkToExecution searchQuery={searchQuery} />
+          </div>
+        )}
+
+        {showCompleted && completedTasks.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 mb-2">
+              <CheckCircle className="h-4 w-4 text-green-600" />
+              <h3 className="text-sm font-semibold text-gray-700">Completed Tasks</h3>
+              <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">{completedTasks.length}</Badge>
+            </div>
+            {completedTasks.map((task) => {
+              const isUnloading = task.is_unloading
+              const accentGradient = isUnloading
+                ? "from-orange-400 to-amber-500"
+                : "from-green-400 to-emerald-500"
+              const badgeCls = isUnloading
+                ? "bg-orange-100 text-orange-700 border-0 text-xs"
+                : "bg-green-100 text-green-700 border-0 text-xs"
+              return (
+                <Link key={task.id} href={`/simple-task-detail/${task.id}`} className="block">
+                  <Card className="bg-white border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden cursor-pointer group">
+                    <CardContent className="p-0">
+                      <div className="relative">
+                        <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${accentGradient}`} />
+                        <div className="p-4 pl-5">
+                          <div className="flex items-start justify-between">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-10 h-10 bg-gradient-to-br ${accentGradient} rounded-xl flex items-center justify-center shadow`}>
+                                <Truck className="h-5 w-5 text-white" />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-1.5">
+                                  {task.do_number && (
+                                    <span className="text-[10px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded">
+                                      {task.do_number}
+                                    </span>
+                                  )}
+                                  <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
+                                </div>
+                                <p className="text-xs text-gray-500">
+                                  {task.quantityByUnit.length > 0
+                                    ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(' · ')
+                                    : ""}
+                                  {task.weight ? (
+                                    <>{task.quantityByUnit.length > 0 ? " · " : ""}<strong>{task.weight} T</strong></>
+                                  ) : null}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Badge className={badgeCls}>
+                                <CheckCircle className="h-3 w-3 mr-1" />
+                                {task.created_at
+                                  ? `Submitted: ${(() => {
+                                      const iso = task.created_at!.includes('+') || task.created_at!.endsWith('Z')
+                                        ? task.created_at! : task.created_at! + 'Z'
+                                      return new Date(iso).toLocaleTimeString('en-IN', {
+                                        hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata'
+                                      })
+                                    })()}`
+                                  : 'Submitted'}
+                              </Badge>
+                              <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
+                            </div>
+                          </div>
+                          <div className="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-500">
+                            <div>
+                              <span className="block text-gray-400">Start</span>
+                              <span className="font-medium text-gray-700">
+                                {task.start_time
+                                  ? (() => {
+                                      const iso = (task.start_time.includes('+') || task.start_time.endsWith('Z'))
+                                        ? task.start_time : task.start_time + '+05:30'
+                                      return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                                    })()
+                                  : 'N/A'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-gray-400">End</span>
+                              <span className="font-medium text-gray-700">
+                                {task.end_time
+                                  ? (() => {
+                                      const iso = (task.end_time.includes('+') || task.end_time.endsWith('Z'))
+                                        ? task.end_time : task.end_time + '+05:30'
+                                      return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+                                    })()
+                                  : 'N/A'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-gray-400">Duration</span>
+                              <span className="font-medium text-gray-700">{task.duration}</span>
+                            </div>
+                          </div>
+                          {task.loaders.length > 0 && (
+                            <div className="mt-2 flex items-center gap-1 flex-wrap">
+                              <Users className="h-3 w-3 text-gray-400" />
+                              <span className="text-xs text-gray-500">
+                                {task.loaders.map((l) => l.name).join(", ")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              )
+            })}
+          </div>
+        )}
+
+        {activeTab === "completed" && completedTasks.length === 0 && (
+          <div className="bg-white border border-gray-100 rounded-2xl p-10 text-center">
+            <CheckCircle className="h-8 w-8 text-gray-200 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-gray-700">No completed DOs for this date</p>
+          </div>
+        )}
       </div>
     )
   }
@@ -594,19 +828,8 @@ function LoadingDashboardContent() {
             return <LoadingTable filterStatus="all" searchQuery={searchQuery} assignedSubFilter={assignedSubFilter} dateFilter={selectedDate} />
         }
       } else {
-        // Loading Supervisor view – only show simple tasks (no DO-based LoadingTable which causes blank space)
-        if (simpleTasks.length === 0) {
-          return (
-            <div className="flex flex-col items-center justify-center py-20 text-center px-6">
-              <div className="w-20 h-20 mx-auto mb-5 bg-gradient-to-br from-green-100 to-emerald-200 rounded-full flex items-center justify-center">
-                <CheckCircle className="h-10 w-10 text-green-500" />
-              </div>
-              <h3 className="text-base font-semibold text-gray-800 mb-1">No completed tasks yet</h3>
-              <p className="text-gray-400 text-sm">Tasks you complete will appear here</p>
-            </div>
-          )
-        }
-        return renderSimpleTasksList(simpleTasks)
+        // Loading Supervisor view – Screen 1 Home + DOs + History
+        return renderSupervisorHomeAndLists(simpleTasks)
       }
     } else if (activeBottomTab === "supervisor") {
       return <SupervisorTable searchQuery={searchQuery} dateFilter={selectedDate} />
@@ -821,11 +1044,11 @@ function LoadingDashboardContent() {
 
 
   const renderMobileBottomNav = () => {
-    // For Loading Supervisors — use the shared spectator-style nav
+    // For Loading Supervisors — use the shared nav
     if (!isWareHouseIncharge && !isViewer) {
       return (
         <LoadingSupervisorNav
-          activeTab={activeTab === "completed" ? "history" : undefined}
+          activeTab={activeTab === "completed" ? "history" : activeTab === "dos" ? "dos" : "home"}
           onHistoryClick={() => setActiveTabWithUrl("completed")}
         />
       )
@@ -1209,7 +1432,8 @@ function LoadingDashboardContent() {
 
               {/* Mobile View */}
               <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 flex flex-col" style={{ height: 'calc(100dvh - 56px)' }}>
-                {/* Sticky Header Section - Search + Tabs */}
+                {/* Sticky Header Section - Search + Tabs (hidden on Supervisor Home for cleaner UX) */}
+                {(isWareHouseIncharge || isViewer || activeTab === "dos" || activeTab === "completed") && (
                 <div className="sticky top-0 z-40 p-3 bg-white border-b border-gray-200">
                   <div className="flex flex-row gap-3 items-center">
                     <div className="relative flex-1">
@@ -1345,6 +1569,7 @@ function LoadingDashboardContent() {
 
 
                 </div>
+                )}
 
                 {/* Scrollable Content Area */}
                 <div className="overflow-y-auto pb-24 flex-1">

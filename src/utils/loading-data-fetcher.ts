@@ -1094,6 +1094,9 @@ export const fetchDODataWithSupervisors = async (targetDate?: string): Promise<D
  */
 export interface SimpleLoadingTaskSummary {
   id: number
+  do_number: string | null
+  bay_number: string | null
+  status: "planned" | "in_progress" | "completed"
   vehicle_no: string | null
   is_unloading: boolean
   /** Quantities grouped by unit, e.g. [{unit:"BAGS",qty:120},{unit:"BOXES",qty:30}] */
@@ -1101,12 +1104,16 @@ export interface SimpleLoadingTaskSummary {
   weight: string | null
   /** ISO timestamp of task creation (loading_tasks.created_at) */
   created_at: string | null
+  started_at: string | null
   start_time: string | null
   end_time: string | null
   duration: string
   supervisor_id: number | null
   loaders: { name: string; id: number }[]
   loading_date: string | null
+  active_product_name: string | null
+  products_count: number
+  products_done_count: number
 }
 
 export const fetchSimpleLoadingTasks = async (
@@ -1119,12 +1126,30 @@ export const fetchSimpleLoadingTasks = async (
     .from("loading_tasks")
     .select(`
       id,
+      do_id,
       description,
+      bay_number,
       planned_start_time,
       planned_end_time,
+      started_at,
+      completed_at,
+      status,
+      task_type,
       loading_date,
       supervisor_id,
       created_at,
+      do_master:do_id (
+        id,
+        do_number,
+        vehicle_no
+      ),
+      loading_task_products (
+        id,
+        planned_quantity,
+        actual_quantity,
+        status,
+        product:product_id ( name, unit, unit_weight )
+      ),
       loading_task_submissions (
         id,
         submit_time,
@@ -1143,14 +1168,14 @@ export const fetchSimpleLoadingTasks = async (
         )
       )
     `)
-    .is("do_id", null)         // ONLY simple tasks (no delivery order)
 
   if (supervisorId) {
     query = query.eq("supervisor_id", supervisorId)
   }
 
   if (targetDate) {
-    query = query.eq("loading_date", targetDate)
+    // Include tasks for targetDate OR any still-live/planned tasks so supervisors never lose active DOs across midnight
+    query = query.or(`loading_date.eq.${targetDate},status.in.(planned,in_progress)`)
   }
 
   const { data, error } = await query.order("created_at", { ascending: false })
@@ -1161,6 +1186,10 @@ export const fetchSimpleLoadingTasks = async (
   }
 
   return (data || []).map((task) => {
+    const tRec = task as unknown as Record<string, unknown>
+    const doRaw = tRec.do_master
+    const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; vehicle_no?: string } | null
+
     const submission = (task.loading_task_submissions as unknown as {
       id: number
       submit_time: string
@@ -1170,6 +1199,25 @@ export const fetchSimpleLoadingTasks = async (
         product: { unit: string | null; unit_weight: number | null } | { unit: string | null; unit_weight: number | null }[] | null
       }[]
     }[] | null)?.[0]
+
+    const taskProducts = (tRec.loading_task_products as Array<{
+      id: number
+      planned_quantity: number
+      actual_quantity: number | null
+      status: string
+      product: { name?: string; unit?: string | null; unit_weight?: number | null } | Array<{ name?: string; unit?: string | null; unit_weight?: number | null }> | null
+    }> | null) ?? []
+
+    // Derive status cleanly
+    const rawStatus = tRec.status as string | undefined
+    const status: "planned" | "in_progress" | "completed" =
+      submission || rawStatus === "completed"
+        ? "completed"
+        : rawStatus === "in_progress"
+          ? "in_progress"
+          : rawStatus === "planned"
+            ? "planned"
+            : "completed"
 
     // Parse loaders
     const loaders: { name: string; id: number }[] = []
@@ -1186,57 +1234,79 @@ export const fetchSimpleLoadingTasks = async (
       })
     }
 
-    // Build quantity grouped by unit from submission products
+    // Build quantity grouped by unit (submission products for completed, or loading_task_products for planned/live)
     const quantityByUnit: { unit: string; qty: number }[] = []
-    if (submission?.loading_task_submission_products) {
-      const unitMap = new Map<string, number>()
+    const unitMap = new Map<string, number>()
+    let computedWeightKg = 0
+
+    if (submission?.loading_task_submission_products?.length) {
       for (const sp of submission.loading_task_submission_products) {
         const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product
         const u = (prod?.unit ?? "").toUpperCase() || "UNITS"
-        unitMap.set(u, (unitMap.get(u) ?? 0) + (Number(sp.quantity) || 0))
+        const q = Number(sp.quantity) || 0
+        unitMap.set(u, (unitMap.get(u) ?? 0) + q)
+        computedWeightKg += q * (Number(prod?.unit_weight) || 0)
       }
-      for (const [u, qty] of unitMap) {
-        quantityByUnit.push({ unit: u, qty })
+    } else if (taskProducts.length > 0) {
+      for (const tp of taskProducts) {
+        const prod = Array.isArray(tp.product) ? tp.product[0] : tp.product
+        const u = (prod?.unit ?? "").toUpperCase() || "UNITS"
+        const q = Number(tp.actual_quantity ?? tp.planned_quantity) || 0
+        unitMap.set(u, (unitMap.get(u) ?? 0) + q)
+        computedWeightKg += q * (Number(prod?.unit_weight) || 0)
       }
     }
+    for (const [u, qty] of unitMap) {
+      quantityByUnit.push({ unit: u, qty })
+    }
 
-    // Total weight from remark (already summed by backend)
-    let weight: string | null = null
+    // Total weight from remark or computed from products
+    let weight: string | null = computedWeightKg > 0 ? (computedWeightKg / 1000).toFixed(2) : null
     if (submission?.remark) {
       const wMatch = submission.remark.match(/Weight:\s*([\d.]+)/)
       if (wMatch) weight = wMatch[1]
     }
 
-    // Vehicle number from description field (strip UNLOADING: prefix if present)
-    const rawDesc = (task as Record<string, unknown>).description as string | null
-    const isUnloading = typeof rawDesc === 'string' && rawDesc.startsWith('UNLOADING:')
-    const vehicleNo = isUnloading ? rawDesc.replace(/^UNLOADING:/, '') : rawDesc
+    const rawDesc = tRec.description as string | null
+    const isUnloading =
+      tRec.task_type === "unloading" || (typeof rawDesc === "string" && rawDesc.startsWith("UNLOADING:"))
+    const vehicleNo = doObj?.vehicle_no || (isUnloading ? rawDesc!.replace(/^UNLOADING:/, "") : rawDesc)
 
-    // created_at for "Submitted" timestamp
-    const createdAt = (task as Record<string, unknown>).created_at as string | null
+    const activeTp = taskProducts.find((tp) => tp.status === "in_progress")
+    const activeProdObj = activeTp ? (Array.isArray(activeTp.product) ? activeTp.product[0] : activeTp.product) : null
 
-    // Duration
-    const startISO = task.planned_start_time as string | null
-    const endISO = (submission?.submit_time || task.planned_end_time) as string | null
+    const createdAt = tRec.created_at as string | null
+    const startedAt = (tRec.started_at as string | null) ?? null
+    const startISO = (task.planned_start_time as string | null) || startedAt
+    const endISO = (submission?.submit_time || (tRec.completed_at as string | null) || (task.planned_end_time as string | null))
     let duration = "N/A"
     if (startISO && endISO) {
-      const mins = Math.round((new Date(endISO).getTime() - new Date(startISO).getTime()) / 60000)
+      const sIso = startISO.includes("+") || startISO.endsWith("Z") ? startISO : `${startISO}+05:30`
+      const eIso = endISO.includes("+") || endISO.endsWith("Z") ? endISO : `${endISO}Z`
+      const mins = Math.round((new Date(eIso).getTime() - new Date(sIso).getTime()) / 60000)
       if (mins >= 0) duration = formatDuration(mins)
     }
 
     return {
       id: task.id,
+      do_number: doObj?.do_number ?? null,
+      bay_number: (tRec.bay_number as string | null) ?? null,
+      status,
       vehicle_no: vehicleNo,
       is_unloading: isUnloading,
       quantityByUnit,
       weight,
       created_at: createdAt,
+      started_at: startedAt,
       start_time: startISO,
-      end_time: submission?.submit_time || endISO,
+      end_time: endISO,
       duration,
       supervisor_id: task.supervisor_id as number | null,
       loaders,
       loading_date: task.loading_date as string | null,
+      active_product_name: activeProdObj?.name ?? null,
+      products_count: taskProducts.length,
+      products_done_count: taskProducts.filter((tp) => tp.status === "completed").length,
     }
   })
 }
@@ -1296,9 +1366,11 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     return result
   }
 
-  const deriveStatus = (assignments: unknown, submissions: unknown): 'not-picked' | 'in-progress' | 'completed' => {
+  const deriveStatus = (taskStatus: unknown, assignments: unknown, submissions: unknown): 'not-picked' | 'in-progress' | 'completed' => {
     const subs = Array.isArray(submissions) ? submissions : []
-    if (subs.length > 0) return 'completed'
+    if (subs.length > 0 || taskStatus === 'completed') return 'completed'
+    if (taskStatus === 'in_progress') return 'in-progress'
+    if (taskStatus === 'planned') return 'not-picked'
     const asns = Array.isArray(assignments) ? assignments as { status: string }[] : []
     if (asns.some(a => a.status === 'active')) return 'in-progress'
     return 'not-picked'
@@ -1318,7 +1390,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
   }
 
   const baseFields = `
-    id, description, loading_date, planned_start_time, planned_end_time, bay_number, supervisor_id,
+    id, description, loading_date, planned_start_time, planned_end_time, bay_number, supervisor_id, status, task_type,
     users:supervisor_id ( id, name ),
     loading_task_assignments ( status, loader_id, loaders:loader_id ( id, name ) ),
     loading_task_bopt_assignments ( bopt_id, bopts:bopt_id ( id, name ) ),
@@ -1343,10 +1415,12 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : (task.do_master as Record<string, unknown> | null)
     const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
     const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
-    const status = deriveStatus(task.loading_task_assignments, task.loading_task_submissions)
+    const status = deriveStatus(task.status, task.loading_task_assignments, task.loading_task_submissions)
+    const desc = task.description as string | null
+    const isUnloading = task.task_type === 'unloading' || (typeof desc === 'string' && desc.startsWith('UNLOADING:'))
     ops.push({
       id: task.id as number,
-      task_type: 'loading',
+      task_type: isUnloading ? 'unloading' : 'loading',
       vehicle_no: (doMaster?.vehicle_no as string) || 'N/A',
       supervisor_name: sup.name,
       supervisor_id: sup.id,
@@ -1370,7 +1444,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     const sup = extractSup(task.users)
     const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
     const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
-    const status = deriveStatus(task.loading_task_assignments, task.loading_task_submissions)
+    const status = deriveStatus(task.status, task.loading_task_assignments, task.loading_task_submissions)
     ops.push({
       id: task.id as number,
       task_type: isUnloading ? 'unloading' : 'loading',

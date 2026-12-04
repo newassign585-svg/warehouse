@@ -19,10 +19,14 @@ interface Product {
   unit: string
   quantity: string
   total_weight: number
+  startedAt?: string | null
+  completedAt?: string | null
 }
 
 interface TaskDetail {
   taskType: "loading" | "unloading"
+  doNumber: string | null
+  physicalDoNumber: string | null
   vehicleNo: string
   bayNumber: string
   startDate: string
@@ -104,14 +108,34 @@ function SimpleTaskDetailInner() {
           .from("loading_tasks")
           .select(`
             id,
+            do_id,
             description,
             bay_number,
             planned_start_time,
             planned_end_time,
+            started_at,
+            completed_at,
+            task_type,
             loading_date,
             created_at,
             supervisor_id,
+            do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
             users:supervisor_id ( id, name ),
+            loading_task_products (
+              id,
+              product_id,
+              planned_quantity,
+              actual_quantity,
+              started_at,
+              completed_at,
+              sort_order,
+              product:product_id (
+                product_code,
+                name,
+                unit,
+                unit_weight
+              )
+            ),
             loading_task_submissions (
               id,
               submit_time,
@@ -145,43 +169,68 @@ function SimpleTaskDetailInner() {
           return
         }
 
-        // Determine task type
-        const desc = (raw as Record<string, unknown>).description as string | null
-        const isUnloading = typeof desc === "string" && desc.startsWith("UNLOADING:")
-        const vehicleNo = isUnloading ? desc!.replace(/^UNLOADING:/, "") : (desc ?? "N/A")
+        // Determine task type & DO number
+        const rawRec = raw as Record<string, unknown>
+        const desc = rawRec.description as string | null
+        const doRaw = rawRec.do_master
+        const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; physical_do_number?: string | null; vehicle_no?: string } | null
+        const isUnloading = rawRec.task_type === "unloading" || (typeof desc === "string" && desc.startsWith("UNLOADING:"))
+        const vehicleNo = doObj?.vehicle_no || (isUnloading ? desc!.replace(/^UNLOADING:/, "") : (desc ?? "N/A"))
 
         // Supervisor
-        const usersRaw = (raw as Record<string, unknown>).users
+        const usersRaw = rawRec.users
         const supUser = Array.isArray(usersRaw) ? usersRaw[0] : usersRaw
         const supervisorName = (supUser as { name?: string } | null)?.name ?? ""
 
         // Submission
-        const submissions = (raw as Record<string, unknown>).loading_task_submissions as Record<string, unknown>[] | null ?? []
+        const submissions = rawRec.loading_task_submissions as Record<string, unknown>[] | null ?? []
         const sub = submissions[0] as Record<string, unknown> | undefined
 
-        const startISO = (raw as Record<string, unknown>).planned_start_time as string | null
+        const startISO = (rawRec.planned_start_time as string | null) || (rawRec.started_at as string | null)
         const submitISO = sub?.submit_time as string | null
-        const endISO = submitISO || ((raw as Record<string, unknown>).planned_end_time as string | null)
+        const endISO = submitISO || (rawRec.completed_at as string | null) || (rawRec.planned_end_time as string | null)
 
-        // Products from submission
+        // Prefer loading_task_products if available (has per-product start/end times)
+        const taskProducts = ((rawRec.loading_task_products as Record<string, unknown>[] | null) ?? [])
+          .slice()
+          .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+
         const subProducts = (sub?.loading_task_submission_products as Record<string, unknown>[] | null) ?? []
-        const products: Product[] = subProducts.map((sp, i) => {
-          const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product as Record<string, unknown> | null
-          const qty = Number(sp.quantity) || 0
-          const unitWeight = Number((prod as Record<string, unknown> | null)?.unit_weight) || 0
-          // product table has `name` and `unit`, product_code is on the submission row as product_id
-          const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
-          const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
-          const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? sp.product_id ?? "")
-          return {
-            id: String(i),
-            productCode,
-            productName,
-            unit,
-            quantity: String(qty),
-            total_weight: unitWeight * qty,
-          }
-        })
+        const products: Product[] = taskProducts.length > 0
+          ? taskProducts.map((tp, i) => {
+              const prod = Array.isArray(tp.product) ? tp.product[0] : tp.product as Record<string, unknown> | null
+              const qty = Number(tp.actual_quantity ?? tp.planned_quantity) || 0
+              const unitWeight = Number((prod as Record<string, unknown> | null)?.unit_weight) || 0
+              const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
+              const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
+              const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? tp.product_id ?? "")
+              return {
+                id: String(tp.id ?? i),
+                productCode,
+                productName,
+                unit,
+                quantity: String(qty),
+                total_weight: unitWeight * qty,
+                startedAt: (tp.started_at as string | null) ?? null,
+                completedAt: (tp.completed_at as string | null) ?? null,
+              }
+            })
+          : subProducts.map((sp, i) => {
+              const prod = Array.isArray(sp.product) ? sp.product[0] : sp.product as Record<string, unknown> | null
+              const qty = Number(sp.quantity) || 0
+              const unitWeight = Number((prod as Record<string, unknown> | null)?.unit_weight) || 0
+              const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
+              const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
+              const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? sp.product_id ?? "")
+              return {
+                id: String(i),
+                productCode,
+                productName,
+                unit,
+                quantity: String(qty),
+                total_weight: unitWeight * qty,
+              }
+            })
 
         // If no submission products, try parsing remark for weight (for legacy tasks)
         let totalWeightTonnes = products.reduce((s, p) => s + p.total_weight, 0) / 1000
@@ -217,6 +266,8 @@ function SimpleTaskDetailInner() {
 
         setTask({
           taskType: isUnloading ? "unloading" : "loading",
+          doNumber: doObj?.do_number ?? null,
+          physicalDoNumber: doObj?.physical_do_number ?? null,
           vehicleNo,
           bayNumber: String((raw as Record<string, unknown>).bay_number ?? "—"),
           startDate: startDateStr,
@@ -328,6 +379,20 @@ function SimpleTaskDetailInner() {
                         <Truck className="h-5 w-5 text-white" />
                       </div>
                       <div className="min-w-0">
+                        {(task.doNumber || task.physicalDoNumber) && (
+                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                            {task.doNumber && (
+                              <span className="inline-block text-[10px] font-bold bg-white/20 text-white px-1.5 py-0.5 rounded">
+                                {task.doNumber}
+                              </span>
+                            )}
+                            {task.physicalDoNumber && (
+                              <span className="inline-block text-[10px] font-medium bg-white/15 text-white px-1.5 py-0.5 rounded">
+                                {task.physicalDoNumber}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <p className="text-white font-bold text-base leading-tight">{task.vehicleNo}</p>
                         <p className={`${accentText} text-xs flex items-center gap-1 mt-0.5`}>
                           <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {task.bayNumber}
@@ -395,6 +460,11 @@ function SimpleTaskDetailInner() {
                               <td className="px-2 py-2 max-w-[130px]">
                                 <p className="font-medium text-gray-800 truncate" title={p.productName || p.productCode}>{p.productName || p.productCode}</p>
                                 {p.productName && <p className="text-[10px] text-gray-400">{p.productCode}</p>}
+                                {p.startedAt && p.completedAt && (
+                                  <p className="text-[9px] text-emerald-700 font-medium mt-0.5">
+                                    {fmtTime(p.startedAt)} – {fmtTime(p.completedAt)} ({fmtDuration(p.startedAt, p.completedAt)})
+                                  </p>
+                                )}
                               </td>
                               <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
                               <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>

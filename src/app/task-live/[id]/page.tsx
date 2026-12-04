@@ -1,0 +1,825 @@
+"use client"
+
+import { useState, useEffect, useCallback, useRef, Suspense } from "react"
+import Link from "next/link"
+import { useParams, useRouter } from "next/navigation"
+import {
+  ArrowLeft, ArrowRight, Truck, MapPin, Package, Users, HardHat, Play, Square,
+  CheckCircle, Clock, Loader2, AlertTriangle, RefreshCw, Info, Pencil, Pause, Calendar,
+  Zap, Plus,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import Sidebar from "@/components/sidebar"
+import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
+import { useUser } from "@/lib/user-context"
+import {
+  normalizeLiveDoTask,
+  getTaskVehicleNo,
+  formatShortTimeIST,
+  formatElapsedSince,
+  type LiveDoTask,
+} from "@/types/live-do-types"
+
+function formatDurationMinutes(startIso: string | null, endIso: string | null, nowMs: number): string {
+  if (!startIso) return "0 min"
+  const startMs = new Date(startIso.includes("+") || startIso.endsWith("Z") ? startIso : `${startIso}Z`).getTime()
+  const endMs = endIso
+    ? new Date(endIso.includes("+") || endIso.endsWith("Z") ? endIso : `${endIso}Z`).getTime()
+    : nowMs
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return "0 min"
+  const mins = Math.max(0, Math.floor((endMs - startMs) / 60000))
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60)
+    const m = mins % 60
+    return `${h}h ${m}m`
+  }
+  return `${mins} min`
+}
+
+function TaskLiveContent() {
+  const params = useParams()
+  const router = useRouter()
+  const initialTaskId = params?.id as string
+  const supabase = createClientComponentClient()
+  const { user, isLoadingSupervisor, isAdmin, isWareHouseIncharge } = useUser()
+
+  const [activeTaskId, setActiveTaskId] = useState<string>(initialTaskId)
+  const [jobs, setJobs] = useState<LiveDoTask[]>([])
+  const [task, setTask] = useState<LiveDoTask | null>(null)
+  const [bayOccupiedBy, setBayOccupiedBy] = useState<{
+    id: number
+    do_number: string | null
+    vehicle_no: string | null
+  } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [step, setStep] = useState<"execution" | "review">("execution")
+  const [editingQty, setEditingQty] = useState(false)
+  const [qtyInputs, setQtyInputs] = useState<Record<number, string>>({})
+  const firstQtyInputRef = useRef<HTMLInputElement | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    setActiveTaskId(initialTaskId)
+  }, [initialTaskId])
+
+  // 1-second live clock for running timers
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const fetchAllData = useCallback(async (targetId: string, silent = false) => {
+    if (!targetId) return
+    if (!silent) setLoading(true)
+    try {
+      const jobsUrl = isAdmin || isWareHouseIncharge
+        ? "/api/do-tasks?status=planned,in_progress"
+        : "/api/do-tasks?status=planned,in_progress&mine=true"
+
+      const [taskRes, jobsRes] = await Promise.all([
+        fetch(`/api/do-tasks/${targetId}`, { cache: "no-store" }),
+        fetch(jobsUrl, { cache: "no-store" }).catch(() => null),
+      ])
+
+      const data = await taskRes.json()
+      if (!taskRes.ok) {
+        setError(data.error || "Failed to load DO task")
+        return
+      }
+
+      const normalized = normalizeLiveDoTask(data.task)
+      setTask(normalized)
+      setBayOccupiedBy(data.bayOccupiedBy ?? null)
+      setQtyInputs((prev) => {
+        const next = { ...prev }
+        for (const item of normalized.loading_task_products) {
+          if (next[item.id] === undefined) {
+            next[item.id] = String(item.actual_quantity ?? item.planned_quantity)
+          }
+        }
+        return next
+      })
+
+      if (jobsRes && jobsRes.ok) {
+        const jobsData = await jobsRes.json()
+        const normalizedJobs = ((jobsData.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask)
+        // Sort in_progress first, then planned, preserving Bay order
+        normalizedJobs.sort((a, b) => {
+          if (a.status !== b.status) return a.status === "in_progress" ? -1 : 1
+          return (a.bay_number ?? "").localeCompare(b.bay_number ?? "", undefined, { numeric: true })
+        })
+        setJobs(normalizedJobs)
+      }
+
+      setError(null)
+    } catch {
+      setError("Network error while loading DO task")
+    } finally {
+      setLoading(false)
+    }
+  }, [isAdmin, isWareHouseIncharge])
+
+  useEffect(() => {
+    fetchAllData(activeTaskId)
+  }, [activeTaskId, fetchAllData])
+
+  // Realtime sync across all active/planned tasks & product logs
+  useEffect(() => {
+    const channel = supabase
+      .channel(`task-live-workspace-${activeTaskId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loading_tasks" },
+        () => fetchAllData(activeTaskId, true),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loading_task_products" },
+        () => fetchAllData(activeTaskId, true),
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [activeTaskId, supabase, fetchAllData])
+
+  const handleSwitchJob = (jobId: number) => {
+    const idStr = String(jobId)
+    if (idStr === activeTaskId) return
+    setStep("execution")
+    setEditingQty(false)
+    setActiveTaskId(idStr)
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `/task-live/${idStr}`)
+    }
+  }
+
+  const handleStartProduct = async (itemId: number, productName: string) => {
+    if (!task) return
+    setBusyAction(`start-${itemId}`)
+    try {
+      const res = await fetch(`/api/do-tasks/${task.id}/products/${itemId}/start`, {
+        method: "POST",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Could not start product")
+      toast.success(`Started: ${productName}`)
+      await fetchAllData(String(task.id), true)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to start product")
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleStopProduct = async (itemId: number, productName: string) => {
+    if (!task) return
+    setBusyAction(`end-${itemId}`)
+    try {
+      const res = await fetch(`/api/do-tasks/${task.id}/products/${itemId}/end`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Could not stop product")
+      toast.success(`Stopped: ${productName}`)
+      await fetchAllData(String(task.id), true)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to stop product")
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleConfirmSubmit = async () => {
+    if (!task) return
+    const loadedQuantities: Array<{ id: number; actualQuantity: number }> = []
+    for (const item of task.loading_task_products) {
+      const val = Number(qtyInputs[item.id] ?? item.actual_quantity ?? item.planned_quantity)
+      if (!Number.isFinite(val) || val <= 0) {
+        toast.error(`Enter a valid loaded quantity (> 0) for ${item.product?.name || "product"}`)
+        return
+      }
+      loadedQuantities.push({ id: item.id, actualQuantity: val })
+    }
+
+    setBusyAction("complete-task")
+    try {
+      const res = await fetch(`/api/do-tasks/${task.id}/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ loadedQuantities }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Could not submit DO")
+      toast.success("DO Submitted Successfully!")
+      // If another active job is still running, let user see summary or switch effortlessly
+      router.push(`/simple-task-detail/${task.id}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit DO")
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const isUnload = task?.task_type === "unloading"
+  const opVerb = isUnload ? "Unloading" : "Loading"
+  const activeProduct = task?.loading_task_products.find((p) => p.status === "in_progress") ?? null
+  const doneCount = task?.loading_task_products.filter((p) => p.status === "completed").length ?? 0
+  const totalCount = task?.loading_task_products.length ?? 0
+  const allProductsDone = totalCount > 0 && doneCount === totalCount && !activeProduct
+  const progressPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0
+
+  const totalPlannedWeightT = (task?.loading_task_products ?? []).reduce(
+    (s, p) => s + (p.planned_quantity * (Number(p.product?.unit_weight) || 0)) / 1000,
+    0,
+  )
+  const totalLoadedWeightT = (task?.loading_task_products ?? []).reduce((s, p) => {
+    if (p.status !== "completed") return s
+    const q = Number(p.actual_quantity ?? p.planned_quantity) || 0
+    return s + (q * (Number(p.product?.unit_weight) || 0)) / 1000
+  }, 0)
+
+  const reviewTotalDoQty = (task?.loading_task_products ?? []).reduce((s, p) => s + p.planned_quantity, 0)
+  const reviewTotalLoadedQty = (task?.loading_task_products ?? []).reduce(
+    (s, p) => s + (Number(qtyInputs[p.id] ?? p.actual_quantity ?? p.planned_quantity) || 0),
+    0,
+  )
+  const reviewTotalWeightT = (task?.loading_task_products ?? []).reduce((s, p) => {
+    const q = Number(qtyInputs[p.id] ?? p.actual_quantity ?? p.planned_quantity) || 0
+    return s + (q * (Number(p.product?.unit_weight) || 0)) / 1000
+  }, 0)
+
+  const loaderNames = (task?.loading_task_assignments ?? []).map((a) => a.loaders?.name).filter(Boolean).join(", ")
+  const boptNames = (task?.loading_task_bopt_assignments ?? []).map((b) => b.bopts?.name).filter(Boolean).join(", ")
+
+  // Ensure current task appears in the top switcher even if newly created/completed
+  const tabJobs: LiveDoTask[] = (() => {
+    if (!task) return jobs
+    if (task.status !== "completed" && !jobs.some((j) => j.id === task.id)) {
+      return [task, ...jobs]
+    }
+    return jobs
+  })()
+
+  return (
+    <div className="flex min-h-screen bg-gray-50">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-h-screen min-w-0">
+        {/* Topbar */}
+        <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+          {step === "review" ? (
+            <button
+              type="button"
+              onClick={() => { setStep("execution"); setEditingQty(false) }}
+              className="text-gray-500 hover:text-gray-800"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          ) : (
+            <Link href="/dashboard" className="text-gray-500 hover:text-gray-800">
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+          )}
+          <h1 className="text-base font-semibold text-gray-900 flex-1 truncate">
+            {step === "review" ? "Review Dispatch Order" : `${opVerb} Execution`}
+          </h1>
+          {step === "execution" && task && (
+            <Badge
+              className={
+                task.status === "in_progress"
+                  ? "bg-green-600 text-white border-0 font-bold text-[11px] px-2.5"
+                  : task.status === "completed"
+                    ? "bg-green-100 text-green-700 border-0"
+                    : "bg-amber-100 text-amber-800 border-0"
+              }
+            >
+              {task.status === "in_progress" ? "LIVE" : task.status === "completed" ? "Done" : "READY"}
+            </Badge>
+          )}
+          {step === "execution" && (
+            <button
+              type="button"
+              onClick={() => fetchAllData(activeTaskId, true)}
+              className="h-8 w-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50"
+              aria-label="Refresh"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto pb-28 md:pb-8">
+          <div className="w-full max-w-lg mx-auto px-3 py-3 space-y-3">
+            {/* ══ ACTIVE JOBS TOP TAB SWITCHER (1-tap switch between trucks) ══ */}
+            {step === "execution" && tabJobs.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                    <Zap className="h-3.5 w-3.5 text-purple-600" />
+                    Active Jobs ({tabJobs.length})
+                  </span>
+                  <Link
+                    href="/simple-loading-task"
+                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-purple-600 hover:text-purple-700"
+                  >
+                    <Plus className="h-3 w-3" /> New DO
+                  </Link>
+                </div>
+
+                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {tabJobs.map((job) => {
+                    const isSelected = String(job.id) === activeTaskId
+                    const isLiveJob = job.status === "in_progress"
+                    const jobDone = job.loading_task_products.filter((p) => p.status === "completed").length
+                    const jobTotal = job.loading_task_products.length
+                    const hasActiveProd = job.loading_task_products.some((p) => p.status === "in_progress")
+                    return (
+                      <button
+                        key={job.id}
+                        type="button"
+                        onClick={() => handleSwitchJob(job.id)}
+                        className={`flex-shrink-0 min-w-[138px] text-left rounded-xl px-3 py-2 border transition-all ${
+                          isSelected
+                            ? "bg-purple-50 border-purple-500 ring-2 ring-purple-100 shadow-sm"
+                            : "bg-white border-gray-200 hover:border-gray-300"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-xs font-bold ${isSelected ? "text-purple-900" : "text-gray-800"}`}>
+                            Bay {String(job.bay_number ?? "—").padStart(2, "0")}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                hasActiveProd
+                                  ? "bg-emerald-500 animate-pulse"
+                                  : isLiveJob
+                                    ? "bg-purple-500"
+                                    : "bg-amber-400"
+                              }`}
+                            />
+                            <span className="text-gray-500">{jobDone}/{jobTotal}</span>
+                          </span>
+                        </div>
+                        <p className={`text-[11px] font-semibold truncate mt-0.5 ${isSelected ? "text-purple-700" : "text-gray-500"}`}>
+                          {getTaskVehicleNo(job)}
+                        </p>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {loading && (
+              <div className="flex flex-col items-center justify-center py-20 gap-2 text-gray-400">
+                <Loader2 className="h-7 w-7 animate-spin" />
+                <p className="text-xs">Loading DO details…</p>
+              </div>
+            )}
+
+            {error && (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center">
+                <p className="text-sm font-medium text-red-700">{error}</p>
+                <Button variant="outline" size="sm" className="mt-3" onClick={() => fetchAllData(activeTaskId)}>
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {/* ══ SCREEN 3: LOADING EXECUTION ═════════════════════════════════ */}
+            {!loading && task && step === "execution" && (
+              <>
+                {/* Summary Banner */}
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                  <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 text-purple-600" />
+                        <span className="text-sm font-bold text-gray-900">
+                          DO: {task.do_master?.do_number || `#${task.id}`}
+                        </span>
+                      </div>
+                      {task.do_master?.physical_do_number && (
+                        <span className="text-[11px] font-semibold text-purple-700 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
+                          Physical: {task.do_master.physical_do_number}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-gray-700 flex-wrap">
+                      <span className="flex items-center gap-1 font-semibold">
+                        <Truck className="h-3.5 w-3.5 text-purple-600" />
+                        {getTaskVehicleNo(task)}
+                      </span>
+                      <span className="text-gray-300">|</span>
+                      <span className="flex items-center gap-1 font-semibold">
+                        <MapPin className="h-3.5 w-3.5 text-purple-600" />
+                        Bay {String(task.bay_number ?? "—").padStart(2, "0")}
+                      </span>
+                      {task.started_at && (
+                        <>
+                          <span className="text-gray-300">|</span>
+                          <span className="font-mono font-bold text-purple-700">
+                            {formatElapsedSince(task.started_at, nowMs, task.completed_at)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Loaders + BOPT */}
+                  <div className="px-3.5 py-2.5 grid grid-cols-2 gap-2 text-xs">
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <Users className="h-3.5 w-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-gray-400 font-medium">Loaders</p>
+                        <p className="font-semibold text-gray-800 truncate">{loaderNames || "—"}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <HardHat className="h-3.5 w-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-gray-400 font-medium">BOPT Operator</p>
+                        <p className="font-semibold text-gray-800 truncate">{boptNames || "—"}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bay Conflict Alert */}
+                {task.status === "planned" && bayOccupiedBy && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <div className="text-xs text-amber-900">
+                      <p className="font-semibold">Bay {task.bay_number} is currently busy</p>
+                      <p className="text-amber-700 mt-0.5">
+                        {bayOccupiedBy.do_number ? `DO ${bayOccupiedBy.do_number}` : "Another task"} (
+                        {bayOccupiedBy.vehicle_no || "Vehicle"}) is active on this bay. Complete it before starting here.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Progress Header */}
+                <div className="space-y-1.5 px-0.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-gray-800">
+                      Products ({totalCount})
+                    </span>
+                    <span className="text-gray-600 font-semibold">
+                      {doneCount} of {totalCount} Completed
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-1.5 bg-green-500 rounded-full transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Product Cards (Per-Product Start / Stop) */}
+                <div className="space-y-2.5">
+                  {task.loading_task_products.map((item) => {
+                    const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
+                    const unit = item.product?.unit || "Units"
+                    const unitWt = Number(item.product?.unit_weight) || 0
+                    const plannedWtT = ((item.planned_quantity * unitWt) / 1000).toFixed(2)
+                    const isItemActive = item.status === "in_progress"
+                    const isItemDone = item.status === "completed"
+                    const anotherActive = !!activeProduct && activeProduct.id !== item.id
+                    const disableStart =
+                      busyAction !== null ||
+                      task.status === "completed" ||
+                      anotherActive ||
+                      (task.status === "planned" && !!bayOccupiedBy)
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`bg-white rounded-xl border p-3.5 shadow-sm transition-all ${
+                          isItemActive
+                            ? "border-purple-500 ring-2 ring-purple-100"
+                            : isItemDone
+                              ? "border-green-200"
+                              : "border-gray-200"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            {isItemDone ? (
+                              <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
+                                <CheckCircle className="h-4 w-4 text-green-600" />
+                              </div>
+                            ) : isItemActive ? (
+                              <div className="h-8 w-8 rounded-full bg-purple-600 flex items-center justify-center flex-shrink-0">
+                                <Play className="h-4 w-4 text-white fill-current ml-0.5" />
+                              </div>
+                            ) : (
+                              <div className="h-8 w-8 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
+                                <Pause className="h-4 w-4 text-gray-500" />
+                              </div>
+                            )}
+
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-gray-900 truncate">{pName}</p>
+                              <p className="text-xs text-gray-500 mt-0.5">
+                                {item.planned_quantity} {unit}
+                                {unitWt > 0 ? ` | ${plannedWtT} T` : ""}
+                              </p>
+                            </div>
+                          </div>
+
+                          <Badge
+                            className={
+                              isItemDone
+                                ? "bg-green-100 text-green-700 border-0 flex-shrink-0"
+                                : isItemActive
+                                  ? "bg-purple-600 text-white border-0 flex-shrink-0"
+                                  : "bg-gray-100 text-gray-600 border-0 flex-shrink-0"
+                            }
+                          >
+                            {isItemDone ? "Completed" : isItemActive ? "In Progress" : "Pending"}
+                          </Badge>
+                        </div>
+
+                        {/* Completed Row Footer */}
+                        {isItemDone && (
+                          <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
+                            <span>
+                              Start: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                              {" · "}
+                              Stop: <strong>{formatShortTimeIST(item.completed_at)}</strong>
+                            </span>
+                            <span className="flex items-center gap-1 font-semibold text-gray-700">
+                              <Clock className="h-3 w-3 text-gray-400" />
+                              {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* In Progress Row Footer + Stop Button */}
+                        {isItemActive && (
+                          <div className="mt-2.5 pt-2 border-t border-purple-100 space-y-2.5">
+                            <div className="flex items-center justify-between text-xs text-gray-700">
+                              <span>
+                                Started: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                              </span>
+                              <span className="flex items-center gap-1 font-bold font-mono text-purple-700">
+                                <Clock className="h-3.5 w-3.5" />
+                                {formatDurationMinutes(item.started_at, null, nowMs)}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              onClick={() => handleStopProduct(item.id, pName)}
+                              disabled={busyAction !== null}
+                              className="w-full h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
+                            >
+                              {busyAction === `end-${item.id}` ? (
+                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Stopping…</>
+                              ) : (
+                                <><Square className="h-4 w-4 mr-2 fill-current" /> Stop {opVerb}</>
+                              )}
+                            </Button>
+                          </div>
+                        )}
+
+                        {/* Pending Row Footer + Start Button */}
+                        {item.status === "pending" && task.status !== "completed" && (
+                          <div className="mt-2.5 pt-2 border-t border-gray-100">
+                            <Button
+                              type="button"
+                              onClick={() => handleStartProduct(item.id, pName)}
+                              disabled={disableStart}
+                              className={`w-full h-9 text-xs font-semibold rounded-xl ${
+                                disableStart
+                                  ? "bg-gray-100 text-gray-400 hover:bg-gray-100"
+                                  : isUnload
+                                    ? "bg-orange-600 hover:bg-orange-700 text-white"
+                                    : "bg-purple-600 hover:bg-purple-700 text-white"
+                              }`}
+                            >
+                              {busyAction === `start-${item.id}` ? (
+                                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Starting…</>
+                              ) : (
+                                <><Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Start {opVerb}</>
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Bottom Total Weight & Next Step CTA */}
+                {task.status !== "completed" ? (
+                  <div className="bg-white border border-gray-200 rounded-xl p-3.5 space-y-2.5 shadow-sm">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="flex items-center gap-1.5 text-gray-600 font-medium">
+                        <Package className="h-3.5 w-3.5 text-gray-400" />
+                        Total Loaded Weight
+                      </span>
+                      <span className="font-bold text-gray-900">
+                        {totalLoadedWeightT.toFixed(2)} T / {totalPlannedWeightT.toFixed(2)} T
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => setStep("review")}
+                      disabled={!allProductsDone || busyAction !== null}
+                      className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-xl disabled:opacity-50"
+                    >
+                      <span>Next: Review Dispatch Order</span>
+                      <ArrowRight className="h-4 w-4 ml-2" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
+                    <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
+                    <p className="text-sm font-bold text-green-900">DO Completed</p>
+                    <Link href={`/simple-task-detail/${task.id}`}>
+                      <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
+                        View Final Summary
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ══ SCREEN 4: REVIEW DISPATCH ORDER (ONLY QUANTITY EDITABLE) ════ */}
+            {!loading && task && step === "review" && (
+              <>
+                {/* Read-only DO Summary */}
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                  <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-purple-600" />
+                      <span className="text-sm font-bold text-gray-900">
+                        DO: {task.do_master?.do_number || `#${task.id}`}
+                      </span>
+                    </div>
+                    {task.do_master?.physical_do_number && (
+                      <span className="text-[11px] font-semibold text-purple-700 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
+                        {task.do_master.physical_do_number}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="px-3.5 py-2.5 divide-y divide-gray-50 text-xs">
+                    <div className="py-1.5 flex items-center justify-between">
+                      <span className="text-gray-500 flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 text-gray-400" /> Vehicle</span>
+                      <span className="font-semibold text-gray-900">{getTaskVehicleNo(task)}</span>
+                    </div>
+                    <div className="py-1.5 flex items-center justify-between">
+                      <span className="text-gray-500 flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-gray-400" /> Bay</span>
+                      <span className="font-semibold text-gray-900">Bay {String(task.bay_number ?? "—").padStart(2, "0")}</span>
+                    </div>
+                    <div className="py-1.5 flex items-center justify-between">
+                      <span className="text-gray-500 flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-gray-400" /> Supervisor</span>
+                      <span className="font-semibold text-gray-900">{task.users?.name || user?.name || "—"}</span>
+                    </div>
+                    <div className="py-1.5 flex items-center justify-between gap-4">
+                      <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><Users className="h-3.5 w-3.5 text-gray-400" /> Loaders</span>
+                      <span className="font-semibold text-gray-900 text-right truncate">{loaderNames || "—"}</span>
+                    </div>
+                    <div className="py-1.5 flex items-center justify-between gap-4">
+                      <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><HardHat className="h-3.5 w-3.5 text-gray-400" /> BOPT Operator</span>
+                      <span className="font-semibold text-gray-900 text-right truncate">{boptNames || "—"}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product-wise Details (ONLY Loaded Qty is editable) */}
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                  <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
+                    <p className="text-xs font-bold text-gray-900">Product-wise Details</p>
+                    <span className="text-[10px] text-gray-400">Loaded Qty editable</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500 font-semibold">
+                          <th className="text-left px-3 py-2">Product</th>
+                          <th className="text-center px-2 py-2">DO Qty</th>
+                          <th className="text-center px-2 py-2">Loaded Qty</th>
+                          <th className="text-right px-3 py-2">Weight</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {task.loading_task_products.map((item, idx) => {
+                          const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
+                          const unitWt = Number(item.product?.unit_weight) || 0
+                          const valStr = qtyInputs[item.id] ?? String(item.actual_quantity ?? item.planned_quantity)
+                          const qtyNum = Number(valStr) || 0
+                          const wtT = ((qtyNum * unitWt) / 1000).toFixed(2)
+                          return (
+                            <tr key={item.id}>
+                              <td className="px-3 py-2 font-medium text-gray-900 max-w-[130px]">
+                                <p className="truncate">{pName}</p>
+                              </td>
+                              <td className="px-2 py-2 text-center text-gray-600 font-medium">
+                                {item.planned_quantity}
+                              </td>
+                              <td className="px-2 py-2 text-center">
+                                <Input
+                                  ref={idx === 0 ? firstQtyInputRef : undefined}
+                                  type="number"
+                                  min="1"
+                                  value={valStr}
+                                  onChange={(e) => setQtyInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                  disabled={busyAction !== null}
+                                  className={`h-8 w-20 mx-auto text-center text-xs font-bold ${
+                                    editingQty ? "border-purple-500 ring-2 ring-purple-100" : ""
+                                  }`}
+                                />
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold text-gray-800 whitespace-nowrap">
+                                {wtT} T
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-green-50 border-t border-green-100 font-bold text-gray-900">
+                          <td className="px-3 py-2">Total</td>
+                          <td className="px-2 py-2 text-center">{reviewTotalDoQty}</td>
+                          <td className="px-2 py-2 text-center">{reviewTotalLoadedQty}</td>
+                          <td className="px-3 py-2 text-right font-mono text-green-800">
+                            {reviewTotalWeightT.toFixed(2)} T
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Info Hint */}
+                <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 flex items-start gap-2 text-xs text-purple-900">
+                  <Info className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
+                  <p>You can edit the <strong>Loaded Qty</strong> if required. Weight will be calculated automatically.</p>
+                </div>
+
+                {/* Confirm & Submit / Edit Loaded Qty Buttons */}
+                <div className="space-y-2 pt-1">
+                  <Button
+                    type="button"
+                    onClick={handleConfirmSubmit}
+                    disabled={busyAction !== null}
+                    className="w-full h-11 bg-green-600 hover:bg-green-700 text-white font-semibold text-sm rounded-xl"
+                  >
+                    {busyAction === "complete-task" ? (
+                      <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Submitting DO…</>
+                    ) : (
+                      <><CheckCircle className="h-4 w-4 mr-2" /> Confirm &amp; Submit DO</>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditingQty(true)
+                      firstQtyInputRef.current?.focus()
+                      firstQtyInputRef.current?.select()
+                    }}
+                    disabled={busyAction !== null}
+                    className="w-full h-10 text-sm font-semibold rounded-xl border-gray-300 text-gray-700"
+                  >
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {isLoadingSupervisor && <LoadingSupervisorNav activeTab="dos" />}
+      </div>
+    </div>
+  )
+}
+
+export default function TaskLivePage() {
+  return (
+    <Suspense fallback={
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <Loader2 className="h-7 w-7 animate-spin text-purple-600" />
+      </div>
+    }>
+      <TaskLiveContent />
+    </Suspense>
+  )
+}

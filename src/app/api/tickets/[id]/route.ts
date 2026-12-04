@@ -228,6 +228,12 @@ export async function DELETE(
       .eq("loading_task_submission_id", sub.id)
   }
 
+  await supabase
+    .from("loaders")
+    .update({ status: "available", current_task_id: null })
+    .eq("current_task_id", taskId)
+
+  await supabase.from("loading_task_products").delete().eq("loading_task_id", taskId)
   await supabase.from("loading_task_submissions").delete().eq("loading_task_id", taskId)
   await supabase.from("loading_task_assignments").delete().eq("loading_task_id", taskId)
   await supabase.from("loading_task_bopt_assignments").delete().eq("loading_task_id", taskId)
