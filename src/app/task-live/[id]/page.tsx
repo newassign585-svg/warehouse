@@ -779,68 +779,63 @@ function TaskLiveContent() {
 
                 {/* Right Column (Desktop): Editable Product-wise Details */}
                 <div className="space-y-3 lg:col-span-7">
-                {/* Product-wise Details (ONLY Loaded Qty is editable) */}
+                {/* Product-wise Details (No horizontal scroll — ONLY Loaded Qty is editable) */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
                   <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
                     <p className="text-xs font-bold text-gray-900">Product-wise Details</p>
                     <span className="text-[10px] text-gray-400">Loaded Qty editable</span>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500 font-semibold">
-                          <th className="text-left px-3 py-2">Product</th>
-                          <th className="text-center px-2 py-2">DO Qty</th>
-                          <th className="text-center px-2 py-2">Loaded Qty</th>
-                          <th className="text-right px-3 py-2">Weight</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100">
-                        {task.loading_task_products.map((item, idx) => {
-                          const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
-                          const unitWt = Number(item.product?.unit_weight) || 0
-                          const valStr = qtyInputs[item.id] ?? String(item.actual_quantity ?? item.planned_quantity)
-                          const qtyNum = Number(valStr) || 0
-                          const wtT = ((qtyNum * unitWt) / 1000).toFixed(2)
-                          return (
-                            <tr key={item.id}>
-                              <td className="px-3 py-2 font-medium text-gray-900 max-w-[130px]">
-                                <p className="truncate">{pName}</p>
-                              </td>
-                              <td className="px-2 py-2 text-center text-gray-600 font-medium">
-                                {item.planned_quantity}
-                              </td>
-                              <td className="px-2 py-2 text-center">
-                                <Input
-                                  ref={idx === 0 ? firstQtyInputRef : undefined}
-                                  type="number"
-                                  min="1"
-                                  value={valStr}
-                                  onChange={(e) => setQtyInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                                  disabled={busyAction !== null}
-                                  className={`h-8 w-20 mx-auto text-center text-xs font-bold ${
-                                    editingQty ? "border-purple-500 ring-2 ring-purple-100" : ""
-                                  }`}
-                                />
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold text-gray-800 whitespace-nowrap">
-                                {wtT} T
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-green-50 border-t border-green-100 font-bold text-gray-900">
-                          <td className="px-3 py-2">Total</td>
-                          <td className="px-2 py-2 text-center">{reviewTotalDoQty}</td>
-                          <td className="px-2 py-2 text-center">{reviewTotalLoadedQty}</td>
-                          <td className="px-3 py-2 text-right font-mono text-green-800">
-                            {reviewTotalWeightT.toFixed(2)} T
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
+                  <div className="divide-y divide-gray-100">
+                    {task.loading_task_products.map((item, idx) => {
+                      const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
+                      const unit = item.product?.unit || "Units"
+                      const unitWt = Number(item.product?.unit_weight) || 0
+                      const valStr = qtyInputs[item.id] ?? String(item.actual_quantity ?? item.planned_quantity)
+                      const qtyNum = Number(valStr) || 0
+                      const wtT = ((qtyNum * unitWt) / 1000).toFixed(2)
+                      return (
+                        <div key={item.id} className="px-3.5 py-2.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-gray-900 break-words leading-snug">{pName}</p>
+                              {(item.started_at || item.completed_at) && (
+                                <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                                  {formatShortTimeIST(item.started_at)} – {formatShortTimeIST(item.completed_at)} IST
+                                  {" · "}
+                                  {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
+                                </p>
+                              )}
+                            </div>
+                            <span className="text-xs font-mono font-bold text-gray-800 flex-shrink-0">
+                              {wtT} T
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] bg-gray-50 rounded-lg px-2.5 py-1.5">
+                            <span className="text-gray-600">
+                              DO Qty: <strong className="text-gray-900">{item.planned_quantity} {unit}</strong>
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-gray-600">Loaded:</span>
+                              <Input
+                                ref={idx === 0 ? firstQtyInputRef : undefined}
+                                type="number"
+                                min="1"
+                                value={valStr}
+                                onChange={(e) => setQtyInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                disabled={busyAction !== null}
+                                className={`h-7 w-20 text-center text-xs font-bold bg-white ${
+                                  editingQty ? "border-purple-500 ring-2 ring-purple-100" : ""
+                                }`}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className="px-3.5 py-2.5 bg-green-50 border-t border-green-100 flex items-center justify-between text-xs font-bold text-gray-900">
+                    <span>Total ({reviewTotalDoQty} DO · {reviewTotalLoadedQty} Loaded)</span>
+                    <span className="font-mono text-green-800">{reviewTotalWeightT.toFixed(2)} T</span>
                   </div>
                 </div>
 

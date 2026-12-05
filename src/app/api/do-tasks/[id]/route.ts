@@ -64,6 +64,16 @@ export async function GET(
           completed_at,
           sort_order,
           product:product_id ( id, product_code, name, unit, unit_weight )
+        ),
+        loading_task_submissions (
+          id,
+          submit_time,
+          remark,
+          loading_task_submission_products (
+            product_id,
+            quantity,
+            product:product_id ( product_code, name, unit, unit_weight )
+          )
         )
       `)
       .eq("id", taskId)

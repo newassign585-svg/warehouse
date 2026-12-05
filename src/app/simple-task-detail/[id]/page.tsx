@@ -43,24 +43,29 @@ interface TaskDetail {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function toIST(iso: string): Date {
-  return new Date(iso)
+  const ts = iso.includes("+") || iso.endsWith("Z") ? iso : `${iso}+05:30`
+  return new Date(ts)
 }
 
 function fmtDate(iso: string): string {
-  const d = new Date(iso + (iso.includes("T") ? "" : "T12:00:00"))
+  if (!iso) return "—"
+  const d = iso.includes("T") ? toIST(iso) : new Date(`${iso}T12:00:00+05:30`)
+  if (Number.isNaN(d.getTime())) return "—"
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
 }
 
 function fmtTime(iso: string): string {
-  const ts = iso.includes("+") || iso.endsWith("Z") ? iso : iso + "+05:30"
-  return new Date(ts).toLocaleTimeString("en-IN", {
+  if (!iso) return "—"
+  const d = toIST(iso)
+  if (Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleTimeString("en-IN", {
     hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata",
   })
 }
 
 function fmtDuration(start: string, end: string): string {
   const diff = Math.round((toIST(end).getTime() - toIST(start).getTime()) / 60000)
-  if (diff < 0) return "N/A"
+  if (Number.isNaN(diff) || diff < 0) return "N/A"
   const h = Math.floor(diff / 60)
   const m = diff % 60
   return h > 0 ? `${h}h ${m}m` : `${m}m`
@@ -85,7 +90,11 @@ function SimpleTaskDetailInner() {
 
   // back URL: preserve spectator state params (tab, date, shift) if present
   const spectatorParams = searchParams.toString()
-  const backHref = spectatorParams ? `/spectator?${spectatorParams}` : '/spectator'
+  const backHref = spectatorParams && !isLoadingSupervisor
+    ? `/spectator?${spectatorParams}`
+    : isLoadingSupervisor
+      ? "/dashboard?tab=completed"
+      : "/spectator"
   // active nav tab (default to tasks since we're viewing a task)
   const activeTab = (searchParams.get('tab') ?? 'tasks') as string
 
@@ -103,74 +112,84 @@ function SimpleTaskDetailInner() {
       try {
         setLoading(true)
 
-        // Fetch the loading_task with all relations
-        const { data: raw, error: fetchErr } = await supabase
-          .from("loading_tasks")
-          .select(`
-            id,
-            do_id,
-            description,
-            bay_number,
-            planned_start_time,
-            planned_end_time,
-            started_at,
-            completed_at,
-            task_type,
-            loading_date,
-            created_at,
-            supervisor_id,
-            do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
-            users:supervisor_id ( id, name ),
-            loading_task_products (
+        // Fetch via server API route so loading_task_products (started_at / completed_at) is always populated
+        let raw: Record<string, unknown> | null = null
+        const apiRes = await fetch(`/api/do-tasks/${id}`, { cache: "no-store" }).catch(() => null)
+        if (apiRes && apiRes.ok) {
+          const apiData = await apiRes.json()
+          raw = (apiData?.task as Record<string, unknown>) ?? null
+        }
+
+        if (!raw) {
+          const { data: fallbackRaw, error: fetchErr } = await supabase
+            .from("loading_tasks")
+            .select(`
               id,
-              product_id,
-              planned_quantity,
-              actual_quantity,
+              do_id,
+              description,
+              bay_number,
+              planned_start_time,
+              planned_end_time,
               started_at,
               completed_at,
-              sort_order,
-              product:product_id (
-                product_code,
-                name,
-                unit,
-                unit_weight
-              )
-            ),
-            loading_task_submissions (
-              id,
-              submit_time,
-              remark,
-              loading_task_submission_products (
+              task_type,
+              loading_date,
+              created_at,
+              supervisor_id,
+              do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
+              users:supervisor_id ( id, name ),
+              loading_task_products (
+                id,
                 product_id,
-                quantity,
+                planned_quantity,
+                actual_quantity,
+                started_at,
+                completed_at,
+                sort_order,
                 product:product_id (
                   product_code,
                   name,
                   unit,
                   unit_weight
                 )
+              ),
+              loading_task_submissions (
+                id,
+                submit_time,
+                remark,
+                loading_task_submission_products (
+                  product_id,
+                  quantity,
+                  product:product_id (
+                    product_code,
+                    name,
+                    unit,
+                    unit_weight
+                  )
+                )
+              ),
+              loading_task_assignments (
+                loader_id,
+                status,
+                loaders:loader_id ( id, name )
+              ),
+              loading_task_bopt_assignments (
+                bopt_id,
+                bopts:bopt_id ( id, name )
               )
-            ),
-            loading_task_assignments (
-              loader_id,
-              status,
-              loaders:loader_id ( id, name )
-            ),
-            loading_task_bopt_assignments (
-              bopt_id,
-              bopts:bopt_id ( id, name )
-            )
-          `)
-          .eq("id", Number(id))
-          .single()
+            `)
+            .eq("id", Number(id))
+            .single()
 
-        if (fetchErr || !raw) {
-          setError("Task not found.")
-          return
+          if (fetchErr || !fallbackRaw) {
+            setError("Task not found.")
+            return
+          }
+          raw = fallbackRaw as Record<string, unknown>
         }
 
         // Determine task type & DO number
-        const rawRec = raw as Record<string, unknown>
+        const rawRec = raw
         const desc = rawRec.description as string | null
         const doRaw = rawRec.do_master
         const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; physical_do_number?: string | null; vehicle_no?: string } | null
@@ -255,10 +274,10 @@ function SimpleTaskDetailInner() {
           if (b) bopts.push({ id: Number((b as Record<string, unknown>).id), name: String((b as Record<string, unknown>).name) })
         }
 
-        // Date/time breakdown
+        // Date/time breakdown (keep whole start/end timestamps so fmtDate formats in IST)
         const loadingDate = (raw as Record<string, unknown>).loading_date as string | null
-        const startDateStr = loadingDate ?? (startISO ? startISO.slice(0, 10) : "")
-        const endDateStr = endISO ? endISO.slice(0, 10) : startDateStr
+        const startDateStr = startISO || loadingDate || ""
+        const endDateStr = endISO || startDateStr
 
         // Store meta for edit/delete gating
         setCreatedAt((raw as Record<string, unknown>).created_at as string | null)
@@ -352,8 +371,8 @@ function SimpleTaskDetailInner() {
         </div>
 
         {/* ─── Body ───────────────────────────── */}
-        <div className="flex-1 overflow-y-auto pb-24">
-          <div className="w-full max-w-lg mx-auto px-3 py-4 space-y-2.5">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24">
+          <div className="w-full max-w-lg md:max-w-3xl mx-auto px-3 py-4 space-y-2.5">
 
             {loading && (
               <div className="flex flex-col items-center justify-center py-24 gap-3 text-gray-400">
@@ -398,7 +417,7 @@ function SimpleTaskDetailInner() {
                 <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
                   <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-2 flex items-center gap-1">
                     <Clock className={`h-3 w-3 ${accent === "orange" ? "text-orange-500" : "text-purple-500"}`} />
-                    {label} Date &amp; Time
+                    {label} Date &amp; Time <span className="text-[9px] font-bold text-gray-400">(IST)</span>
                   </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="bg-gray-50 rounded-lg px-3 py-2">
@@ -414,7 +433,7 @@ function SimpleTaskDetailInner() {
                   </div>
                 </div>
 
-                {/* ── Products ── */}
+                {/* ── Products Table (fixed viewport width — zero horizontal scroll, Start & End IST columns) ── */}
                 {task.products.length > 0 && (
                   <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                     <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
@@ -428,47 +447,76 @@ function SimpleTaskDetailInner() {
                         </span>
                       </div>
                     </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="bg-gray-50 border-b border-gray-100">
-                            <th className="text-left px-3 py-2 text-[10px] text-gray-400 font-semibold w-8">#</th>
-                            <th className="text-left px-2 py-2 text-[10px] text-gray-400 font-semibold">Product</th>
-                            <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Unit</th>
-                            <th className="text-center px-2 py-2 text-[10px] text-gray-400 font-semibold">Qty</th>
-                            <th className="text-right px-3 py-2 text-[10px] text-gray-400 font-semibold">Wt (T)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {task.products.map((p, i) => (
-                            <tr key={p.id} className="border-b border-gray-50 last:border-0">
-                              <td className="px-3 py-2 text-gray-400 text-[10px]">{i + 1}</td>
-                              <td className="px-2 py-2 max-w-[130px]">
-                                <p className="font-medium text-gray-800 truncate" title={p.productName || p.productCode}>{p.productName || p.productCode}</p>
-                                {p.productName && <p className="text-[10px] text-gray-400">{p.productCode}</p>}
-                                {p.startedAt && p.completedAt && (
-                                  <p className="text-[9px] text-emerald-700 font-medium mt-0.5">
-                                    {fmtTime(p.startedAt)} – {fmtTime(p.completedAt)} ({fmtDuration(p.startedAt, p.completedAt)})
-                                  </p>
+
+                    <table className="w-full table-fixed text-xs">
+                      <colgroup>
+                        <col />
+                        <col className="w-[58px] sm:w-[78px]" />
+                        <col className="w-[62px] sm:w-[82px]" />
+                        <col className="w-[46px] sm:w-[68px]" />
+                        <col className="w-[44px] sm:w-[62px]" />
+                      </colgroup>
+                      <thead>
+                        <tr className="bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500 font-semibold">
+                          <th className="text-left pl-3 pr-1 py-2">Product</th>
+                          <th className="text-center px-1 py-2">Start</th>
+                          <th className="text-center px-1 py-2">End</th>
+                          <th className="text-center px-1 py-2">Qty</th>
+                          <th className="text-right pl-1 pr-3 py-2">Wt(T)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {task.products.map((p, i) => {
+                          const wtTonnes = (p.total_weight / 1000).toFixed(2)
+                          return (
+                            <tr key={p.id} className="align-top">
+                              <td className="pl-3 pr-1 py-2.5 min-w-0">
+                                <p className="text-[11px] sm:text-xs font-semibold text-gray-900 break-words leading-snug">
+                                  <span className="text-gray-400 font-normal mr-1">{i + 1}.</span>
+                                  {p.productName || p.productCode}
+                                </p>
+                                {p.productName && p.productCode && (
+                                  <p className="text-[9px] text-gray-400 truncate mt-0.5">{p.productCode}</p>
                                 )}
                               </td>
-                              <td className="px-2 py-2 text-center text-gray-500">{p.unit || "—"}</td>
-                              <td className="px-2 py-2 text-center text-gray-700 font-semibold">{p.quantity}</td>
-                              <td className="px-3 py-2 text-right font-mono text-gray-700">{(() => { const v = p.total_weight / 1000; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
+                              <td className="px-1 py-2.5 text-center text-[10px] sm:text-[11px] font-medium text-gray-700 whitespace-nowrap tabular-nums">
+                                {p.startedAt ? fmtTime(p.startedAt) : "—"}
+                              </td>
+                              <td className="px-1 py-2.5 text-center text-[10px] sm:text-[11px] font-medium text-gray-700 whitespace-nowrap tabular-nums">
+                                <span>{p.completedAt ? fmtTime(p.completedAt) : "—"}</span>
+                                {p.startedAt && p.completedAt && (
+                                  <span className="block text-[9px] font-bold text-emerald-700 mt-0.5">
+                                    {fmtDuration(p.startedAt, p.completedAt)}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-1 py-2.5 text-center">
+                                <span className="block text-[11px] sm:text-xs font-bold text-gray-800 tabular-nums leading-tight">
+                                  {p.quantity}
+                                </span>
+                                <span className="block text-[9px] font-medium text-gray-400 uppercase mt-0.5 truncate">
+                                  {p.unit || "—"}
+                                </span>
+                              </td>
+                              <td className="pl-1 pr-3 py-2.5 text-right font-mono text-[11px] sm:text-xs font-semibold text-gray-800 tabular-nums whitespace-nowrap">
+                                {wtTonnes}
+                              </td>
                             </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr className={`border-t ${accentFoot}`}>
-                            <td colSpan={3} className="px-3 py-2 text-xs font-bold">Total</td>
-                            <td className="px-2 py-2 text-center font-bold">
-                              {task.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold">{(() => { const v = task.totalWeightTonnes; const [i, d] = v.toFixed(2).split("."); return `${i.padStart(2, "0")}.${d}`; })()}</td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className={`border-t text-[11px] sm:text-xs font-bold ${accentFoot}`}>
+                          <td colSpan={3} className="pl-3 pr-1 py-2.5">Total</td>
+                          <td className="px-1 py-2.5 text-center tabular-nums">
+                            {task.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
+                          </td>
+                          <td className="pl-1 pr-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {task.totalWeightTonnes.toFixed(2)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </div>
                 )}
 
