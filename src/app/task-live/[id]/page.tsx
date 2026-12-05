@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   ArrowLeft, ArrowRight, Truck, MapPin, Package, Users, HardHat, Play, Square,
-  CheckCircle, Clock, Loader2, AlertTriangle, RefreshCw, Info, Pencil, Pause, Calendar,
+  CheckCircle, Clock, Loader2, AlertTriangle, RefreshCw, Info, Pencil, Pause,
   Zap, Plus,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -21,6 +21,8 @@ import {
   getTaskVehicleNo,
   formatShortTimeIST,
   formatElapsedSince,
+  getDoLiveStage,
+  getDoStageStyle,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
@@ -232,6 +234,8 @@ function TaskLiveContent() {
 
   const isUnload = task?.task_type === "unloading"
   const opVerb = isUnload ? "Unloading" : "Loading"
+  const liveStage = task ? getDoLiveStage(task) : "pending"
+  const stageStyle = getDoStageStyle(liveStage, task?.task_type ?? "loading")
   const activeProduct = task?.loading_task_products.find((p) => p.status === "in_progress") ?? null
   const doneCount = task?.loading_task_products.filter((p) => p.status === "completed").length ?? 0
   const totalCount = task?.loading_task_products.length ?? 0
@@ -293,16 +297,10 @@ function TaskLiveContent() {
             {step === "review" ? "Review Dispatch Order" : `${opVerb} Execution`}
           </h1>
           {step === "execution" && task && (
-            <Badge
-              className={
-                task.status === "in_progress"
-                  ? "bg-green-600 text-white border-0 font-bold text-[11px] px-2.5"
-                  : task.status === "completed"
-                    ? "bg-green-100 text-green-700 border-0"
-                    : "bg-amber-100 text-amber-800 border-0"
-              }
-            >
-              {task.status === "in_progress" ? "LIVE" : task.status === "completed" ? "Done" : "READY"}
+            <Badge className={`${stageStyle.pillClass} border-0 font-bold text-[11px] px-2.5 flex items-center gap-1`}>
+              {liveStage === "active" && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
+              {liveStage === "paused" && <Pause className="h-3 w-3" />}
+              {liveStage === "active" ? "LIVE" : stageStyle.label}
             </Badge>
           )}
           {step === "execution" && (
@@ -319,7 +317,7 @@ function TaskLiveContent() {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto pb-28 md:pb-8">
-          <div className="w-full max-w-lg mx-auto px-3 py-3 space-y-3">
+          <div className="w-full max-w-lg md:max-w-6xl mx-auto px-3 md:px-6 py-3 md:py-5 space-y-3 md:space-y-4">
             {/* ══ ACTIVE JOBS TOP TAB SWITCHER (1-tap switch between trucks) ══ */}
             {step === "execution" && tabJobs.length > 0 && (
               <div className="space-y-1.5">
@@ -339,41 +337,38 @@ function TaskLiveContent() {
                 <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                   {tabJobs.map((job) => {
                     const isSelected = String(job.id) === activeTaskId
-                    const isLiveJob = job.status === "in_progress"
+                    const jobStage = getDoLiveStage(job)
+                    const jobStyle = getDoStageStyle(jobStage, job.task_type)
                     const jobDone = job.loading_task_products.filter((p) => p.status === "completed").length
                     const jobTotal = job.loading_task_products.length
-                    const hasActiveProd = job.loading_task_products.some((p) => p.status === "in_progress")
                     return (
                       <button
                         key={job.id}
                         type="button"
                         onClick={() => handleSwitchJob(job.id)}
-                        className={`flex-shrink-0 min-w-[138px] text-left rounded-xl px-3 py-2 border transition-all ${
+                        className={`flex-shrink-0 min-w-[144px] text-left rounded-xl px-3 py-2 border transition-all ${
                           isSelected
-                            ? "bg-purple-50 border-purple-500 ring-2 ring-purple-100 shadow-sm"
-                            : "bg-white border-gray-200 hover:border-gray-300"
+                            ? `${jobStyle.cardBgClass} ${jobStyle.borderClass} ring-2 ring-purple-100 shadow-sm`
+                            : `bg-white ${jobStyle.borderClass} hover:shadow-sm`
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`text-xs font-bold ${isSelected ? "text-purple-900" : "text-gray-800"}`}>
+                          <span className="text-xs font-bold text-gray-900">
                             Bay {String(job.bay_number ?? "—").padStart(2, "0")}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold">
-                            <span
-                              className={`h-2 w-2 rounded-full ${
-                                hasActiveProd
-                                  ? "bg-emerald-500 animate-pulse"
-                                  : isLiveJob
-                                    ? "bg-purple-500"
-                                    : "bg-amber-400"
-                              }`}
-                            />
-                            <span className="text-gray-500">{jobDone}/{jobTotal}</span>
+                          <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${jobStyle.softBadgeClass}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${jobStyle.dotClass}`} />
+                            {jobStyle.label}
                           </span>
                         </div>
-                        <p className={`text-[11px] font-semibold truncate mt-0.5 ${isSelected ? "text-purple-700" : "text-gray-500"}`}>
-                          {getTaskVehicleNo(job)}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-1">
+                          <p className="text-[11px] font-semibold truncate text-gray-700">
+                            {getTaskVehicleNo(job)}
+                          </p>
+                          <span className="text-[10px] text-gray-400 font-semibold flex-shrink-0">
+                            {jobDone}/{jobTotal}
+                          </span>
+                        </div>
                       </button>
                     )
                   })}
@@ -399,41 +394,29 @@ function TaskLiveContent() {
 
             {/* ══ SCREEN 3: LOADING EXECUTION ═════════════════════════════════ */}
             {!loading && task && step === "execution" && (
-              <>
+              <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
+                <div className="space-y-3 lg:col-span-5 lg:sticky lg:top-20">
                 {/* Summary Banner */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-                  <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 space-y-1.5">
+                  <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 space-y-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-purple-600" />
+                      <div className="flex items-center gap-2">
+                        <Truck className="h-4 w-4 text-purple-600" />
                         <span className="text-sm font-bold text-gray-900">
-                          DO: {task.do_master?.do_number || `#${task.id}`}
+                          {getTaskVehicleNo(task)}
                         </span>
                       </div>
-                      {task.do_master?.physical_do_number && (
-                        <span className="text-[11px] font-semibold text-purple-700 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
-                          Physical: {task.do_master.physical_do_number}
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="flex items-center gap-1 font-semibold text-purple-800 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
+                          <MapPin className="h-3 w-3 text-purple-600" />
+                          Bay {String(task.bay_number ?? "—").padStart(2, "0")}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 text-xs text-gray-700 flex-wrap">
-                      <span className="flex items-center gap-1 font-semibold">
-                        <Truck className="h-3.5 w-3.5 text-purple-600" />
-                        {getTaskVehicleNo(task)}
-                      </span>
-                      <span className="text-gray-300">|</span>
-                      <span className="flex items-center gap-1 font-semibold">
-                        <MapPin className="h-3.5 w-3.5 text-purple-600" />
-                        Bay {String(task.bay_number ?? "—").padStart(2, "0")}
-                      </span>
-                      {task.started_at && (
-                        <>
-                          <span className="text-gray-300">|</span>
+                        {task.started_at && (
                           <span className="font-mono font-bold text-purple-700">
                             {formatElapsedSince(task.started_at, nowMs, task.completed_at)}
                           </span>
-                        </>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -463,13 +446,72 @@ function TaskLiveContent() {
                     <div className="text-xs text-amber-900">
                       <p className="font-semibold">Bay {task.bay_number} is currently busy</p>
                       <p className="text-amber-700 mt-0.5">
-                        {bayOccupiedBy.do_number ? `DO ${bayOccupiedBy.do_number}` : "Another task"} (
-                        {bayOccupiedBy.vehicle_no || "Vehicle"}) is active on this bay. Complete it before starting here.
+                        {bayOccupiedBy.vehicle_no || "Another task"} is active on this bay. Complete it before starting here.
                       </p>
                     </div>
                   </div>
                 )}
 
+                {/* Stage Status Banner (Pending / Paused) */}
+                {liveStage === "pending" && !bayOccupiedBy && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs text-blue-900">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-blue-500" />
+                      Pending — tap Start {opVerb} on any product below to begin
+                    </span>
+                  </div>
+                )}
+
+                {liveStage === "paused" && (
+                  <div className="bg-orange-50 border border-orange-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs text-orange-900">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <Pause className="h-3.5 w-3.5 text-orange-600" />
+                      {allProductsDone
+                        ? "All products stopped — tap Next: Review Dispatch Order"
+                        : "Paused — tap Start on the next product to resume"}
+                    </span>
+                  </div>
+                )}
+
+                {/* Desktop Total Weight & Next Step CTA (shown in left panel on lg+) */}
+                <div className="hidden lg:block">
+                  {task.status !== "completed" ? (
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3 shadow-sm">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 text-gray-600 font-medium">
+                          <Package className="h-3.5 w-3.5 text-gray-400" />
+                          Total Loaded Weight
+                        </span>
+                        <span className="font-bold text-gray-900">
+                          {totalLoadedWeightT.toFixed(2)} T / {totalPlannedWeightT.toFixed(2)} T
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => setStep("review")}
+                        disabled={!allProductsDone || busyAction !== null}
+                        className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-xl disabled:opacity-50"
+                      >
+                        <span>Next: Review Dispatch Order</span>
+                        <ArrowRight className="h-4 w-4 ml-2" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
+                      <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
+                      <p className="text-sm font-bold text-green-900">DO Completed</p>
+                      <Link href={`/simple-task-detail/${task.id}`}>
+                        <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
+                          View Final Summary
+                        </Button>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+                </div>
+
+                {/* Right Column (Desktop): Products Execution List */}
+                <div className="space-y-3 lg:col-span-7">
                 {/* Progress Header */}
                 <div className="space-y-1.5 px-0.5">
                   <div className="flex items-center justify-between text-xs">
@@ -623,7 +665,8 @@ function TaskLiveContent() {
                   })}
                 </div>
 
-                {/* Bottom Total Weight & Next Step CTA */}
+                {/* Mobile Bottom Total Weight & Next Step CTA */}
+                <div className="lg:hidden">
                 {task.status !== "completed" ? (
                   <div className="bg-white border border-gray-200 rounded-xl p-3.5 space-y-2.5 shadow-sm">
                     <div className="flex items-center justify-between text-xs">
@@ -656,26 +699,24 @@ function TaskLiveContent() {
                     </Link>
                   </div>
                 )}
-              </>
+                </div>
+                </div>
+              </div>
             )}
 
             {/* ══ SCREEN 4: REVIEW DISPATCH ORDER (ONLY QUANTITY EDITABLE) ════ */}
             {!loading && task && step === "review" && (
-              <>
+              <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
+                <div className="space-y-3 lg:col-span-5 lg:sticky lg:top-20">
                 {/* Read-only DO Summary */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
                   <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-purple-600" />
+                      <Truck className="h-3.5 w-3.5 text-purple-600" />
                       <span className="text-sm font-bold text-gray-900">
-                        DO: {task.do_master?.do_number || `#${task.id}`}
+                        Dispatch Order Summary
                       </span>
                     </div>
-                    {task.do_master?.physical_do_number && (
-                      <span className="text-[11px] font-semibold text-purple-700 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
-                        {task.do_master.physical_do_number}
-                      </span>
-                    )}
                   </div>
 
                   <div className="px-3.5 py-2.5 divide-y divide-gray-50 text-xs">
@@ -702,6 +743,42 @@ function TaskLiveContent() {
                   </div>
                 </div>
 
+                {/* Desktop Confirm & Submit / Edit panel */}
+                <div className="hidden lg:block space-y-3">
+                  <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 flex items-start gap-2 text-xs text-purple-900">
+                    <Info className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
+                    <p>You can edit the <strong>Loaded Qty</strong> on the right if required. Weight is calculated automatically.</p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleConfirmSubmit}
+                    disabled={busyAction !== null}
+                    className="w-full h-11 bg-green-600 hover:bg-green-700 text-white font-semibold text-sm rounded-xl"
+                  >
+                    {busyAction === "complete-task" ? (
+                      <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Submitting DO…</>
+                    ) : (
+                      <><CheckCircle className="h-4 w-4 mr-2" /> Confirm &amp; Submit DO</>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditingQty(true)
+                      firstQtyInputRef.current?.focus()
+                      firstQtyInputRef.current?.select()
+                    }}
+                    disabled={busyAction !== null}
+                    className="w-full h-10 text-sm font-semibold rounded-xl border-gray-300 text-gray-700"
+                  >
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit Loaded Qty
+                  </Button>
+                </div>
+                </div>
+
+                {/* Right Column (Desktop): Editable Product-wise Details */}
+                <div className="space-y-3 lg:col-span-7">
                 {/* Product-wise Details (ONLY Loaded Qty is editable) */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
                   <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
@@ -767,6 +844,8 @@ function TaskLiveContent() {
                   </div>
                 </div>
 
+                {/* Mobile Info Hint & Submit Buttons */}
+                <div className="lg:hidden space-y-2.5">
                 {/* Info Hint */}
                 <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 flex items-start gap-2 text-xs text-purple-900">
                   <Info className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
@@ -801,7 +880,9 @@ function TaskLiveContent() {
                     <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
                   </Button>
                 </div>
-              </>
+                </div>
+                </div>
+              </div>
             )}
           </div>
         </div>

@@ -1,5 +1,5 @@
 "use client"
-import { Bell, Calendar, Package, Truck, Play, KeyRound } from "lucide-react"
+import { Bell, Calendar, Package, Truck, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import Link from "next/link"
+import Image from "next/image"
 import { useUser } from "@/lib/user-context"
 import { useEffect, useState } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -101,27 +102,44 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
   return (
     <div className="flex items-center justify-between px-3 py-2 bg-white border-b border-gray-200">
 
-      {/* Left - Profile avatar */}
-      <Link
-        href="/profile"
-        className="flex items-center gap-2 group"
-        title="My Profile / Change Password"
-      >
-        <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
-          {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
-        </div>
-      </Link>
+      {/* Left - Profile avatar (hidden under mobile hamburger spacer for Loading Supervisor) */}
+      {!isWareHouseIncharge && !isViewer ? (
+        <>
+          <div className="md:hidden w-9 h-8 flex-shrink-0" />
+          <Link
+            href="/profile"
+            className="hidden md:flex items-center gap-2 group"
+            title="My Profile / Change Password"
+          >
+            <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
+              {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
+            </div>
+          </Link>
+        </>
+      ) : (
+        <Link
+          href="/profile"
+          className="flex items-center gap-2 group"
+          title="My Profile / Change Password"
+        >
+          <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
+            {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
+          </div>
+        </Link>
+      )}
 
-      {/* Center - Compact Title */}
-      <div className="flex-1 text-center">
-        <h1 className="text-base font-semibold text-gray-900">
-          {isWareHouseIncharge 
-            ? "Warehouse Control"
-            : isViewer 
-              ? "Spectator Dashboard"
-              : "Loading Dashboard"
-          }
-        </h1>
+      {/* Center - Brand / Title */}
+      <div className="flex-1 flex items-center justify-center">
+        {isWareHouseIncharge ? (
+          <h1 className="text-base font-semibold text-gray-900">Warehouse Control</h1>
+        ) : isViewer ? (
+          <h1 className="text-base font-semibold text-gray-900">Spectator Dashboard</h1>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Image src="/icon.png" alt="DockFlow" width={24} height={24} className="object-contain rounded" />
+            <span className="text-base font-extrabold text-gray-900 tracking-tight">DockFlow</span>
+          </div>
+        )}
       </div>
 
       {/* Right - Compact Notification */}

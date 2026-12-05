@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import {
   LogOut, LayoutDashboard, TrendingUp, User, Plus,
   Menu, X, Database, KeyRound, ChevronRight,
-  ShieldCheck
+  ShieldCheck, FileText,
 } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 
@@ -36,6 +36,9 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   // ── Active item detection ─────────────────────────────────────────────────
   const getActiveItem = () => {
+    if (pathname.startsWith("/simple-loading-task"))     return "new-loading"
+    if (pathname.startsWith("/simple-unloading-task"))   return "new-unloading"
+    if (pathname.startsWith("/supervisor-daily-report")) return "daily-report"
     if (pathname.startsWith("/dashboard"))  return "dashboard"
     if (pathname.startsWith("/spectator"))  return "spectator"
     if (pathname.includes("/performance")) return "performance"
@@ -82,8 +85,9 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   // ── Nav items per role ────────────────────────────────────────────────────
   const loadingSupervisorItems = [
-    { id: "dashboard",   label: "Loading Dashboard", icon: LayoutDashboard, href: getDashboardUrl(), isLink: true },
-    { id: "performance", label: "My Performance",    icon: TrendingUp,      href: "/performance",    isLink: true },
+    { id: "dashboard",    label: "Workspace",       icon: LayoutDashboard, href: getDashboardUrl(),         isLink: true },
+    { id: "daily-report", label: "Daily Report",    icon: FileText,        href: "/supervisor-daily-report", isLink: true },
+    { id: "performance",  label: "My Performance",  icon: TrendingUp,      href: "/performance",            isLink: true },
     profileItem,
   ]
 

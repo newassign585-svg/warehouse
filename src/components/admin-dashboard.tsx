@@ -303,7 +303,7 @@ function AdminDashboardContent() {
 
                 {/* Content */}
                 <div className="w-full min-w-0">
-                  {activeTab === "live" && <LiveBaysBoard />}
+                  {activeTab === "live" && <LiveBaysBoard defaultShowAllBays />}
                   {activeTab === "dos" && <AdminOperationsView dateFilter={dateFilter} />}
                   {activeTab === "supervisors" && <SupervisorTable dateFilter={dateFilter} searchQuery="" />}
                   {activeTab === "bays" && <BayTable dateFilter={dateFilter} searchQuery="" />}

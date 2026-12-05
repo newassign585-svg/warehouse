@@ -4,10 +4,10 @@ import type React from "react"
 import { useState, useEffect, useCallback } from "react"
 import {
   ArrowLeft, X, Plus, Users, Truck, Package, Trash2, MapPin, HardHat,
-  ChevronDown, ChevronUp, Search, FileText, Play, Building2,
+  ChevronDown, ChevronUp, Search, Play, Building2,
 } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -99,14 +99,18 @@ export default function CreateLiveDoForm({
 }) {
   const { user, isLoading: authLoading } = useUser()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const initialBayParam = searchParams.get("bay") ?? ""
+  const validInitialBay =
+    /^\d+$/.test(initialBayParam) && Number(initialBayParam) >= 1 && Number(initialBayParam) <= 12
+      ? String(Number(initialBayParam))
+      : ""
   const supabase = createClientComponentClient()
 
   const [taskType, setTaskType] = useState<"loading" | "unloading">(initialTaskType)
-  const [autoDoNumber, setAutoDoNumber] = useState("")
-  const [physicalDoNumber, setPhysicalDoNumber] = useState("")
   const [vehicleNo, setVehicleNo] = useState("")
   const [vehicleError, setVehicleError] = useState("")
-  const [bayNumber, setBayNumber] = useState("")
+  const [bayNumber, setBayNumber] = useState(validInitialBay)
   const [busyBays, setBusyBays] = useState<Record<string, string>>({})
 
   // Optional Client & Transporter
@@ -159,7 +163,7 @@ export default function CreateLiveDoForm({
     setLoadersLoading(true)
     setBoptsLoading(true)
 
-    const [prodRes, loaderRes, boptRes, clientRes, transpRes, activeBayRes, nextNumRes] = await Promise.all([
+    const [prodRes, loaderRes, boptRes, clientRes, transpRes, activeBayRes] = await Promise.all([
       supabase.from("product").select("product_code, name, unit, unit_weight").order("name"),
       supabase
         .from("loaders")
@@ -173,16 +177,9 @@ export default function CreateLiveDoForm({
       supabase.from("transporter").select("id, name").order("name"),
       supabase
         .from("loading_tasks")
-        .select("bay_number, do_master:do_id ( do_number )")
+        .select("bay_number, description, do_master:do_id ( vehicle_no )")
         .eq("status", "in_progress"),
-      fetch("/api/do-tasks/next-number", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
     ])
-
-    if (nextNumRes?.autoDoNumber) {
-      setAutoDoNumber(nextNumRes.autoDoNumber)
-    }
 
     if (!prodRes.error && prodRes.data) {
       setProductOptions(
@@ -204,11 +201,12 @@ export default function CreateLiveDoForm({
       const map: Record<string, string> = {}
       for (const row of activeBayRes.data as Array<{
         bay_number: string | null
-        do_master: { do_number?: string } | { do_number?: string }[] | null
+        description: string | null
+        do_master: { vehicle_no?: string | null } | { vehicle_no?: string | null }[] | null
       }>) {
         if (!row.bay_number) continue
         const doObj = Array.isArray(row.do_master) ? row.do_master[0] : row.do_master
-        map[row.bay_number] = doObj?.do_number || "Active"
+        map[row.bay_number] = doObj?.vehicle_no || row.description?.replace(/^UNLOADING:/, "") || "Active"
       }
       setBusyBays(map)
     }
@@ -293,8 +291,6 @@ export default function CreateLiveDoForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          doNumber: autoDoNumber || undefined,
-          physicalDoNumber: physicalDoNumber.trim() || null,
           taskType,
           vehicleNo: cleanVehicle,
           bayNumber,
@@ -315,7 +311,7 @@ export default function CreateLiveDoForm({
         throw new Error(data.error || "Failed to create DO")
       }
 
-      toast.success(`DO ${autoDoNumber || "created"}!`, {
+      toast.success("DO created!", {
         description: "Now start loading each product from the execution screen.",
       })
       router.push(`/task-live/${data.taskId}`)
@@ -351,8 +347,10 @@ export default function CreateLiveDoForm({
 
         {/* Form */}
         <div className="flex-1 overflow-y-auto pb-24 md:pb-8">
-          <div className="w-full max-w-lg mx-auto px-3 py-3">
-            <form onSubmit={handleSubmit} className="space-y-2.5">
+          <div className="w-full max-w-lg md:max-w-5xl mx-auto px-3 md:px-6 py-3 md:py-6">
+            <form onSubmit={handleSubmit} className="space-y-2.5 md:space-y-0 md:grid md:grid-cols-12 md:gap-5 md:items-start">
+              {/* Left Column (Desktop): Operation Type + DO Details + Client + Products */}
+              <div className="space-y-2.5 md:space-y-3 md:col-span-7">
               {/* Operation Type Switcher */}
               <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-lg">
                 <button
@@ -379,34 +377,8 @@ export default function CreateLiveDoForm({
                 </button>
               </div>
 
-              {/* Row 1: Auto DO Number + Physical DO No. + Vehicle + Bay */}
+              {/* Row 1: Vehicle + Bay */}
               <div className="bg-white border border-gray-200 rounded-lg p-3 space-y-2.5">
-                <div>
-                  <Label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
-                    <FileText className="h-3 w-3 text-gray-400" /> Auto DO Number
-                  </Label>
-                  <div className="h-9 px-3 rounded-md bg-amber-50/70 border border-amber-200 flex items-center justify-between">
-                    <span className="text-sm font-bold text-gray-900 font-mono">
-                      {autoDoNumber || "Generating…"}
-                    </span>
-                    <span className="text-[10px] font-medium text-amber-700">Auto</span>
-                  </div>
-                </div>
-
-                <div>
-                  <Label htmlFor="physicalDoNumber" className="text-xs font-medium text-gray-600 mb-1 block">
-                    Physical DO No. (Optional)
-                  </Label>
-                  <Input
-                    id="physicalDoNumber"
-                    value={physicalDoNumber}
-                    onChange={(e) => setPhysicalDoNumber(e.target.value)}
-                    placeholder="e.g. DO-7843"
-                    disabled={isSubmitting}
-                    className="h-9 text-sm"
-                  />
-                </div>
-
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
@@ -614,7 +586,10 @@ export default function CreateLiveDoForm({
                   <Plus className="h-3.5 w-3.5 mr-1" /> Add Product
                 </Button>
               </Section>
+              </div>
 
+              {/* Right Column (Desktop): Loaders + BOPT + Summary & Submit */}
+              <div className="space-y-2.5 md:space-y-3 md:col-span-5 md:sticky md:top-20">
               {/* Loaders */}
               <Section
                 title="Loaders *"
@@ -811,6 +786,25 @@ export default function CreateLiveDoForm({
                 )}
               </Section>
 
+              {/* Desktop Live DO Summary */}
+              <div className="hidden md:block bg-white border border-gray-200 rounded-lg p-3.5 space-y-2 text-xs">
+                <p className="font-bold text-gray-800">Dispatch Summary</p>
+                <div className="grid grid-cols-2 gap-y-1.5 text-gray-600">
+                  <span>Operation:</span>
+                  <span className="font-semibold text-gray-900 text-right">{isUnload ? "Unloading DO" : "Loading DO"}</span>
+                  <span>Bay / Vehicle:</span>
+                  <span className="font-semibold text-gray-900 text-right">
+                    {bayNumber ? `Bay ${bayNumber}` : "—"} · {vehicleNo || "—"}
+                  </span>
+                  <span>Total Weight:</span>
+                  <span className="font-bold text-purple-700 text-right">{totalWeightTonnes.toFixed(2)} T</span>
+                  <span>Team:</span>
+                  <span className="font-semibold text-gray-900 text-right">
+                    {selectedLoaders.length} Loaders · {selectedBopts.length} BOPT
+                  </span>
+                </div>
+              </div>
+
               {/* Actions */}
               <div className="flex gap-2 pt-1">
                 <Button
@@ -838,6 +832,7 @@ export default function CreateLiveDoForm({
                     </span>
                   )}
                 </Button>
+              </div>
               </div>
             </form>
           </div>

@@ -1,5 +1,98 @@
 export type LiveTaskStatus = "planned" | "in_progress" | "completed"
 export type LiveProductStatus = "pending" | "in_progress" | "completed"
+export type DoLiveStage = "pending" | "active" | "paused" | "completed"
+
+export function getDoLiveStage(task: {
+  status: LiveTaskStatus | string
+  loading_task_products?: Array<{ status: LiveProductStatus | string }>
+}): DoLiveStage {
+  if (task.status === "completed") return "completed"
+  const products = task.loading_task_products ?? []
+  if (products.some((p) => p.status === "in_progress")) return "active"
+  if (task.status === "in_progress" || products.some((p) => p.status === "completed")) {
+    return "paused"
+  }
+  return "pending"
+}
+
+export interface StageStyle {
+  stage: DoLiveStage
+  label: string
+  pillClass: string
+  softBadgeClass: string
+  borderClass: string
+  cardBgClass: string
+  dotClass: string
+  progressBarClass: string
+}
+
+export function getDoStageStyle(
+  stage: DoLiveStage,
+  taskType: "loading" | "unloading" = "loading",
+): StageStyle {
+  if (stage === "active") {
+    if (taskType === "unloading") {
+      return {
+        stage,
+        label: "Unloading",
+        pillClass: "bg-purple-600 text-white",
+        softBadgeClass: "bg-purple-100 text-purple-800 border-purple-200",
+        borderClass: "border-purple-400",
+        cardBgClass: "bg-purple-50/40",
+        dotClass: "bg-purple-500 animate-pulse",
+        progressBarClass: "bg-purple-600",
+      }
+    }
+    return {
+      stage,
+      label: "Loading",
+      pillClass: "bg-emerald-600 text-white",
+      softBadgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      borderClass: "border-emerald-400",
+      cardBgClass: "bg-emerald-50/40",
+      dotClass: "bg-emerald-500 animate-pulse",
+      progressBarClass: "bg-emerald-600",
+    }
+  }
+
+  if (stage === "paused") {
+    return {
+      stage,
+      label: "Paused",
+      pillClass: "bg-orange-500 text-white",
+      softBadgeClass: "bg-orange-100 text-orange-800 border-orange-200",
+      borderClass: "border-orange-300",
+      cardBgClass: "bg-orange-50/40",
+      dotClass: "bg-orange-500",
+      progressBarClass: "bg-orange-500",
+    }
+  }
+
+  if (stage === "completed") {
+    return {
+      stage,
+      label: "Completed",
+      pillClass: "bg-violet-600 text-white",
+      softBadgeClass: "bg-violet-100 text-violet-800 border-violet-200",
+      borderClass: "border-violet-300",
+      cardBgClass: "bg-violet-50/30",
+      dotClass: "bg-violet-600",
+      progressBarClass: "bg-violet-600",
+    }
+  }
+
+  // pending
+  return {
+    stage: "pending",
+    label: "Pending",
+    pillClass: "bg-blue-600 text-white",
+    softBadgeClass: "bg-blue-100 text-blue-800 border-blue-200",
+    borderClass: "border-blue-300",
+    cardBgClass: "bg-blue-50/30",
+    dotClass: "bg-blue-500",
+    progressBarClass: "bg-blue-500",
+  }
+}
 
 export interface LiveDoProductItem {
   id: number

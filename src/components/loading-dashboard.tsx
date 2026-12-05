@@ -12,6 +12,7 @@ import PWAInstallPrompt from "@/components/pwa-install-prompt"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 import LiveBaysBoard from "@/components/live-bays-board"
+import LoadingSupervisorDesktop from "@/components/loading-supervisor-desktop"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -31,9 +32,10 @@ import {
   MapPin,
   Truck,
   ChevronRight,
-  Zap
+  Zap,
+  Layers,
 } from "lucide-react"
-import { useState, useEffect, Suspense } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,6 +47,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS, fetchSimpleLoadingTasks } from "@/utils/loading-data-fetcher"
 import type { SimpleLoadingTaskSummary } from "@/utils/loading-data-fetcher"
+import {
+  getDoLiveStage,
+  getDoStageStyle,
+  getTaskVehicleNo,
+  normalizeLiveDoTask,
+  type LiveDoTask,
+} from "@/types/live-do-types"
 import type { DatabaseRecord } from "@/types/database-schema"
 
 type Notification = {
@@ -108,6 +117,8 @@ function LoadingDashboardContent() {
   const [searchQuery, setSearchQuery] = useState("")
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [simpleTasks, setSimpleTasks] = useState<SimpleLoadingTaskSummary[]>([])
+  const [myLiveJobs, setMyLiveJobs] = useState<LiveDoTask[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
     totalDOs: 0,
     assignedDOs: 0,
@@ -131,6 +142,37 @@ function LoadingDashboardContent() {
     // Use operational date (accounts for midnight–4 AM IST belonging to previous date)
     return getCurrentOperationalDate()
   })
+
+  const fetchMyLiveJobs = useCallback(async () => {
+    if (isWareHouseIncharge || isViewer) return
+    try {
+      const res = await fetch("/api/do-tasks?status=planned,in_progress&mine=true", { cache: "no-store" })
+      if (!res.ok) return
+      const data = await res.json()
+      setMyLiveJobs(((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask))
+    } catch (err) {
+      console.error("Error fetching live supervisor DO jobs:", err)
+    }
+  }, [isWareHouseIncharge, isViewer])
+
+  // Tick timer + live DO job sync for loading supervisors
+  useEffect(() => {
+    if (isWareHouseIncharge || isViewer) return
+    const timer = setInterval(() => setNowMs(Date.now()), 1000)
+    fetchMyLiveJobs()
+    const poll = setInterval(fetchMyLiveJobs, 20000)
+    const channel = supabase
+      .channel("supervisor-dashboard-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, fetchMyLiveJobs)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, fetchMyLiveJobs)
+      .subscribe()
+
+    return () => {
+      clearInterval(timer)
+      clearInterval(poll)
+      supabase.removeChannel(channel)
+    }
+  }, [isWareHouseIncharge, isViewer, fetchMyLiveJobs, supabase])
 
   // Fetch simple loading tasks for loading supervisors
   useEffect(() => {
@@ -485,14 +527,26 @@ function LoadingDashboardContent() {
         )
       : tasks
 
-    const liveTasks = filtered.filter((t) => t.status === "in_progress")
-    const plannedTasks = filtered.filter((t) => t.status === "planned")
     const completedTasks = filtered.filter((t) => t.status === "completed")
 
     const totalDispatchedT = tasks
       .filter((t) => t.status === "completed")
       .reduce((sum, t) => sum + (parseFloat(t.weight ?? "0") || 0), 0)
-    const activeBaySet = new Set(tasks.filter((t) => t.status === "in_progress" && t.bay_number).map((t) => t.bay_number))
+
+    const liveJobsFiltered = q
+      ? myLiveJobs.filter(
+          (j) =>
+            getTaskVehicleNo(j).toLowerCase().includes(q) ||
+            (j.do_master?.do_number ?? "").toLowerCase().includes(q) ||
+            (j.bay_number ?? "").toLowerCase().includes(q),
+        )
+      : myLiveJobs
+
+    const activeBaySet = new Set(myLiveJobs.filter((j) => j.status === "in_progress" && j.bay_number).map((j) => j.bay_number))
+    const inProgressCount = myLiveJobs.filter((j) => j.status === "in_progress").length
+    const readyCount = myLiveJobs.filter((j) => j.status === "planned").length
+    const firstInProgress = myLiveJobs.find((j) => j.status === "in_progress")
+    const firstReady = myLiveJobs.find((j) => j.status === "planned")
 
     const istHour = Number(
       new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }),
@@ -502,59 +556,62 @@ function LoadingDashboardContent() {
     const showHero = activeTab !== "completed" && activeTab !== "dos"
     const showCompleted = activeTab === "completed"
 
-    const activeAndReadyJobs = [...liveTasks, ...plannedTasks]
-
     return (
-      <div className="p-4 space-y-5 max-w-2xl mx-auto">
+      <div className="p-4 space-y-4 max-w-2xl mx-auto">
         {showHero && (
           <div className="space-y-4">
             {/* Greeting */}
-            <div>
-              <h2 className="text-lg font-bold text-gray-900">
-                {greeting}, {user?.name || "Supervisor"}
-              </h2>
-              <p className="text-xs text-gray-500">Loading Supervisor</p>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-extrabold text-gray-900 leading-tight">
+                  {greeting}, {user?.name || "Supervisor"}
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">Loading Supervisor</p>
+              </div>
+              <span className="text-[11px] font-semibold bg-white border border-gray-200 text-gray-600 px-2.5 py-1 rounded-full flex-shrink-0">
+                {selectedDate ? format(new Date(`${selectedDate}T12:00:00`), "dd MMM") : "Today"}
+              </span>
             </div>
 
-            {/* 1-Tap Active Jobs Quick Switcher */}
-            {activeAndReadyJobs.length > 0 && (
+            {/* 1-Tap Active Jobs Quick Toggle Strip (for multi-truck loading) */}
+            {liveJobsFiltered.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
                     <Zap className="h-3.5 w-3.5 text-purple-600" />
-                    Active Jobs ({activeAndReadyJobs.length})
+                    Active Jobs ({liveJobsFiltered.length})
                   </span>
                   <span className="text-[10px] text-gray-400">1-tap switch</span>
                 </div>
                 <div className="flex gap-2 overflow-x-auto pb-1">
-                  {activeAndReadyJobs.map((job) => {
-                    const isLiveJob = job.status === "in_progress"
+                  {liveJobsFiltered.map((job) => {
+                    const stage = getDoLiveStage(job)
+                    const style = getDoStageStyle(stage, job.task_type)
+                    const doneProds = job.loading_task_products.filter((p) => p.status === "completed").length
+                    const totalProds = job.loading_task_products.length
                     return (
                       <Link
                         key={job.id}
                         href={`/task-live/${job.id}`}
-                        className={`flex-shrink-0 min-w-[140px] rounded-xl px-3 py-2 border transition-all ${
-                          isLiveJob
-                            ? "bg-purple-50 border-purple-300 hover:border-purple-500"
-                            : "bg-white border-amber-200 hover:border-amber-400"
-                        }`}
+                        className={`flex-shrink-0 min-w-[150px] rounded-xl px-3 py-2 border transition-all ${style.cardBgClass} ${style.borderClass} hover:shadow-sm`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-gray-900">
                             Bay {String(job.bay_number ?? "—").padStart(2, "0")}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500">
-                            <span
-                              className={`h-2 w-2 rounded-full ${
-                                isLiveJob ? "bg-emerald-500 animate-pulse" : "bg-amber-400"
-                              }`}
-                            />
-                            {job.products_done_count}/{job.products_count}
+                          <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${style.softBadgeClass}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} />
+                            {style.label}
                           </span>
                         </div>
-                        <p className="text-[11px] font-semibold text-purple-700 truncate mt-0.5">
-                          {job.vehicle_no || job.do_number || `DO #${job.id}`}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-1">
+                          <p className="text-[11px] font-semibold text-gray-800 truncate">
+                            {getTaskVehicleNo(job)}
+                          </p>
+                          <span className="text-[10px] text-gray-500 font-semibold flex-shrink-0">
+                            {doneProds}/{totalProds}
+                          </span>
+                        </div>
                       </Link>
                     )
                   })}
@@ -562,7 +619,7 @@ function LoadingDashboardContent() {
               </div>
             )}
 
-            {/* 2 Primary CTAs */}
+            {/* 2 Primary Stacked CTAs (Matching Supervisor App Screen 1) */}
             <div className="space-y-2.5">
               <Link href="/simple-loading-task" className="block">
                 <div className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-2xl px-4 py-3.5 shadow-md flex items-center justify-between transition-all">
@@ -580,7 +637,7 @@ function LoadingDashboardContent() {
               </Link>
 
               <Link href="/simple-unloading-task" className="block">
-                <div className="bg-purple-50 hover:bg-purple-100/80 border border-purple-200 text-gray-900 rounded-2xl px-4 py-3.5 flex items-center justify-between transition-all">
+                <div className="bg-purple-50/60 hover:bg-purple-100/70 border border-purple-200 text-gray-900 rounded-2xl px-4 py-3.5 flex items-center justify-between transition-all">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-xl bg-white border border-purple-200 flex items-center justify-center">
                       <Truck className="h-5 w-5 text-purple-600" />
@@ -615,7 +672,7 @@ function LoadingDashboardContent() {
 
                 <div className="bg-white border border-gray-200 rounded-2xl p-3 shadow-sm flex items-center gap-2.5">
                   <div className="h-9 w-9 rounded-xl bg-purple-50 flex items-center justify-center flex-shrink-0">
-                    <Package className="h-4 w-4 text-purple-600" />
+                    <Layers className="h-4 w-4 text-purple-600" />
                   </div>
                   <div>
                     <p className="text-lg font-black text-gray-900 leading-none">{totalDispatchedT.toFixed(1)} T</p>
@@ -625,28 +682,36 @@ function LoadingDashboardContent() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTabWithUrl("dos")}
+                  onClick={() =>
+                    firstInProgress
+                      ? router.push(`/task-live/${firstInProgress.id}`)
+                      : setActiveTabWithUrl("dos")
+                  }
                   className="bg-white border border-gray-200 rounded-2xl p-3 text-left shadow-sm hover:border-amber-300 transition-colors flex items-center gap-2.5"
                 >
                   <div className="h-9 w-9 rounded-xl bg-amber-50 flex items-center justify-center flex-shrink-0">
                     <PlayCircle className="h-4 w-4 text-amber-600" />
                   </div>
                   <div>
-                    <p className="text-lg font-black text-gray-900 leading-none">{liveTasks.length}</p>
+                    <p className="text-lg font-black text-gray-900 leading-none">{inProgressCount}</p>
                     <p className="text-[11px] text-gray-500 mt-1 leading-tight">DOs In Progress</p>
                   </div>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setActiveTabWithUrl("dos")}
+                  onClick={() =>
+                    firstReady
+                      ? router.push(`/task-live/${firstReady.id}`)
+                      : setActiveTabWithUrl("dos")
+                  }
                   className="bg-white border border-gray-200 rounded-2xl p-3 text-left shadow-sm hover:border-blue-300 transition-colors flex items-center gap-2.5"
                 >
                   <div className="h-9 w-9 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
-                    <Clock className="h-4 w-4 text-blue-600" />
+                    <FileText className="h-4 w-4 text-blue-600" />
                   </div>
                   <div>
-                    <p className="text-lg font-black text-gray-900 leading-none">{plannedTasks.length}</p>
+                    <p className="text-lg font-black text-gray-900 leading-none">{readyCount}</p>
                     <p className="text-[11px] text-gray-500 mt-1 leading-tight">DOs Ready</p>
                   </div>
                 </button>
@@ -675,14 +740,14 @@ function LoadingDashboardContent() {
         {activeTab === "dos" && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-gray-900">Active &amp; Queued DOs</h3>
+              <h3 className="text-sm font-bold text-gray-900">My Active &amp; Queued DOs</h3>
               <Link href="/simple-loading-task">
                 <Button size="sm" className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white">
                   <Plus className="h-3.5 w-3.5 mr-1" /> New DO
                 </Button>
               </Link>
             </div>
-            <LiveBaysBoard compact linkToExecution searchQuery={searchQuery} />
+            <LiveBaysBoard compact linkToExecution mineOnly tasksOnly searchQuery={searchQuery} />
           </div>
         )}
 
@@ -715,11 +780,6 @@ function LoadingDashboardContent() {
                               </div>
                               <div>
                                 <div className="flex items-center gap-1.5">
-                                  {task.do_number && (
-                                    <span className="text-[10px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded">
-                                      {task.do_number}
-                                    </span>
-                                  )}
                                   <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
                                 </div>
                                 <p className="text-xs text-gray-500">
@@ -1177,6 +1237,20 @@ function LoadingDashboardContent() {
               </div>
 
               {/* Desktop View */}
+              {!isWareHouseIncharge && !isViewer ? (
+                <LoadingSupervisorDesktop
+                  userName={user?.name}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTabWithUrl}
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  selectedDate={selectedDate}
+                  onDateChange={setSelectedDateWithUrl}
+                  myLiveJobs={myLiveJobs}
+                  simpleTasks={simpleTasks}
+                  nowMs={nowMs}
+                />
+              ) : (
               <div className="hidden md:block p-6">
                 {/* Top Level Tabs */}
                 {renderTopLevelTabs()}
@@ -1429,6 +1503,7 @@ function LoadingDashboardContent() {
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Mobile View */}
               <div className="md:hidden bg-gradient-to-b from-white to-gray-50/50 flex flex-col" style={{ height: 'calc(100dvh - 56px)' }}>

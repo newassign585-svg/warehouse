@@ -285,7 +285,7 @@ export default function SupervisorDailyReportContent() {
         </div>
 
         {/* ── Report ──────────────────────────────────────────────────── */}
-        <div className="flex-1 p-3 pb-24">
+        <div className="flex-1 p-3 md:p-6 pb-24 md:pb-8 max-w-5xl w-full mx-auto">
 
           {/* Compact Report Header */}
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 mb-3 flex items-center justify-between gap-2">

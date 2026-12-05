@@ -1,5 +1,6 @@
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import dayjs from "dayjs"
+import { getDoLiveStage, type DoLiveStage } from "@/types/live-do-types"
 
 // Helper: parse a timestamp that may be naive IST (timestamp without tz) or UTC with tz
 // If no tz info, append +05:30 so dayjs treats it as IST
@@ -1097,6 +1098,7 @@ export interface SimpleLoadingTaskSummary {
   do_number: string | null
   bay_number: string | null
   status: "planned" | "in_progress" | "completed"
+  live_stage: DoLiveStage
   vehicle_no: string | null
   is_unloading: boolean
   /** Quantities grouped by unit, e.g. [{unit:"BAGS",qty:120},{unit:"BOXES",qty:30}] */
@@ -1287,11 +1289,17 @@ export const fetchSimpleLoadingTasks = async (
       if (mins >= 0) duration = formatDuration(mins)
     }
 
+    const live_stage = getDoLiveStage({
+      status,
+      loading_task_products: taskProducts.map((tp) => ({ status: tp.status })),
+    })
+
     return {
       id: task.id,
       do_number: doObj?.do_number ?? null,
       bay_number: (tRec.bay_number as string | null) ?? null,
       status,
+      live_stage,
       vehicle_no: vehicleNo,
       is_unloading: isUnloading,
       quantityByUnit,

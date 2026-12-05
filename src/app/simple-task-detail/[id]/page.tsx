@@ -379,20 +379,6 @@ function SimpleTaskDetailInner() {
                         <Truck className="h-5 w-5 text-white" />
                       </div>
                       <div className="min-w-0">
-                        {(task.doNumber || task.physicalDoNumber) && (
-                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                            {task.doNumber && (
-                              <span className="inline-block text-[10px] font-bold bg-white/20 text-white px-1.5 py-0.5 rounded">
-                                {task.doNumber}
-                              </span>
-                            )}
-                            {task.physicalDoNumber && (
-                              <span className="inline-block text-[10px] font-medium bg-white/15 text-white px-1.5 py-0.5 rounded">
-                                {task.physicalDoNumber}
-                              </span>
-                            )}
-                          </div>
-                        )}
                         <p className="text-white font-bold text-base leading-tight">{task.vehicleNo}</p>
                         <p className={`${accentText} text-xs flex items-center gap-1 mt-0.5`}>
                           <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {task.bayNumber}

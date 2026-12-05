@@ -8,10 +8,14 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Truck, MapPin, Users, User,
   RefreshCw, TrendingUp, LayoutDashboard, ClipboardList,
-  FileText, ChevronRight, Search, X, Radio
+  FileText, ChevronRight, Search, X, Radio, Maximize2, Minimize2, BarChart3
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
 import LiveBaysBoard from "@/components/live-bays-board"
+import {
+  SpectatorLiveOperationsView,
+  SpectatorPerformanceBoardView,
+} from "@/components/spectator-tv-views"
 import { getCurrentOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -29,6 +33,14 @@ interface TaskRow {
   loaders: string[]
   bopts: string[]
   products: { name: string; code: string; quantity: number; unit_weight: number; unit: string }[]
+  productLogs: {
+    name: string
+    code: string
+    quantity: number
+    unit_weight: number
+    started_at: string | null
+    completed_at: string | null
+  }[]
   shift_id: number | null
 }
 
@@ -105,6 +117,29 @@ function parseFromRemark(remark: string, key: "Loaders" | "BOPT"): string[] {
 
 function taskWeight(t: TaskRow) {
   return t.products.reduce((s, p) => s + p.quantity * p.unit_weight, 0) / 1000
+}
+
+/**
+ * Actual active loading hours (sum of individual product start -> end durations).
+ * Excludes Pending and Paused idle gaps between products.
+ * Falls back to overall task duration only for legacy tasks without product logs.
+ */
+function activeTaskHours(t: TaskRow): number {
+  const timedLogs = t.productLogs.filter((p) => p.started_at && p.completed_at)
+  if (timedLogs.length > 0) {
+    let totalMs = 0
+    for (const p of timedLogs) {
+      const s = toIST(p.started_at!).getTime()
+      const e = toIST(p.completed_at!).getTime()
+      if (!Number.isNaN(s) && !Number.isNaN(e) && e > s) {
+        totalMs += e - s
+      }
+    }
+    return totalMs / 3600000
+  }
+  return t.planned_start_time && t.planned_end_time
+    ? durMin(t.planned_start_time, t.planned_end_time) / 60
+    : 0
 }
 
 function taskQtyLabel(t: TaskRow): string | null {
@@ -836,6 +871,7 @@ export default function DispatchDashboard() {
   const date    = searchParams.get("date") ?? todayStr
   const tab     = (searchParams.get("tab") as Tab | null) ?? "overview"
   const perfTab = (searchParams.get("perfTab") as PerfTab | null) ?? "loaders"
+  const desktopMode = (searchParams.get("view") as "live" | "performance" | "overview" | null) ?? "live"
   const selectedShift = searchParams.get("shift") ? Number(searchParams.get("shift")) : null
 
   function pushParams(updates: Record<string, string | null>) {
@@ -855,6 +891,7 @@ export default function DispatchDashboard() {
   function setDate(d: string)                 { pushParam("date", d) }
   function setTab(t: Tab)                     { setSearchQuery(""); pushParam("tab", t) }
   function setPerfTab(t: PerfTab)             { pushParam("perfTab", t) }
+  function setDesktopMode(v: "live" | "performance" | "overview") { pushParam("view", v) }
   function setSelectedShift(s: number | null) { pushParam("shift", s === null ? null : String(s)) }
   function openBaysPerformance()              { pushParams({ tab: "performance", perfTab: "bays" }) }
 
@@ -866,6 +903,7 @@ export default function DispatchDashboard() {
   const [searchQuery, setSearchQuery] = useState("")
   const [desktopLeftView, setDesktopLeftView] = useState<"live" | "completed">("live")
   const [mobileTasksView, setMobileTasksView] = useState<"live" | "completed">("live")
+  const [tvFullscreen, setTvFullscreen] = useState(false)
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
   const mapTask = (t: any): TaskRow => {
@@ -894,6 +932,14 @@ export default function DispatchDashboard() {
         quantity: Number(sp.quantity) || 0, unit_weight: Number(sp.product?.unit_weight) || 0,
         unit: (sp.product?.unit ?? "").toUpperCase() || "UNITS",
       })),
+      productLogs: (t.loading_task_products ?? []).map((lp: any) => ({
+        name: lp.product?.name ?? "",
+        code: lp.product?.product_code ?? "",
+        quantity: Number(lp.actual_quantity ?? lp.planned_quantity) || 0,
+        unit_weight: Number(lp.product?.unit_weight) || 0,
+        started_at: lp.started_at ?? null,
+        completed_at: lp.completed_at ?? null,
+      })),
       shift_id: t.shift_id ?? null,
     }
   }
@@ -904,6 +950,10 @@ export default function DispatchDashboard() {
     users:supervisor_id ( name ),
     loading_task_submissions!inner ( submit_time, remark,
       loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight, unit ) )
+    ),
+    loading_task_products (
+      actual_quantity, planned_quantity, started_at, completed_at,
+      product:product_id ( name, product_code, unit_weight )
     ),
     loading_task_assignments ( loaders:loader_id ( name ) ),
     loading_task_bopt_assignments ( bopts:bopt_id ( name ) )
@@ -970,8 +1020,8 @@ export default function DispatchDashboard() {
   const baysUsed  = new Set(tasks.map(t => t.bay_number).filter(Boolean))
 
   const durs = tasks
-    .filter(t => t.planned_start_time && t.planned_end_time)
-    .map(t => durMin(t.planned_start_time, t.planned_end_time)).filter(d => d > 0)
+    .map(t => Math.round(activeTaskHours(t) * 60))
+    .filter(d => d > 0)
   const avgMin = durs.length ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length) : 0
 
   // Weekly max as implied target
@@ -979,13 +1029,8 @@ export default function DispatchDashboard() {
   const targetW = Math.max(weekMax * 1.1, totalW + 1) // 10% above best day
   const dispatchPct = Math.min(100, Math.round((totalW / targetW) * 100))
 
-  // Warehouse throughput: total tonnage ÷ sum of all individual truck durations
-  const totalTaskHrs = tasks.reduce((s, t) => {
-    const d = (t.planned_start_time && t.planned_end_time)
-      ? durMin(t.planned_start_time, t.planned_end_time) / 60
-      : 0
-    return s + d
-  }, 0)
+  // Warehouse throughput: total tonnage ÷ sum of actual active loading hours (excluding Pending & Paused)
+  const totalTaskHrs = tasks.reduce((s, t) => s + activeTaskHours(t), 0)
   const throughput = totalTaskHrs > 0 ? totalW / totalTaskHrs : 0
 
   // Shift breakdown
@@ -1013,16 +1058,14 @@ export default function DispatchDashboard() {
     ? shiftStats.filter(s => shiftDefs.find(sd => sd.id === selectedShift)?.name === s.label)
     : shiftStats
 
-  // People stats — weight split evenly per person; hrs = sum of each assigned task's duration
+  // People stats — weight split evenly per person; hrs = actual active loading hours (excludes paused/pending)
   const loaderMap = new Map<string, { tasks: number; w: number; hrs: number }>()
   const boptMap   = new Map<string, { tasks: number; w: number; hrs: number }>()
   for (const t of tasks) {
     const w       = taskWeight(t)
     const lw      = t.loaders.length > 0 ? w / t.loaders.length : 0
     const bw      = t.bopts.length   > 0 ? w / t.bopts.length   : 0
-    const taskHrs = (t.planned_start_time && t.planned_end_time)
-      ? durMin(t.planned_start_time, t.planned_end_time) / 60
-      : 0
+    const taskHrs = activeTaskHours(t)
     for (const name of t.loaders) {
       const e = loaderMap.get(name) ?? { tasks: 0, w: 0, hrs: 0 }
       e.tasks++; e.w += lw; e.hrs += taskHrs; loaderMap.set(name, e)
@@ -1038,9 +1081,7 @@ export default function DispatchDashboard() {
   const supMap = new Map<string, { tasks: number; w: number; hrs: number }>()
   for (const t of tasks) {
     if (!t.supervisor) continue
-    const taskHrs = (t.planned_start_time && t.planned_end_time)
-      ? durMin(t.planned_start_time, t.planned_end_time) / 60
-      : 0
+    const taskHrs = activeTaskHours(t)
     const e = supMap.get(t.supervisor) ?? { tasks: 0, w: 0, hrs: 0 }
     e.tasks++; e.w += taskWeight(t); e.hrs += taskHrs; supMap.set(t.supervisor, e)
   }
@@ -1052,8 +1093,8 @@ export default function DispatchDashboard() {
     const bay = t.bay_number || "?"
     const e = bayMap.get(bay) ?? { tasks: 0, w: 0, ds: [], hrs: 0 }
     e.tasks++; e.w += taskWeight(t)
-    const d = t.planned_start_time && t.planned_end_time ? durMin(t.planned_start_time, t.planned_end_time) : 0
-    if (d > 0) { e.ds.push(d); e.hrs += d / 60 }
+    const activeHrs = activeTaskHours(t)
+    if (activeHrs > 0) { e.ds.push(Math.round(activeHrs * 60)); e.hrs += activeHrs }
     bayMap.set(bay, e)
   }
   const bayStats: BayStat[] = [...bayMap.entries()]
@@ -1068,8 +1109,7 @@ export default function DispatchDashboard() {
     const map = new Map<string, { tasks: number; w: number; hrs: number }>()
     for (const t of filteredTasks) {
       if (!t.supervisor) continue
-      const taskHrs = (t.planned_start_time && t.planned_end_time)
-        ? durMin(t.planned_start_time, t.planned_end_time) / 60 : 0
+      const taskHrs = activeTaskHours(t)
       const e = map.get(t.supervisor) ?? { tasks: 0, w: 0, hrs: 0 }
       e.tasks++; e.w += taskWeight(t); e.hrs += taskHrs; map.set(t.supervisor, e)
     }
@@ -1339,7 +1379,9 @@ export default function DispatchDashboard() {
     </div>
   )
 
-  // ── Desktop View (xl+, single viewport, all mobile features, no 24h progress) ──
+  // ── Desktop View (xl+, full-page TV modes + overview workspace) ──
+  const yesterdayBucket = weekData.length >= 2 ? weekData[weekData.length - 2] : undefined
+
   const desktopView = (
     <div className="hidden xl:flex xl:flex-col h-full gap-3 p-3.5 min-h-0">
       {loading ? (
@@ -1358,6 +1400,25 @@ export default function DispatchDashboard() {
             </div>
           </div>
         </div>
+      ) : desktopMode === "live" ? (
+        <SpectatorLiveOperationsView
+          completedTrucksCount={tasks.length}
+          dispatchedTonnage={totalW}
+          yesterdayTrucksCount={yesterdayBucket?.trips}
+          yesterdayTonnage={yesterdayBucket?.weightT}
+          completedThroughput={throughput}
+          completedActiveHours={totalTaskHrs}
+        />
+      ) : desktopMode === "performance" ? (
+        <SpectatorPerformanceBoardView
+          tasks={tasks}
+          allSups={allSups}
+          allLoaders={allLoaders}
+          allBopts={allBopts}
+          bayStats={bayStats}
+          headcounts={headcounts}
+          onOpenReport={openIndividualReport}
+        />
       ) : (
         <>
           {/* ── Top Row: 4 Compact KPI Cards + 7-Day Trend ── */}
@@ -1560,7 +1621,7 @@ export default function DispatchDashboard() {
 
               {desktopLeftView === "live" ? (
                 <div className="flex-1 min-h-0 overflow-y-auto p-3.5 bg-gray-50/40">
-                  <LiveBaysBoard compact />
+                  <LiveBaysBoard compact defaultShowAllBays />
                 </div>
               ) : !filteredTasks.length ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center text-xs text-gray-400">
@@ -1696,20 +1757,62 @@ export default function DispatchDashboard() {
   // ── Final Render ──────────────────────────────────────────────────────────
   return (
     <div className="flex min-h-screen xl:h-screen xl:overflow-hidden bg-[#f5f5f7]">
-      <Sidebar />
+      {!tvFullscreen && <Sidebar />}
 
       <div className="flex-1 min-w-0 flex flex-col xl:h-full xl:overflow-hidden">
-        {/* ── Header — ≡  Shraddha Enterprises  [date 📅] [⟳] ── */}
+        {/* ── Header — ≡  Shraddha Enterprises  [TV Tabs] [date 📅] [⟳] [⛶] ── */}
         <div className="bg-white border-b border-gray-100 sticky top-0 z-20 shadow-sm flex-shrink-0">
           <div className="px-4 py-2.5 flex items-center gap-3 min-w-0">
 
             {/* Hamburger placeholder (sidebar toggle area) */}
-            <div className="pl-8 md:pl-0 flex-shrink-0" />
+            {!tvFullscreen && <div className="pl-8 md:pl-0 flex-shrink-0" />}
 
             {/* Company name */}
-            <p className="flex-1 text-base font-bold text-gray-900 truncate tracking-tight">
+            <p className="text-base font-bold text-gray-900 truncate tracking-tight">
               Shraddha Enterprises
             </p>
+
+            {/* Desktop Full-Page View Switcher */}
+            <div className="hidden xl:inline-flex items-center bg-gray-100 p-1 rounded-xl mx-auto">
+              <button
+                type="button"
+                onClick={() => setDesktopMode("live")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  desktopMode === "live"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                Live Operations
+              </button>
+              <button
+                type="button"
+                onClick={() => setDesktopMode("performance")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  desktopMode === "performance"
+                    ? "bg-purple-600 text-white shadow-sm"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Operations Performance
+              </button>
+              <button
+                type="button"
+                onClick={() => setDesktopMode("overview")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  desktopMode === "overview"
+                    ? "bg-white text-gray-900 shadow-sm"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Overview &amp; Tasks
+              </button>
+            </div>
+
+            <div className="flex-1 xl:hidden" />
 
             {/* Quick jump back to today when viewing another date */}
             {date !== todayStr && (
@@ -1736,6 +1839,17 @@ export default function DispatchDashboard() {
               aria-label="Refresh"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+
+            {/* Full-Screen / Hide Sidebar TV Toggle */}
+            <button
+              type="button"
+              onClick={() => setTvFullscreen((v) => !v)}
+              className="hidden xl:flex h-8 px-2.5 rounded-xl border border-gray-200 items-center gap-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors flex-shrink-0"
+              title={tvFullscreen ? "Show Sidebar" : "Full-Screen TV View"}
+            >
+              {tvFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              {tvFullscreen ? "Exit Full" : "Full View"}
             </button>
           </div>
 

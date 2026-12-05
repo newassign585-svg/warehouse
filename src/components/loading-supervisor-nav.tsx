@@ -8,7 +8,7 @@ import { Suspense } from "react"
 
 /**
  * Shared bottom navigation for Loading Supervisor pages (mobile only).
- * Layout (5 slots):
+ * Exact 5-slot layout matching Supervisor App Screen 1:
  *   Home | DOs | [DockFlow centre] | History | Reports
  */
 interface LoadingSupervisorNavProps {
@@ -63,7 +63,7 @@ function NavInner({ activeTab }: LoadingSupervisorNavProps) {
           {isActive("home") && <div className="h-0.5 w-5 bg-purple-600 rounded-full mt-0.5" />}
         </Link>
 
-        {/* DOs (Live & Ready) */}
+        {/* DOs */}
         <Link href={buildDashHref("dos")} className={tabCls("dos")}>
           <FileSpreadsheet className={`h-5 w-5 transition-transform ${isActive("dos") ? "scale-110" : ""}`} />
           DOs
