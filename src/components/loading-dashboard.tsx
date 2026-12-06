@@ -42,7 +42,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { format } from "date-fns"
-import { cn, dateUtils, getCurrentOperationalDate } from "@/lib/utils"
+import { cn, dateUtils, getCurrentOperationalDate, getISTGreeting } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { dataSyncEmitter, DATA_REFRESH_EVENTS, fetchSimpleLoadingTasks } from "@/utils/loading-data-fetcher"
@@ -548,10 +548,7 @@ function LoadingDashboardContent() {
     const firstInProgress = myLiveJobs.find((j) => j.status === "in_progress")
     const firstReady = myLiveJobs.find((j) => j.status === "planned")
 
-    const istHour = Number(
-      new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }),
-    )
-    const greeting = istHour < 12 ? "Good Morning" : istHour < 17 ? "Good Afternoon" : "Good Evening"
+    const greeting = getISTGreeting(nowMs)
 
     const showHero = activeTab !== "completed" && activeTab !== "dos"
     const showCompleted = activeTab === "completed"

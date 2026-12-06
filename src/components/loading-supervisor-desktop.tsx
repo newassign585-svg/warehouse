@@ -26,7 +26,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import LiveBaysBoard from "@/components/live-bays-board"
-import { cn, dateUtils } from "@/lib/utils"
+import { cn, dateUtils, getISTGreeting } from "@/lib/utils"
 import type { SimpleLoadingTaskSummary } from "@/utils/loading-data-fetcher"
 import {
   formatElapsedSince,
@@ -125,14 +125,7 @@ export default function LoadingSupervisorDesktop({
     0,
   )
 
-  const istHour = Number(
-    new Date().toLocaleTimeString("en-GB", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      hour12: false,
-    }),
-  )
-  const greeting = istHour < 12 ? "Good Morning" : istHour < 17 ? "Good Afternoon" : "Good Evening"
+  const greeting = getISTGreeting(nowMs)
 
   const normalizedTab =
     activeTab === "dos" ? "dos" : activeTab === "completed" ? "completed" : "home"

@@ -50,6 +50,18 @@ export function getCurrentOperationalDate(): string {
   return getOperationalDate(datePart, timeStr)
 }
 
+const IST_OFFSET_MS = 330 * 60 * 1000
+
+/** Returns the Indian Standard Time (IST) greeting for the given epoch ms. */
+export function getISTGreeting(timestampMs: number = Date.now()): string {
+  const safeMs = Number.isFinite(timestampMs) ? timestampMs : Date.now()
+  // IST is permanently UTC+05:30 (no DST), avoiding locale-specific "24" hour formatting quirks.
+  const istHour = new Date(safeMs + IST_OFFSET_MS).getUTCHours()
+  if (istHour >= 4 && istHour < 12) return "Good Morning"
+  if (istHour >= 12 && istHour < 17) return "Good Afternoon"
+  return "Good Evening"
+}
+
 // ─── Timezone-safe date utilities ─────────────────────────────────────────────
 export const dateUtils = {
   // Get current date in local timezone as YYYY-MM-DD string
