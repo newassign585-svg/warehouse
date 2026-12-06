@@ -66,11 +66,14 @@ function durationHours(startIso: string | null | undefined, endIso: string | nul
   return (e - s) / 3600000
 }
 
-function fmtCompactDuration(startIso: string | null | undefined, nowMs: number): string {
+function fmtCompactDuration(startIso: string | null | undefined, nowMs: number, endIso?: string | null): string {
   if (!startIso) return "—"
   const startMs = new Date(startIso.includes("+") || startIso.endsWith("Z") ? startIso : `${startIso}Z`).getTime()
-  if (Number.isNaN(startMs) || nowMs < startMs) return "0 min"
-  const mins = Math.floor((nowMs - startMs) / 60000)
+  const refMs = endIso
+    ? new Date(endIso.includes("+") || endIso.endsWith("Z") ? endIso : `${endIso}Z`).getTime()
+    : nowMs
+  if (Number.isNaN(startMs) || Number.isNaN(refMs) || refMs < startMs) return "0 min"
+  const mins = Math.floor((refMs - startMs) / 60000)
   if (mins >= 60) return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`
   return `${mins} min`
 }
@@ -131,7 +134,7 @@ export function SpectatorLiveOperationsView({
 
   const fetchLive = useCallback(async () => {
     try {
-      const res = await fetch("/api/do-tasks?status=planned,in_progress", { cache: "no-store" })
+      const res = await fetch("/api/do-tasks?status=planned,in_progress&includeRecentCompletedMinutes=15", { cache: "no-store" })
       if (!res.ok) return
       const data = await res.json()
       setLiveTasks(((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask))
@@ -154,8 +157,10 @@ export function SpectatorLiveOperationsView({
     }
   }, [supabase, fetchLive])
 
+  const COMPLETED_BAY_WINDOW_MS = 15 * 60 * 1000
   const inProgressByBay = new Map<string, LiveDoTask>()
   const pendingByBay = new Map<string, LiveDoTask[]>()
+  const recentCompletedByBay = new Map<string, LiveDoTask>()
 
   for (const t of liveTasks) {
     if (!t.bay_number) continue
@@ -165,13 +170,27 @@ export function SpectatorLiveOperationsView({
       const arr = pendingByBay.get(t.bay_number) ?? []
       arr.push(t)
       pendingByBay.set(t.bay_number, arr)
+    } else if (t.status === "completed" && t.completed_at) {
+      const compStr = t.completed_at.includes("+") || t.completed_at.endsWith("Z") ? t.completed_at : `${t.completed_at}Z`
+      const compMs = new Date(compStr).getTime()
+      if (!Number.isNaN(compMs) && nowMs - compMs >= 0 && nowMs - compMs < COMPLETED_BAY_WINDOW_MS) {
+        const existing = recentCompletedByBay.get(t.bay_number)
+        const existingMs = existing?.completed_at
+          ? new Date(existing.completed_at.includes("+") || existing.completed_at.endsWith("Z") ? existing.completed_at : `${existing.completed_at}Z`).getTime()
+          : 0
+        if (!existing || compMs > existingMs) {
+          recentCompletedByBay.set(t.bay_number, t)
+        }
+      }
     }
   }
 
-  const currentLoadingCount = liveTasks.filter((t) => t.status === "in_progress").length
-  const liveActiveLoadedT = liveTasks.reduce((sum, t) => sum + computeBayTonnage(t).loadedT, 0)
+  // Exclude 15-min completed bay placeholders from live KPIs & throughput to prevent double-counting
+  const activeOrPlannedTasks = liveTasks.filter((t) => t.status !== "completed")
+  const currentLoadingCount = activeOrPlannedTasks.filter((t) => t.status === "in_progress").length
+  const liveActiveLoadedT = activeOrPlannedTasks.reduce((sum, t) => sum + computeBayTonnage(t).loadedT, 0)
   const totalLoadedTonnage = dispatchedTonnage + liveActiveLoadedT
-  const liveCompletedProdHrs = liveTasks.reduce(
+  const liveCompletedProdHrs = activeOrPlannedTasks.reduce(
     (sum, t) =>
       sum +
       t.loading_task_products.reduce((s, p) => {
@@ -187,9 +206,9 @@ export function SpectatorLiveOperationsView({
   const trucksDelta = pctDelta(completedTrucksCount, yesterdayTrucksCount)
   const tonnageDelta = pctDelta(dispatchedTonnage, yesterdayTonnage)
 
-  const activeCount = liveTasks.filter((t) => getDoLiveStage(t) === "active").length
-  const pausedCount = liveTasks.filter((t) => getDoLiveStage(t) === "paused").length
-  const pendingCount = liveTasks.filter((t) => getDoLiveStage(t) === "pending").length
+  const activeCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "active").length
+  const pausedCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "paused").length
+  const pendingCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "pending").length
 
   return (
     <div className="flex flex-col h-full gap-3 min-h-0">
@@ -274,26 +293,27 @@ export function SpectatorLiveOperationsView({
           {ALL_BAYS.map((bay) => {
             const active = inProgressByBay.get(bay)
             const pendingList = pendingByBay.get(bay) ?? []
-            const primary = active ?? pendingList[0] ?? null
+            const primary = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? null
             const bayTitle = `BAY ${bay.padStart(2, "0")}`
 
             if (!primary) {
               return (
                 <div
                   key={bay}
-                  className="bg-white/90 border border-gray-200/90 rounded-2xl p-3.5 shadow-sm flex flex-col items-center justify-between text-center min-h-[190px]"
+                  className="bg-slate-50/70 border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col items-center justify-center text-center min-h-[220px] gap-4"
                 >
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-black text-gray-800 tracking-wide">{bayTitle}</p>
-                    <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-[10px] font-bold">
+                  <div className="space-y-2 flex flex-col items-center">
+                    <p className="text-base xl:text-lg font-black text-gray-900 tracking-wide leading-none">
+                      {bayTitle}
+                    </p>
+                    <span className="inline-flex items-center px-5 py-1 rounded-full bg-slate-400/70 text-white text-xs font-bold">
                       — Inactive
                     </span>
                   </div>
-                  <div className="flex flex-col items-center gap-1.5 my-auto">
-                    <Warehouse className="h-8 w-8 text-slate-300" />
-                    <p className="text-xs font-semibold text-slate-400">Bay Inactive</p>
+                  <div className="flex flex-col items-center gap-1.5">
+                    <Warehouse className="h-10 w-10 text-slate-400/80" />
+                    <p className="text-sm font-bold text-slate-500">Bay Inactive</p>
                   </div>
-                  <div className="h-3" />
                 </div>
               )
             }
@@ -305,80 +325,97 @@ export function SpectatorLiveOperationsView({
             const { totalT, loadedT, pct, doneCount, totalCount } = computeBayTonnage(primary)
             const displayIndex = currentProd ? Math.min(doneCount + 1, totalCount) : doneCount
 
-            const materialTitle = currentProd
-              ? currentProd.product?.name || currentProd.product?.product_code || "Material"
-              : nextProd
-                ? nextProd.product?.name || nextProd.product?.product_code || "Next Material"
-                : "All Done"
+            const materialTitle = stage === "completed"
+              ? (primary.task_type === "unloading" ? "Unloading Completed" : "Loading Completed")
+              : currentProd
+                ? currentProd.product?.name || currentProd.product?.product_code || "Material"
+                : nextProd
+                  ? nextProd.product?.name || nextProd.product?.product_code || "Next Material"
+                  : "All Done"
 
             return (
               <button
                 key={bay}
                 type="button"
                 onClick={() => setSelectedBayTask(primary)}
-                className={`bg-white border-2 ${style.borderClass} rounded-2xl p-3.5 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between min-h-[190px]`}
+                className={`bg-white border-2 ${style.borderClass} rounded-2xl p-4 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between gap-2.5 min-h-[220px]`}
               >
-                {/* Top: BAY XX + Stage Pill */}
+                {/* 1. Centered Header: BAY XX + Wide Stage Pill */}
                 <div className="flex flex-col items-center text-center gap-1.5 w-full">
-                  <p className="text-sm font-black text-gray-900 tracking-wide">{bayTitle}</p>
-                  <span className={`inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-bold ${style.pillClass}`}>
-                    {stage === "active" && <PlayCircle className="h-3 w-3" />}
-                    {stage === "paused" && <Pause className="h-3 w-3" />}
-                    {stage === "pending" && <Clock className="h-3 w-3" />}
+                  <p className="text-base xl:text-lg font-black text-gray-900 tracking-wide leading-none">
+                    {bayTitle}
+                  </p>
+                  <span className={`inline-flex items-center justify-center gap-1.5 px-5 py-1 rounded-full text-xs font-extrabold tracking-wide shadow-sm ${style.pillClass}`}>
+                    {stage === "active" && <PlayCircle className="h-3.5 w-3.5" />}
+                    {stage === "paused" && <Pause className="h-3.5 w-3.5" />}
+                    {stage === "pending" && <Clock className="h-3.5 w-3.5" />}
+                    {stage === "completed" && <CheckCircle className="h-3.5 w-3.5" />}
                     {style.label}
                   </span>
                 </div>
 
-                {/* Middle: Vehicle + Supervisor + Current Material */}
-                <div className="space-y-1.5 w-full mt-2">
-                  <div className="flex items-start gap-1.5">
-                    <Truck className="h-4 w-4 text-gray-500 flex-shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-gray-900 truncate leading-tight">
-                        {getTaskVehicleNo(primary)}
-                      </p>
-                      <p className="text-[10px] text-gray-500 truncate mt-0.5">
-                        Supervisor: <span className="font-semibold text-gray-700">{primary.users?.name || "—"}</span>
-                      </p>
-                    </div>
+                {/* 2. Vehicle + Supervisor */}
+                <div className="flex items-center gap-2.5 w-full">
+                  <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center flex-shrink-0">
+                    <Truck className="h-5 w-5 text-slate-600" />
                   </div>
-
-                  <div className="flex items-start gap-1.5">
-                    <Package className="h-3.5 w-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] text-gray-600 truncate leading-tight">
-                        {stage === "active" ? "Current: " : stage === "paused" ? "Next: " : "First: "}
-                        <strong className="text-gray-900">{materialTitle}</strong>
-                      </p>
-                      <p className="text-[10px] font-bold text-gray-500 text-center">
-                        {displayIndex}/{totalCount}
-                      </p>
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm xl:text-[15px] font-black text-gray-900 truncate leading-tight">
+                      {getTaskVehicleNo(primary)}
+                    </p>
+                    <p className="text-xs text-gray-600 truncate mt-0.5">
+                      Supervisor: <span className="font-bold text-gray-900">{primary.users?.name || "—"}</span>
+                    </p>
                   </div>
                 </div>
 
-                {/* Bottom: Tonnage % bar + Elapsed Time */}
-                <div className="w-full space-y-1.5 mt-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-black text-gray-900">{pct}%</span>
-                    <span className="font-bold text-gray-700 font-mono text-[10px]">
+                {/* 3. Current Material + Progress Index */}
+                <div className="flex items-start gap-2.5 w-full">
+                  <div className="w-9 flex items-start justify-center flex-shrink-0 pt-0.5">
+                    <Package className="h-4 w-4 text-slate-500" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-gray-700 leading-snug line-clamp-2">
+                      {stage === "completed"
+                        ? "Status: "
+                        : stage === "active"
+                          ? "Current: "
+                          : stage === "paused"
+                            ? "Next: "
+                            : "First: "}
+                      <strong className="font-extrabold text-gray-900">{materialTitle}</strong>
+                    </p>
+                    <p className="text-xs font-black text-gray-800 text-center mt-0.5">
+                      {displayIndex}/{totalCount}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4. Tonnage % + Thick Gradient Progress Bar */}
+                <div className="w-full space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="text-sm xl:text-base font-black text-gray-900">{pct}%</span>
+                    <span className="text-xs font-black text-gray-900 tabular-nums">
                       {loadedT.toFixed(2)} T / {totalT.toFixed(2)} T
                     </span>
                   </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div className="h-2.5 bg-gray-200/80 rounded-full overflow-hidden">
                     <div
-                      className={`h-2 rounded-full transition-all duration-300 ${style.progressBarClass}`}
+                      className="h-2.5 rounded-full transition-all duration-300 bg-gradient-to-r from-indigo-700 via-purple-600 to-purple-500"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-gray-500 pt-0.5">
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3 w-3 text-gray-400" /> Elapsed Time:
-                    </span>
-                    <span className="font-bold text-gray-900 font-mono">
-                      {primary.started_at ? fmtCompactDuration(primary.started_at, nowMs) : "Pending"}
-                    </span>
-                  </div>
+                </div>
+
+                {/* 5. Centered Elapsed Time Footer */}
+                <div className="w-full pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-xs text-gray-600">
+                  <Clock className="h-3.5 w-3.5 text-slate-500 flex-shrink-0" />
+                  <span>Elapsed Time:</span>
+                  <strong className="font-black text-gray-900">
+                    {primary.started_at
+                      ? fmtCompactDuration(primary.started_at, nowMs, primary.status === "completed" ? primary.completed_at : null)
+                      : "Pending"}
+                  </strong>
                 </div>
               </button>
             )

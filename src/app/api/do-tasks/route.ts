@@ -21,6 +21,12 @@ export async function GET(req: NextRequest) {
 
     const statusParam = req.nextUrl.searchParams.get("status")
     const mineOnly = req.nextUrl.searchParams.get("mine") === "true"
+    const recentMinutesRaw = Number(req.nextUrl.searchParams.get("includeRecentCompletedMinutes"))
+    const recentMinutes =
+      Number.isFinite(recentMinutesRaw) && recentMinutesRaw > 0 ? Math.min(120, recentMinutesRaw) : 0
+    const recentCutoffIso = recentMinutes > 0
+      ? new Date(Date.now() - recentMinutes * 60 * 1000).toISOString()
+      : null
 
     let query = adminClient
       .from("loading_tasks")
@@ -74,7 +80,16 @@ export async function GET(req: NextRequest) {
       `)
       .order("created_at", { ascending: false })
 
-    if (statusParam) {
+    if (recentCutoffIso) {
+      const baseStatuses = statusParam
+        ? statusParam.split(",").map((s) => s.trim()).filter((s) => s && s !== "completed")
+        : ["planned", "in_progress"]
+      const orParts = [
+        baseStatuses.length > 0 ? `status.in.(${baseStatuses.join(",")})` : null,
+        `and(status.eq.completed,completed_at.gte.${recentCutoffIso})`,
+      ].filter(Boolean)
+      query = query.or(orParts.join(","))
+    } else if (statusParam) {
       const statuses = statusParam.split(",").map((s) => s.trim()).filter(Boolean)
       if (statuses.length === 1) query = query.eq("status", statuses[0])
       else if (statuses.length > 1) query = query.in("status", statuses)

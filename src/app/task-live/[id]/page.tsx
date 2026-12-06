@@ -223,8 +223,7 @@ function TaskLiveContent() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Could not submit DO")
       toast.success("DO Submitted Successfully!")
-      // If another active job is still running, let user see summary or switch effortlessly
-      router.push(`/simple-task-detail/${task.id}`)
+      router.push("/dashboard")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to submit DO")
     } finally {
@@ -500,9 +499,9 @@ function TaskLiveContent() {
                     <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
                       <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
                       <p className="text-sm font-bold text-green-900">DO Completed</p>
-                      <Link href={`/simple-task-detail/${task.id}`}>
+                      <Link href="/dashboard">
                         <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                          View Final Summary
+                          Return to Home
                         </Button>
                       </Link>
                     </div>
@@ -692,9 +691,9 @@ function TaskLiveContent() {
                   <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
                     <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
                     <p className="text-sm font-bold text-green-900">DO Completed</p>
-                    <Link href={`/simple-task-detail/${task.id}`}>
+                    <Link href="/dashboard">
                       <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                        View Final Summary
+                        Return to Home
                       </Button>
                     </Link>
                   </div>
@@ -747,7 +746,7 @@ function TaskLiveContent() {
                 <div className="hidden lg:block space-y-3">
                   <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 flex items-start gap-2 text-xs text-purple-900">
                     <Info className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
-                    <p>You can edit the <strong>Loaded Qty</strong> on the right if required. Weight is calculated automatically.</p>
+                    <p>Tap <strong>Edit Loaded Qty</strong> below only if you need to adjust Loaded Qty. Weight is calculated automatically.</p>
                   </div>
                   <Button
                     type="button"
@@ -765,25 +764,37 @@ function TaskLiveContent() {
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      setEditingQty(true)
-                      firstQtyInputRef.current?.focus()
-                      firstQtyInputRef.current?.select()
+                      if (editingQty) {
+                        setEditingQty(false)
+                      } else {
+                        setEditingQty(true)
+                        setTimeout(() => {
+                          firstQtyInputRef.current?.focus()
+                          firstQtyInputRef.current?.select()
+                        }, 30)
+                      }
                     }}
                     disabled={busyAction !== null}
                     className="w-full h-10 text-sm font-semibold rounded-xl border-gray-300 text-gray-700"
                   >
-                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit Loaded Qty
+                    {editingQty ? (
+                      <><CheckCircle className="h-3.5 w-3.5 mr-1.5 text-green-600" /> Done Editing</>
+                    ) : (
+                      <><Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit Loaded Qty</>
+                    )}
                   </Button>
                 </div>
                 </div>
 
-                {/* Right Column (Desktop): Editable Product-wise Details */}
+                {/* Right Column (Desktop): Product-wise Details (read-only unless Edit clicked) */}
                 <div className="space-y-3 lg:col-span-7">
-                {/* Product-wise Details (No horizontal scroll — ONLY Loaded Qty is editable) */}
+                {/* Product-wise Details (No horizontal scroll — ONLY Loaded Qty is editable via Edit button) */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
                   <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
                     <p className="text-xs font-bold text-gray-900">Product-wise Details</p>
-                    <span className="text-[10px] text-gray-400">Loaded Qty editable</span>
+                    <span className={`text-[10px] font-medium ${editingQty ? "text-purple-600" : "text-gray-400"}`}>
+                      {editingQty ? "Editing Loaded Qty" : "Tap Edit to change Qty"}
+                    </span>
                   </div>
                   <div className="divide-y divide-gray-100">
                     {task.loading_task_products.map((item, idx) => {
@@ -816,17 +827,21 @@ function TaskLiveContent() {
                             </span>
                             <div className="flex items-center gap-1.5">
                               <span className="text-gray-600">Loaded:</span>
-                              <Input
-                                ref={idx === 0 ? firstQtyInputRef : undefined}
-                                type="number"
-                                min="1"
-                                value={valStr}
-                                onChange={(e) => setQtyInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                                disabled={busyAction !== null}
-                                className={`h-7 w-20 text-center text-xs font-bold bg-white ${
-                                  editingQty ? "border-purple-500 ring-2 ring-purple-100" : ""
-                                }`}
-                              />
+                              {editingQty ? (
+                                <Input
+                                  ref={idx === 0 ? firstQtyInputRef : undefined}
+                                  type="number"
+                                  min="1"
+                                  value={valStr}
+                                  onChange={(e) => setQtyInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                  disabled={busyAction !== null}
+                                  className="h-7 w-20 text-center text-xs font-bold bg-white border-purple-500 ring-2 ring-purple-100"
+                                />
+                              ) : (
+                                <span className="font-bold text-gray-900 px-2 py-0.5 rounded bg-white border border-gray-200">
+                                  {valStr} {unit}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -844,7 +859,7 @@ function TaskLiveContent() {
                 {/* Info Hint */}
                 <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 flex items-start gap-2 text-xs text-purple-900">
                   <Info className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
-                  <p>You can edit the <strong>Loaded Qty</strong> if required. Weight will be calculated automatically.</p>
+                  <p>Tap <strong>Edit</strong> below only if you need to change <strong>Loaded Qty</strong>. Weight is calculated automatically.</p>
                 </div>
 
                 {/* Confirm & Submit / Edit Loaded Qty Buttons */}
@@ -865,14 +880,24 @@ function TaskLiveContent() {
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      setEditingQty(true)
-                      firstQtyInputRef.current?.focus()
-                      firstQtyInputRef.current?.select()
+                      if (editingQty) {
+                        setEditingQty(false)
+                      } else {
+                        setEditingQty(true)
+                        setTimeout(() => {
+                          firstQtyInputRef.current?.focus()
+                          firstQtyInputRef.current?.select()
+                        }, 30)
+                      }
                     }}
                     disabled={busyAction !== null}
                     className="w-full h-10 text-sm font-semibold rounded-xl border-gray-300 text-gray-700"
                   >
-                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
+                    {editingQty ? (
+                      <><CheckCircle className="h-3.5 w-3.5 mr-1.5 text-green-600" /> Done Editing</>
+                    ) : (
+                      <><Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit</>
+                    )}
                   </Button>
                 </div>
                 </div>

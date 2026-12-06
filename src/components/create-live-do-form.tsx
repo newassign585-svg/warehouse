@@ -4,7 +4,7 @@ import type React from "react"
 import { useState, useEffect, useCallback } from "react"
 import {
   ArrowLeft, X, Plus, Users, Truck, Package, Trash2, MapPin, HardHat,
-  ChevronDown, ChevronUp, Search, Play, Building2,
+  ChevronDown, ChevronUp, Search, Play,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -49,11 +49,6 @@ interface BoptItem {
   id: number
   name: string
   is_active: boolean
-}
-
-interface SimpleOption {
-  id: number
-  name: string
 }
 
 function Section({
@@ -113,12 +108,6 @@ export default function CreateLiveDoForm({
   const [bayNumber, setBayNumber] = useState(validInitialBay)
   const [busyBays, setBusyBays] = useState<Record<string, string>>({})
 
-  // Optional Client & Transporter
-  const [clients, setClients] = useState<SimpleOption[]>([])
-  const [transporters, setTransporters] = useState<SimpleOption[]>([])
-  const [clientId, setClientId] = useState<string>("")
-  const [transporterId, setTransporterId] = useState<string>("")
-
   // Products
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
   const [products, setProducts] = useState<ProductRow[]>([
@@ -163,7 +152,7 @@ export default function CreateLiveDoForm({
     setLoadersLoading(true)
     setBoptsLoading(true)
 
-    const [prodRes, loaderRes, boptRes, clientRes, transpRes, activeBayRes] = await Promise.all([
+    const [prodRes, loaderRes, boptRes, activeBayRes] = await Promise.all([
       supabase.from("product").select("product_code, name, unit, unit_weight").order("name"),
       supabase
         .from("loaders")
@@ -173,8 +162,6 @@ export default function CreateLiveDoForm({
         .is("current_task_id", null)
         .order("name"),
       supabase.from("bopts").select("id, name, is_active").eq("is_active", true).order("name"),
-      supabase.from("client").select("id, name").order("name"),
-      supabase.from("transporter").select("id, name").order("name"),
       supabase
         .from("loading_tasks")
         .select("bay_number, description, do_master:do_id ( vehicle_no )")
@@ -194,8 +181,6 @@ export default function CreateLiveDoForm({
     }
     if (!loaderRes.error && loaderRes.data) setLoaders(loaderRes.data)
     if (!boptRes.error && boptRes.data) setBopts(boptRes.data)
-    if (!clientRes.error && clientRes.data) setClients(clientRes.data)
-    if (!transpRes.error && transpRes.data) setTransporters(transpRes.data)
 
     if (!activeBayRes.error && activeBayRes.data) {
       const map: Record<string, string> = {}
@@ -294,8 +279,6 @@ export default function CreateLiveDoForm({
           taskType,
           vehicleNo: cleanVehicle,
           bayNumber,
-          clientId: clientId ? Number(clientId) : null,
-          transporterId: transporterId ? Number(transporterId) : null,
           shiftId,
           products: validProducts.map((p) => ({
             productCode: p.productCode,
@@ -416,43 +399,6 @@ export default function CreateLiveDoForm({
                   </div>
                 </div>
               </div>
-
-              {/* Optional Client & Transporter */}
-              <Section
-                title="Client & Transporter (Optional)"
-                icon={<Building2 className="h-3.5 w-3.5" />}
-                accentClass="text-gray-500"
-                defaultOpen={false}
-              >
-                <div className="grid grid-cols-2 gap-2 mt-1">
-                  <div>
-                    <Label className="text-[11px] text-gray-500 mb-1 block">Client</Label>
-                    <Select value={clientId} onValueChange={setClientId} disabled={isSubmitting}>
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue placeholder="Optional" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {clients.map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label className="text-[11px] text-gray-500 mb-1 block">Transporter</Label>
-                    <Select value={transporterId} onValueChange={setTransporterId} disabled={isSubmitting}>
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue placeholder="Optional" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {transporters.map((t) => (
-                          <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </Section>
 
               {/* Products */}
               <Section

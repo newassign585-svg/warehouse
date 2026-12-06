@@ -72,10 +72,10 @@ export default function LiveBaysBoard({
   const fetchLive = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const url = mineOnly
-        ? "/api/do-tasks?status=planned,in_progress&mine=true"
-        : "/api/do-tasks?status=planned,in_progress"
-      const res = await fetch(url, { cache: "no-store" })
+      const params = new URLSearchParams({ status: "planned,in_progress" })
+      if (mineOnly) params.set("mine", "true")
+      if (!tasksOnly) params.set("includeRecentCompletedMinutes", "15")
+      const res = await fetch(`/api/do-tasks?${params.toString()}`, { cache: "no-store" })
       if (!res.ok) return
       const data = await res.json()
       const normalized = ((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask)
@@ -85,7 +85,7 @@ export default function LiveBaysBoard({
     } finally {
       setLoading(false)
     }
-  }, [mineOnly])
+  }, [mineOnly, tasksOnly])
 
   useEffect(() => {
     fetchLive()
@@ -115,19 +115,22 @@ export default function LiveBaysBoard({
       )
     : tasks
 
-  const activeCount = filteredTasks.filter((t) => getDoLiveStage(t) === "active").length
-  const pausedCount = filteredTasks.filter((t) => getDoLiveStage(t) === "paused").length
-  const pendingCount = filteredTasks.filter((t) => getDoLiveStage(t) === "pending").length
+  const COMPLETED_BAY_WINDOW_MS = 15 * 60 * 1000
+  const activeOrPlannedTasks = filteredTasks.filter((t) => t.status !== "completed")
+
+  const activeCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "active").length
+  const pausedCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "paused").length
+  const pendingCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "pending").length
 
   const inProgressByBay = new Map<string, LiveDoTask>()
-  for (const t of filteredTasks) {
+  for (const t of activeOrPlannedTasks) {
     if (t.status === "in_progress" && t.bay_number) {
       inProgressByBay.set(t.bay_number, t)
     }
   }
 
   const pendingByBay = new Map<string, LiveDoTask[]>()
-  for (const t of filteredTasks) {
+  for (const t of activeOrPlannedTasks) {
     if (t.status === "planned") {
       const b = t.bay_number || "Unassigned"
       const arr = pendingByBay.get(b) ?? []
@@ -136,11 +139,28 @@ export default function LiveBaysBoard({
     }
   }
 
+  const recentCompletedByBay = new Map<string, LiveDoTask>()
+  for (const t of filteredTasks) {
+    if (t.status === "completed" && t.bay_number && t.completed_at) {
+      const compStr = t.completed_at.includes("+") || t.completed_at.endsWith("Z") ? t.completed_at : `${t.completed_at}Z`
+      const compMs = new Date(compStr).getTime()
+      if (!Number.isNaN(compMs) && nowMs - compMs >= 0 && nowMs - compMs < COMPLETED_BAY_WINDOW_MS) {
+        const existing = recentCompletedByBay.get(t.bay_number)
+        const existingMs = existing?.completed_at
+          ? new Date(existing.completed_at.includes("+") || existing.completed_at.endsWith("Z") ? existing.completed_at : `${existing.completed_at}Z`).getTime()
+          : 0
+        if (!existing || compMs > existingMs) {
+          recentCompletedByBay.set(t.bay_number, t)
+        }
+      }
+    }
+  }
+
   const visibleBays = showIdle
     ? ALL_BAYS
-    : ALL_BAYS.filter((b) => inProgressByBay.has(b) || (pendingByBay.get(b)?.length ?? 0) > 0)
+    : ALL_BAYS.filter((b) => inProgressByBay.has(b) || (pendingByBay.get(b)?.length ?? 0) > 0 || recentCompletedByBay.has(b))
 
-  const sortedTasks = [...filteredTasks].sort((a, b) => {
+  const sortedTasks = [...activeOrPlannedTasks].sort((a, b) => {
     if (a.status !== b.status) return a.status === "in_progress" ? -1 : 1
     return (a.bay_number ?? "").localeCompare(b.bay_number ?? "", undefined, { numeric: true })
   })
@@ -176,6 +196,7 @@ export default function LiveBaysBoard({
             {stage === "active" && <PlayCircle className="h-3 w-3" />}
             {stage === "paused" && <Pause className="h-3 w-3" />}
             {stage === "pending" && <Clock className="h-3 w-3" />}
+            {stage === "completed" && <CheckCircle className="h-3 w-3" />}
             {style.label}
           </span>
         </div>
@@ -197,14 +218,32 @@ export default function LiveBaysBoard({
 
             {primaryTask.started_at && (
               <span className="text-[11px] font-mono font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded-md flex-shrink-0">
-                {formatElapsedSince(primaryTask.started_at, nowMs)}
+                {formatElapsedSince(
+                  primaryTask.started_at,
+                  nowMs,
+                  primaryTask.status === "completed" ? primaryTask.completed_at : null,
+                )}
               </span>
             )}
           </div>
 
-          {/* Current / Paused / Pending Material Box */}
+          {/* Current / Paused / Pending / Completed Material Box */}
           <div className={`rounded-xl border px-3 py-2 ${style.cardBgClass} ${style.borderClass}`}>
-            {stage === "active" && currentProd ? (
+            {stage === "completed" ? (
+              <>
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-bold uppercase tracking-wider text-violet-700">
+                    Completed ({doneProds}/{totalProds} done)
+                  </span>
+                  <span className="text-violet-700 font-semibold">
+                    {primaryTask.completed_at ? `Ended ${formatShortTimeIST(primaryTask.completed_at)}` : "Done"}
+                  </span>
+                </div>
+                <p className="text-xs font-bold text-gray-900 mt-0.5 truncate">
+                  {isUnload ? "Unloading Completed" : "Loading Completed"} · Ready for next DO
+                </p>
+              </>
+            ) : stage === "active" && currentProd ? (
               <>
                 <div className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="font-bold uppercase tracking-wider text-gray-600">
@@ -330,7 +369,8 @@ export default function LiveBaysBoard({
             </div>
             {linkToExecution && (
               <span className="text-[11px] font-bold text-purple-700 inline-flex items-center flex-shrink-0">
-                {stage === "pending" ? "Start" : "Manage"} <ChevronRight className="h-3.5 w-3.5" />
+                {stage === "completed" ? "View Detail" : stage === "pending" ? "Start" : "Manage"}{" "}
+                <ChevronRight className="h-3.5 w-3.5" />
               </span>
             )}
           </div>
@@ -366,7 +406,11 @@ export default function LiveBaysBoard({
     )
 
     return linkToExecution ? (
-      <Link key={primaryTask.id} href={`/task-live/${primaryTask.id}`} className="block">
+      <Link
+        key={primaryTask.id}
+        href={stage === "completed" ? `/simple-task-detail/${primaryTask.id}` : `/task-live/${primaryTask.id}`}
+        className="block"
+      >
         {cardBody}
       </Link>
     ) : (
@@ -449,7 +493,7 @@ export default function LiveBaysBoard({
               {visibleBays.map((bay) => {
                 const active = inProgressByBay.get(bay)
                 const pendingList = pendingByBay.get(bay) ?? []
-                const primaryTask = active ?? pendingList[0] ?? null
+                const primaryTask = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? null
                 const extraPending = active ? pendingList : pendingList.slice(1)
                 const bayCode = `BAY ${bay.padStart(2, "0")}`
 
