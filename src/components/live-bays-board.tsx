@@ -144,7 +144,7 @@ export default function LiveBaysBoard({
     if (t.status === "completed" && t.bay_number && t.completed_at) {
       const compStr = t.completed_at.includes("+") || t.completed_at.endsWith("Z") ? t.completed_at : `${t.completed_at}Z`
       const compMs = new Date(compStr).getTime()
-      if (!Number.isNaN(compMs) && nowMs - compMs >= 0 && nowMs - compMs < COMPLETED_BAY_WINDOW_MS) {
+      if (!Number.isNaN(compMs) && nowMs - compMs < COMPLETED_BAY_WINDOW_MS) {
         const existing = recentCompletedByBay.get(t.bay_number)
         const existingMs = existing?.completed_at
           ? new Date(existing.completed_at.includes("+") || existing.completed_at.endsWith("Z") ? existing.completed_at : `${existing.completed_at}Z`).getTime()
