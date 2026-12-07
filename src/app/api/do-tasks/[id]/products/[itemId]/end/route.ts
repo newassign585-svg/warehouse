@@ -3,6 +3,7 @@ import {
   getAdminClient,
   getAuthenticatedDbUser,
   canManageDoTask,
+  closeActiveProductRun,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
 
@@ -28,7 +29,7 @@ export async function POST(
 
     const { data: task, error: taskErr } = await adminClient
       .from("loading_tasks")
-      .select("id, supervisor_id, status")
+      .select("id, supervisor_id, bay_number, status")
       .eq("id", taskId)
       .single()
 
@@ -68,43 +69,68 @@ export async function POST(
       )
     }
 
-    let body: { actualQuantity?: number } = {}
+    let body: { actualQuantity?: number; mode?: "complete" | "partial" } = {}
     try {
       body = await req.json()
     } catch {
       body = {}
     }
 
-    const finalQty =
-      body.actualQuantity !== undefined && body.actualQuantity !== null && body.actualQuantity !== ("" as unknown)
-        ? Number(body.actualQuantity)
-        : Number(targetItem.planned_quantity)
+    const mode = body.mode === "partial" ? "partial" : "complete"
 
-    if (!Number.isFinite(finalQty) || finalQty <= 0) {
-      return NextResponse.json({ error: "Quantity must be greater than 0" }, { status: 400 })
+    // Sum any previously closed runs on this product to calculate remaining planned quantity
+    const { data: prevClosed } = await adminClient
+      .from("loading_task_product_runs")
+      .select("quantity_loaded")
+      .eq("loading_task_product_id", productLogId)
+      .eq("status", "closed")
+
+    const alreadyLoaded = (prevClosed ?? []).reduce(
+      (sum, r) => sum + (Number(r.quantity_loaded) || 0),
+      0,
+    )
+    const remainingPlanned = Math.max(0, Number(targetItem.planned_quantity) - alreadyLoaded)
+
+    const hasExplicitQty =
+      body.actualQuantity !== undefined &&
+      body.actualQuantity !== null &&
+      body.actualQuantity !== ("" as unknown)
+
+    const runQty = hasExplicitQty
+      ? Number(body.actualQuantity)
+      : mode === "partial"
+        ? 0
+        : remainingPlanned > 0
+          ? remainingPlanned
+          : Number(targetItem.planned_quantity)
+
+    if (!Number.isFinite(runQty) || (mode === "partial" ? runQty < 0 : runQty <= 0)) {
+      return NextResponse.json(
+        { error: mode === "partial" ? "Loaded quantity cannot be negative" : "Quantity must be greater than 0" },
+        { status: 400 },
+      )
     }
 
     const now = getNowISTParts()
 
-    const { error: updateErr } = await adminClient
-      .from("loading_task_products")
-      .update({
-        status: "completed",
-        completed_at: now.utcIso,
-        actual_quantity: finalQty,
-        ended_by: user.id,
-      })
-      .eq("id", productLogId)
-      .eq("loading_task_id", taskId)
-
-    if (updateErr) {
-      return NextResponse.json({ error: updateErr.message }, { status: 500 })
-    }
+    const result = await closeActiveProductRun(adminClient, {
+      taskId,
+      itemId: productLogId,
+      actorUserId: user.id,
+      ownerSupervisorId: Number(task.supervisor_id ?? user.id),
+      bayNumber: task.bay_number,
+      quantityLoaded: runQty,
+      endReason: mode === "partial" ? "handover" : "completed",
+      now,
+    })
 
     return NextResponse.json({
       success: true,
-      completedAt: now.utcIso,
-      actualQuantity: finalQty,
+      completedAt: result.nextStatus === "completed" ? now.utcIso : null,
+      actualQuantity: result.totalLoadedSoFar,
+      runQuantity: runQty,
+      nextStatus: result.nextStatus,
+      remainingQty: result.remainingQty,
     })
   } catch (err) {
     return NextResponse.json(

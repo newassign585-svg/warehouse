@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import {
-  Truck, Package, Gauge, Layers, PlayCircle, Pause, Clock, Warehouse,
+  Truck, Package, Gauge, Layers, PlayCircle, Pause, PauseCircle, ArrowRightLeft, Clock, Warehouse,
   Users, HardHat, CheckCircle, X, MapPin, User,
 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -16,6 +16,7 @@ import {
   formatElapsedSince,
   getDoLiveStage,
   getDoStageStyle,
+  getProductProgress,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
@@ -84,9 +85,8 @@ function computeBayTonnage(task: LiveDoTask) {
   for (const p of task.loading_task_products) {
     const uw = Number(p.product?.unit_weight) || 0
     totalT += ((Number(p.planned_quantity) || 0) * uw) / 1000
-    if (p.status === "completed") {
-      loadedT += ((Number(p.actual_quantity ?? p.planned_quantity) || 0) * uw) / 1000
-    }
+    const { loadedQty } = getProductProgress(p, task.product_runs)
+    loadedT += (loadedQty * uw) / 1000
   }
   const doneCount = task.loading_task_products.filter((p) => p.status === "completed").length
   const totalCount = task.loading_task_products.length
@@ -134,7 +134,7 @@ export function SpectatorLiveOperationsView({
 
   const fetchLive = useCallback(async () => {
     try {
-      const res = await fetch("/api/do-tasks?status=planned,in_progress&includeRecentCompletedMinutes=15", { cache: "no-store" })
+      const res = await fetch("/api/do-tasks?status=planned,in_progress,on_hold&includeRecentCompletedMinutes=15", { cache: "no-store" })
       if (!res.ok) return
       const data = await res.json()
       setLiveTasks(((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask))
@@ -150,6 +150,8 @@ export function SpectatorLiveOperationsView({
       .channel("spectator-tv-live-bays")
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, fetchLive)
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, fetchLive)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_product_runs" }, fetchLive)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_team_sessions" }, fetchLive)
       .subscribe()
     return () => {
       clearInterval(poll)
@@ -160,9 +162,18 @@ export function SpectatorLiveOperationsView({
   const COMPLETED_BAY_WINDOW_MS = 15 * 60 * 1000
   const inProgressByBay = new Map<string, LiveDoTask>()
   const pendingByBay = new Map<string, LiveDoTask[]>()
+  const onHoldByBay = new Map<string, LiveDoTask>()
   const recentCompletedByBay = new Map<string, LiveDoTask>()
+  const allOnHoldTasks: LiveDoTask[] = []
 
   for (const t of liveTasks) {
+    if (t.status === "on_hold") {
+      allOnHoldTasks.push(t)
+      if (t.bay_number && !onHoldByBay.has(t.bay_number)) {
+        onHoldByBay.set(t.bay_number, t)
+      }
+      continue
+    }
     if (!t.bay_number) continue
     if (t.status === "in_progress") {
       inProgressByBay.set(t.bay_number, t)
@@ -185,10 +196,22 @@ export function SpectatorLiveOperationsView({
     }
   }
 
-  // Exclude 15-min completed bay placeholders from live KPIs & throughput to prevent double-counting
-  const activeOrPlannedTasks = liveTasks.filter((t) => t.status !== "completed")
+  // Displaced On Hold vehicles (when another DO occupies their original bay, show them in the top banner)
+  const displacedOnHoldTasks = allOnHoldTasks.filter((t) => {
+    if (!t.bay_number) return true
+    const hasNewerDoOnBay =
+      inProgressByBay.has(t.bay_number) ||
+      (pendingByBay.get(t.bay_number)?.length ?? 0) > 0 ||
+      recentCompletedByBay.has(t.bay_number)
+    return hasNewerDoOnBay || onHoldByBay.get(t.bay_number)?.id !== t.id
+  })
+
+  // Exclude 15-min completed bay placeholders & on_hold trucks from live loading metrics
+  const activeOrPlannedTasks = liveTasks.filter((t) => t.status !== "completed" && t.status !== "on_hold")
   const currentLoadingCount = activeOrPlannedTasks.filter((t) => t.status === "in_progress").length
-  const liveActiveLoadedT = activeOrPlannedTasks.reduce((sum, t) => sum + computeBayTonnage(t).loadedT, 0)
+  const liveActiveLoadedT = liveTasks
+    .filter((t) => t.status !== "completed")
+    .reduce((sum, t) => sum + computeBayTonnage(t).loadedT, 0)
   const totalLoadedTonnage = dispatchedTonnage + liveActiveLoadedT
   const liveCompletedProdHrs = activeOrPlannedTasks.reduce(
     (sum, t) =>
@@ -207,8 +230,12 @@ export function SpectatorLiveOperationsView({
   const tonnageDelta = pctDelta(dispatchedTonnage, yesterdayTonnage)
 
   const activeCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "active").length
-  const pausedCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "paused").length
+  const pausedCount = activeOrPlannedTasks.filter((t) => {
+    const st = getDoLiveStage(t)
+    return st === "paused" || st === "handover"
+  }).length
   const pendingCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "pending").length
+  const holdCount = allOnHoldTasks.length
 
   return (
     <div className="flex flex-col h-full gap-3 min-h-0">
@@ -240,6 +267,7 @@ export function SpectatorLiveOperationsView({
               <span className="text-emerald-600">{activeCount} Active</span> ·{" "}
               <span className="text-orange-600">{pausedCount} Paused</span> ·{" "}
               <span className="text-blue-600">{pendingCount} Pend</span>
+              {holdCount > 0 ? <> · <span className="text-rose-600">{holdCount} Hold</span></> : null}
             </p>
           </div>
         </div>
@@ -287,13 +315,47 @@ export function SpectatorLiveOperationsView({
         </div>
       </div>
 
+      {/* Top Displaced On-Hold Banner (shown when another DO took the held vehicle's bay) */}
+      {displacedOnHoldTasks.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl px-3.5 py-2 flex items-center gap-2.5 flex-wrap flex-shrink-0">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-800 flex-shrink-0">
+            <PauseCircle className="h-4 w-4 text-rose-600" />
+            On Hold ({displacedOnHoldTasks.length}):
+          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            {displacedOnHoldTasks.map((ht) => (
+              <button
+                key={ht.id}
+                type="button"
+                onClick={() => setSelectedBayTask(ht)}
+                className="inline-flex items-center gap-1.5 bg-white border border-rose-300 hover:border-rose-400 text-rose-900 px-2.5 py-1 rounded-full text-xs font-semibold shadow-sm transition-colors"
+              >
+                <Truck className="h-3 w-3 text-rose-600" />
+                <span>{getTaskVehicleNo(ht)}</span>
+                <span className="text-rose-600 font-bold">
+                  (Bay {ht.bay_number ? ht.bay_number.padStart(2, "0") : "—"} Hold)
+                </span>
+                {ht.hold_reason && (
+                  <span className="text-gray-500 max-w-[140px] truncate">· {ht.hold_reason}</span>
+                )}
+                {ht.held_at && (
+                  <span className="font-mono text-[11px] text-rose-700">
+                    · {fmtCompactDuration(ht.held_at, nowMs)}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 12-Bay Grid (6 columns × 2 rows on xl+) */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
         <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3 h-full auto-rows-fr">
           {ALL_BAYS.map((bay) => {
             const active = inProgressByBay.get(bay)
             const pendingList = pendingByBay.get(bay) ?? []
-            const primary = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? null
+            const primary = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? onHoldByBay.get(bay) ?? null
             const bayTitle = `BAY ${bay.padStart(2, "0")}`
 
             if (!primary) {
@@ -327,11 +389,13 @@ export function SpectatorLiveOperationsView({
 
             const materialTitle = stage === "completed"
               ? (primary.task_type === "unloading" ? "Unloading Completed" : "Loading Completed")
-              : currentProd
-                ? currentProd.product?.name || currentProd.product?.product_code || "Material"
-                : nextProd
-                  ? nextProd.product?.name || nextProd.product?.product_code || "Next Material"
-                  : "All Done"
+              : stage === "on_hold"
+                ? (primary.hold_reason || "Material Wait / On Hold")
+                : currentProd
+                  ? currentProd.product?.name || currentProd.product?.product_code || "Material"
+                  : nextProd
+                    ? nextProd.product?.name || nextProd.product?.product_code || "Next Material"
+                    : "All Done"
 
             return (
               <button
@@ -348,6 +412,8 @@ export function SpectatorLiveOperationsView({
                   <span className={`inline-flex items-center justify-center gap-1.5 px-5 py-1 rounded-full text-xs font-extrabold tracking-wide shadow-sm ${style.pillClass}`}>
                     {stage === "active" && <PlayCircle className="h-3.5 w-3.5" />}
                     {stage === "paused" && <Pause className="h-3.5 w-3.5" />}
+                    {stage === "on_hold" && <PauseCircle className="h-3.5 w-3.5" />}
+                    {stage === "handover" && <ArrowRightLeft className="h-3.5 w-3.5" />}
                     {stage === "pending" && <Clock className="h-3.5 w-3.5" />}
                     {stage === "completed" && <CheckCircle className="h-3.5 w-3.5" />}
                     {style.label}
@@ -378,11 +444,15 @@ export function SpectatorLiveOperationsView({
                     <p className="text-xs text-gray-700 leading-snug line-clamp-2">
                       {stage === "completed"
                         ? "Status: "
-                        : stage === "active"
-                          ? "Current: "
-                          : stage === "paused"
-                            ? "Next: "
-                            : "First: "}
+                        : stage === "on_hold"
+                          ? "Hold: "
+                          : stage === "handover"
+                            ? "Handover: "
+                            : stage === "active"
+                              ? "Current: "
+                              : stage === "paused"
+                                ? "Next: "
+                                : "First: "}
                       <strong className="font-extrabold text-gray-900">{materialTitle}</strong>
                     </p>
                     <p className="text-xs font-black text-gray-800 text-center mt-0.5">
@@ -410,11 +480,13 @@ export function SpectatorLiveOperationsView({
                 {/* 5. Centered Elapsed Time Footer */}
                 <div className="w-full pt-2 border-t border-gray-100 flex items-center justify-center gap-1.5 text-xs text-gray-600">
                   <Clock className="h-3.5 w-3.5 text-slate-500 flex-shrink-0" />
-                  <span>Elapsed Time:</span>
+                  <span>{stage === "on_hold" ? "Held For:" : "Elapsed Time:"}</span>
                   <strong className="font-black text-gray-900">
-                    {primary.started_at
-                      ? fmtCompactDuration(primary.started_at, nowMs, primary.status === "completed" ? primary.completed_at : null)
-                      : "Pending"}
+                    {stage === "on_hold" && primary.held_at
+                      ? fmtCompactDuration(primary.held_at, nowMs)
+                      : primary.started_at
+                        ? fmtCompactDuration(primary.started_at, nowMs, primary.status === "completed" ? primary.completed_at : null)
+                        : "Pending"}
                   </strong>
                 </div>
               </button>
@@ -445,6 +517,15 @@ export function SpectatorLiveOperationsView({
                   </DialogTitle>
                 </DialogHeader>
                 <div className="space-y-3 text-xs">
+                  {selectedBayTask.status === "on_hold" && (
+                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-rose-900">
+                      <p className="font-bold">Vehicle On Hold</p>
+                      <p className="text-[11px] mt-0.5">
+                        Reason: <strong>{selectedBayTask.hold_reason || "Waiting restock"}</strong>
+                        {selectedBayTask.held_at ? ` · Held at ${formatShortTimeIST(selectedBayTask.held_at)}` : ""}
+                      </p>
+                    </div>
+                  )}
                   <div className="bg-gray-50 rounded-xl p-3 grid grid-cols-2 gap-2">
                     <div className="flex items-center gap-1.5">
                       <Truck className="h-3.5 w-3.5 text-gray-400" />
@@ -464,9 +545,28 @@ export function SpectatorLiveOperationsView({
                     </div>
                   </div>
 
+                  {selectedBayTask.team_sessions.length > 1 && (
+                    <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
+                      <p className="text-[11px] font-bold text-indigo-900">
+                        Shift Teams ({selectedBayTask.team_sessions.length})
+                      </p>
+                      {selectedBayTask.team_sessions.map((sess, idx) => (
+                        <div key={sess.id} className="text-[11px] text-indigo-950 flex items-center justify-between gap-2">
+                          <span className="font-semibold">
+                            #{idx + 1} {sess.supervisor_name || "Supervisor"}
+                          </span>
+                          <span className="text-indigo-700 truncate">
+                            {sess.loader_names.join(", ") || "—"} · Bay {sess.bay_number || "—"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="border border-gray-100 rounded-xl divide-y divide-gray-100">
                     {selectedBayTask.loading_task_products.map((item) => {
                       const pName = item.product?.name || item.product?.product_code || `#${item.product_id}`
+                      const { loadedQty } = getProductProgress(item, selectedBayTask.product_runs)
                       return (
                         <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -474,13 +574,17 @@ export function SpectatorLiveOperationsView({
                               <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
                             ) : item.status === "in_progress" ? (
                               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0 mx-0.5" />
+                            ) : item.status === "partial" ? (
+                              <PauseCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
                             ) : (
                               <span className="h-2.5 w-2.5 rounded-full border border-gray-300 flex-shrink-0 mx-0.5" />
                             )}
                             <div className="min-w-0">
                               <p className="font-semibold text-gray-900 truncate">{pName}</p>
                               <p className="text-[11px] text-gray-500">
-                                {item.actual_quantity ?? item.planned_quantity} {item.product?.unit || "Units"}
+                                {item.status === "partial"
+                                  ? `${loadedQty} / ${item.planned_quantity} ${item.product?.unit || "Units"}`
+                                  : `${item.actual_quantity ?? item.planned_quantity} ${item.product?.unit || "Units"}`}
                               </p>
                             </div>
                           </div>
@@ -489,7 +593,9 @@ export function SpectatorLiveOperationsView({
                               ? `${formatShortTimeIST(item.started_at)} – ${formatShortTimeIST(item.completed_at)}`
                               : item.status === "in_progress"
                                 ? `Live · ${formatElapsedSince(item.started_at, nowMs)}`
-                                : "Pending"}
+                                : item.status === "partial"
+                                  ? "Partial"
+                                  : "Pending"}
                           </div>
                         </div>
                       )

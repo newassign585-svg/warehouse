@@ -3,8 +3,11 @@ import {
   getAdminClient,
   getAuthenticatedDbUser,
   canManageDoTask,
+  closeActiveTeamSession,
+  recordTaskEvent,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
+import { getProductRunBreakdownForOwner, type LiveDoProductRun } from "@/types/live-do-types"
 
 export async function POST(
   req: NextRequest,
@@ -34,12 +37,21 @@ export async function POST(
         bay_number,
         description,
         status,
+        handover_pending,
         task_type,
         started_at,
         planned_start_time,
         do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
         loading_task_assignments ( loader_id, loaders:loader_id ( id, name ) ),
         loading_task_bopt_assignments ( bopt_id, bopts:bopt_id ( id, name ) ),
+        loading_task_team_sessions (
+          id, supervisor_id, loader_names, bopt_names,
+          supervisor:supervisor_id ( id, name )
+        ),
+        loading_task_product_runs (
+          id, loading_task_product_id, product_id, supervisor_id,
+          quantity_loaded, status, end_reason, started_at, ended_at
+        ),
         loading_task_products (
           id,
           product_id,
@@ -69,6 +81,20 @@ export async function POST(
       return NextResponse.json(
         { error: "Start loading at least one product before completing the DO." },
         { status: 400 },
+      )
+    }
+
+    if (task.status === "on_hold") {
+      return NextResponse.json(
+        { error: "DO is On Hold. Unhold and complete remaining products before submitting." },
+        { status: 409 },
+      )
+    }
+
+    if (task.handover_pending) {
+      return NextResponse.json(
+        { error: "Select your team to resume this transferred DO before completing." },
+        { status: 409 },
       )
     }
 
@@ -102,21 +128,38 @@ export async function POST(
       )
     }
 
-    const stillPending = productRows.filter((p) => p.status === "pending")
+    const stillPending = productRows.filter((p) => p.status === "pending" || p.status === "partial")
     if (stillPending.length > 0) {
       return NextResponse.json(
-        { error: `${stillPending.length} product(s) have not been started/ended yet.` },
+        { error: `${stillPending.length} product(s) still have remaining quantity to finish.` },
         { status: 400 },
       )
     }
 
-    // Apply optional final Loaded Qty edits from Review Dispatch Order screen (quantities only)
+    // Apply optional final Loaded Qty edits (strictly locks prior supervisors' closed runs!)
     let body: { loadedQuantities?: Array<{ id: number; actualQuantity: number }> } = {}
     try {
       body = await req.json()
     } catch {
       body = {}
     }
+
+    const runsList = ((task.loading_task_product_runs ?? []) as unknown as Array<Record<string, unknown>>).map((r) => ({
+      id: Number(r.id),
+      loading_task_id: taskId,
+      loading_task_product_id: Number(r.loading_task_product_id),
+      product_id: Number(r.product_id),
+      supervisor_id: Number(r.supervisor_id),
+      supervisor_name: null,
+      team_session_id: null,
+      bay_number: null,
+      operational_date: null,
+      quantity_loaded: Number(r.quantity_loaded) || 0,
+      status: ((r.status as string) || "closed") as "in_progress" | "closed",
+      end_reason: (r.end_reason as LiveDoProductRun["end_reason"]) ?? null,
+      started_at: (r.started_at as string | null) ?? null,
+      ended_at: (r.ended_at as string | null) ?? null,
+    }))
 
     const qtyOverrideMap = new Map<number, number>()
     if (Array.isArray(body.loadedQuantities)) {
@@ -134,9 +177,40 @@ export async function POST(
     }
 
     if (qtyOverrideMap.size > 0) {
+      const ownerId = task.supervisor_id ? Number(task.supervisor_id) : user.id
       for (const row of productRows) {
         const updatedQty = qtyOverrideMap.get(row.id)
         if (updatedQty !== undefined) {
+          const breakdown = getProductRunBreakdownForOwner(
+            { id: row.id, planned_quantity: row.planned_quantity, actual_quantity: row.actual_quantity },
+            runsList,
+            ownerId,
+          )
+          if (breakdown.hasPriorLocked && updatedQty < breakdown.lockedPriorQty) {
+            const pObj = Array.isArray(row.product) ? row.product[0] : row.product
+            return NextResponse.json(
+              {
+                error: `${pObj?.name || "Product"} has ${breakdown.lockedPriorQty} locked from earlier shifts. Total cannot be below ${breakdown.lockedPriorQty}.`,
+              },
+              { status: 400 },
+            )
+          }
+
+          // Update ONLY the final run belonging to current supervisor if runs exist
+          const closedForProduct = runsList.filter(
+            (r) => r.loading_task_product_id === row.id && r.status === "closed",
+          )
+          if (closedForProduct.length > 0) {
+            const lastRun = closedForProduct[closedForProduct.length - 1]
+            if (!breakdown.hasPriorLocked || lastRun.supervisor_id === ownerId) {
+              const newFinalRunQty = Math.max(0, updatedQty - breakdown.lockedPriorQty)
+              await adminClient
+                .from("loading_task_product_runs")
+                .update({ quantity_loaded: newFinalRunQty })
+                .eq("id", lastRun.id)
+            }
+          }
+
           const { error: qtyErr } = await adminClient
             .from("loading_task_products")
             .update({ actual_quantity: updatedQty, ended_by: user.id })
@@ -196,8 +270,30 @@ export async function POST(
       })
     }
 
+    const teamSessions = (task.loading_task_team_sessions ?? []) as unknown as Array<{
+      loader_names?: string[]
+      bopt_names?: string[]
+      supervisor?: { name?: string } | Array<{ name?: string }> | null
+    }>
+    const allSessionSupervisors = Array.from(
+      new Set(
+        teamSessions
+          .map((s) => {
+            const sup = Array.isArray(s.supervisor) ? s.supervisor[0] : s.supervisor
+            return sup?.name ? String(sup.name) : null
+          })
+          .filter(Boolean),
+      ),
+    )
+    const allSessionLoaders = Array.from(
+      new Set([...loaderNames, ...teamSessions.flatMap((s) => s.loader_names ?? [])]),
+    )
+    const allSessionBopts = Array.from(
+      new Set([...boptNames, ...teamSessions.flatMap((s) => s.bopt_names ?? [])]),
+    )
+
     const totalWtT = totalWeightKg / 1000
-    const remark = `${doNumber ? `DO: ${doNumber} | ` : ""}${physicalDoNumber ? `Physical DO: ${physicalDoNumber} | ` : ""}Vehicle: ${vehicleNo} | Bay: ${task.bay_number ?? ""} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | Loaders: ${loaderNames.join(", ") || "None"} | BOPT: ${boptNames.join(", ") || "None"} | Products: ${productSummaries.join(", ")}`
+    const remark = `${doNumber ? `DO: ${doNumber} | ` : ""}${physicalDoNumber ? `Physical DO: ${physicalDoNumber} | ` : ""}Vehicle: ${vehicleNo} | Bay: ${task.bay_number ?? ""} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | ${allSessionSupervisors.length > 1 ? `Supervisors: ${allSessionSupervisors.join(" → ")} | ` : ""}Loaders: ${allSessionLoaders.join(", ") || "None"} | BOPT: ${allSessionBopts.join(", ") || "None"} | Products: ${productSummaries.join(", ")}`
 
     // 1. Ensure submission does not already exist
     const { data: existingSubs } = await adminClient
@@ -246,12 +342,15 @@ export async function POST(
       }
     }
 
-    // 2. Mark task completed
+    // 2. Mark task completed & close final team session + log lifecycle event
+    await closeActiveTeamSession(adminClient, taskId, "completed", now.utcIso)
+
     const { error: updateTaskErr } = await adminClient
       .from("loading_tasks")
       .update({
         status: "completed",
         is_active: false,
+        handover_pending: false,
         completed_at: now.utcIso,
         planned_end_time: now.istNaiveIso,
       })
@@ -260,6 +359,16 @@ export async function POST(
     if (updateTaskErr) {
       return NextResponse.json({ error: updateTaskErr.message }, { status: 500 })
     }
+
+    await recordTaskEvent(adminClient, {
+      loadingTaskId: taskId,
+      eventType: "completed",
+      actorId: user.id,
+      bayNumber: task.bay_number,
+      quantity: totalQty,
+      metadata: { weight_t: Number(totalWtT.toFixed(2)) },
+      createdAt: now.utcIso,
+    })
 
     // 3. Release loaders & mark assignments completed
     await adminClient

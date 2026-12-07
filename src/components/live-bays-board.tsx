@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import {
   MapPin, Truck, Users, Clock, CheckCircle, PlayCircle,
-  RefreshCw, HardHat, Eye, EyeOff, ChevronRight, Pause, Warehouse, Plus,
+  RefreshCw, HardHat, Eye, EyeOff, ChevronRight, Pause, PauseCircle, ArrowRightLeft, Warehouse, Plus,
 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
@@ -14,6 +14,7 @@ import {
   formatElapsedSince,
   getDoLiveStage,
   getDoStageStyle,
+  getProductProgress,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
@@ -26,10 +27,8 @@ function computeTaskTonnage(task: LiveDoTask) {
     const uw = Number(p.product?.unit_weight) || 0
     const plannedKg = (Number(p.planned_quantity) || 0) * uw
     totalT += plannedKg / 1000
-    if (p.status === "completed") {
-      const actualKg = (Number(p.actual_quantity ?? p.planned_quantity) || 0) * uw
-      loadedT += actualKg / 1000
-    }
+    const { loadedQty } = getProductProgress(p, task.product_runs)
+    loadedT += (loadedQty * uw) / 1000
   }
   const pct = totalT > 0
     ? Math.min(100, Math.round((loadedT / totalT) * 100))
@@ -72,7 +71,7 @@ export default function LiveBaysBoard({
   const fetchLive = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const params = new URLSearchParams({ status: "planned,in_progress" })
+      const params = new URLSearchParams({ status: "planned,in_progress,on_hold" })
       if (mineOnly) params.set("mine", "true")
       if (!tasksOnly) params.set("includeRecentCompletedMinutes", "15")
       const res = await fetch(`/api/do-tasks?${params.toString()}`, { cache: "no-store" })
@@ -95,6 +94,7 @@ export default function LiveBaysBoard({
       .channel("live-bays-board")
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, () => fetchLive(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, () => fetchLive(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_product_runs" }, () => fetchLive(true))
       .subscribe()
 
     return () => {
@@ -116,11 +116,16 @@ export default function LiveBaysBoard({
     : tasks
 
   const COMPLETED_BAY_WINDOW_MS = 15 * 60 * 1000
-  const activeOrPlannedTasks = filteredTasks.filter((t) => t.status !== "completed")
+  const activeOrPlannedTasks = filteredTasks.filter((t) => t.status !== "completed" && t.status !== "on_hold")
+  const onHoldTasks = filteredTasks.filter((t) => t.status === "on_hold")
 
   const activeCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "active").length
-  const pausedCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "paused").length
+  const pausedCount = activeOrPlannedTasks.filter((t) => {
+    const st = getDoLiveStage(t)
+    return st === "paused" || st === "handover"
+  }).length
   const pendingCount = activeOrPlannedTasks.filter((t) => getDoLiveStage(t) === "pending").length
+  const onHoldCount = onHoldTasks.length
 
   const inProgressByBay = new Map<string, LiveDoTask>()
   for (const t of activeOrPlannedTasks) {
@@ -136,6 +141,13 @@ export default function LiveBaysBoard({
       const arr = pendingByBay.get(b) ?? []
       arr.push(t)
       pendingByBay.set(b, arr)
+    }
+  }
+
+  const onHoldByBay = new Map<string, LiveDoTask>()
+  for (const t of onHoldTasks) {
+    if (t.bay_number && !onHoldByBay.has(t.bay_number)) {
+      onHoldByBay.set(t.bay_number, t)
     }
   }
 
@@ -156,12 +168,30 @@ export default function LiveBaysBoard({
     }
   }
 
+  const displacedOnHoldTasks = onHoldTasks.filter((t) => {
+    if (!t.bay_number) return true
+    const hasNewer =
+      inProgressByBay.has(t.bay_number) ||
+      (pendingByBay.get(t.bay_number)?.length ?? 0) > 0 ||
+      recentCompletedByBay.has(t.bay_number)
+    return hasNewer || onHoldByBay.get(t.bay_number)?.id !== t.id
+  })
+
   const visibleBays = showIdle
     ? ALL_BAYS
-    : ALL_BAYS.filter((b) => inProgressByBay.has(b) || (pendingByBay.get(b)?.length ?? 0) > 0 || recentCompletedByBay.has(b))
+    : ALL_BAYS.filter(
+        (b) =>
+          inProgressByBay.has(b) ||
+          (pendingByBay.get(b)?.length ?? 0) > 0 ||
+          recentCompletedByBay.has(b) ||
+          onHoldByBay.has(b),
+      )
 
-  const sortedTasks = [...activeOrPlannedTasks].sort((a, b) => {
-    if (a.status !== b.status) return a.status === "in_progress" ? -1 : 1
+  const sortedTasks = [...activeOrPlannedTasks, ...onHoldTasks].sort((a, b) => {
+    if (a.status !== b.status) {
+      const rank = (s: string) => (s === "in_progress" ? 0 : s === "planned" ? 1 : 2)
+      return rank(a.status) - rank(b.status)
+    }
     return (a.bay_number ?? "").localeCompare(b.bay_number ?? "", undefined, { numeric: true })
   })
 
@@ -195,6 +225,8 @@ export default function LiveBaysBoard({
           <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${style.pillClass}`}>
             {stage === "active" && <PlayCircle className="h-3 w-3" />}
             {stage === "paused" && <Pause className="h-3 w-3" />}
+            {stage === "on_hold" && <PauseCircle className="h-3 w-3" />}
+            {stage === "handover" && <ArrowRightLeft className="h-3 w-3" />}
             {stage === "pending" && <Clock className="h-3 w-3" />}
             {stage === "completed" && <CheckCircle className="h-3 w-3" />}
             {style.label}
@@ -435,6 +467,12 @@ export default function LiveBaysBoard({
             <Clock className="h-3 w-3" />
             {pendingCount} Pending
           </span>
+          {onHoldCount > 0 && (
+            <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold px-2.5 py-1 rounded-full">
+              <PauseCircle className="h-3 w-3" />
+              {onHoldCount} On Hold
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -487,13 +525,35 @@ export default function LiveBaysBoard({
             </div>
           )}
 
+          {/* Displaced On Hold Vehicles Top Strip (when another DO uses their original bay) */}
+          {!loading && displacedOnHoldTasks.length > 0 && (
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl px-3.5 py-2 flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-800">
+                <PauseCircle className="h-3.5 w-3.5 text-rose-600" />
+                On Hold ({displacedOnHoldTasks.length}):
+              </span>
+              {displacedOnHoldTasks.map((ht) => (
+                <Link
+                  key={ht.id}
+                  href={`/task-live/${ht.id}`}
+                  className="inline-flex items-center gap-1.5 bg-white border border-rose-300 text-rose-900 px-2.5 py-0.5 rounded-full text-[11px] font-semibold hover:bg-rose-100/50"
+                >
+                  <span>{getTaskVehicleNo(ht)}</span>
+                  <span className="text-rose-600 font-bold">
+                    (Bay {ht.bay_number ? ht.bay_number.padStart(2, "0") : "—"} Hold)
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+
           {/* 12-Bay Operations Grid */}
           {visibleBays.length > 0 && (
             <div className={`grid gap-3 ${compact ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"}`}>
               {visibleBays.map((bay) => {
                 const active = inProgressByBay.get(bay)
                 const pendingList = pendingByBay.get(bay) ?? []
-                const primaryTask = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? null
+                const primaryTask = active ?? pendingList[0] ?? recentCompletedByBay.get(bay) ?? onHoldByBay.get(bay) ?? null
                 const extraPending = active ? pendingList : pendingList.slice(1)
                 const bayCode = `BAY ${bay.padStart(2, "0")}`
 

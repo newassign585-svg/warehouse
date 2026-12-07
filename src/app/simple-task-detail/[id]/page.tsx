@@ -12,6 +12,42 @@ import { useUser } from "@/lib/user-context"
 import type { Database } from "@/types/loading-table-types"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+interface TeamSessionInfo {
+  id: number
+  supervisorName: string
+  bayNumber: string | null
+  sessionType: string
+  loaderNames: string[]
+  boptNames: string[]
+  startedAt: string | null
+  endedAt: string | null
+  endReason: string | null
+}
+
+interface ProductRunInfo {
+  id: number
+  productId: number
+  taskProductId: number
+  supervisorName: string
+  quantityLoaded: number
+  startedAt: string | null
+  endedAt: string | null
+  endReason: string | null
+}
+
+interface LifecycleEventInfo {
+  id: number
+  eventType: string
+  actorName: string | null
+  fromSupName: string | null
+  toSupName: string | null
+  productName: string | null
+  bayNumber: string | null
+  holdReason: string | null
+  quantity: number | null
+  createdAt: string
+}
+
 interface Product {
   id: string
   productCode: string
@@ -21,10 +57,13 @@ interface Product {
   total_weight: number
   startedAt?: string | null
   completedAt?: string | null
+  runs?: ProductRunInfo[]
 }
 
 interface TaskDetail {
   taskType: "loading" | "unloading"
+  status: string
+  holdReason: string | null
   doNumber: string | null
   physicalDoNumber: string | null
   vehicleNo: string
@@ -39,6 +78,8 @@ interface TaskDetail {
   loaders: { id: number; name: string }[]
   bopts: { id: number; name: string }[]
   supervisorName: string
+  teamSessions: TeamSessionInfo[]
+  events: LifecycleEventInfo[]
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -214,6 +255,23 @@ function SimpleTaskDetailInner() {
           .slice()
           .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
 
+        const rawRuns = ((rawRec.loading_task_product_runs as Record<string, unknown>[] | null) ?? [])
+          .slice()
+          .sort((a, b) => Number(a.id) - Number(b.id))
+        const parsedRuns: ProductRunInfo[] = rawRuns.map((r) => {
+          const sup = Array.isArray(r.supervisor) ? r.supervisor[0] : (r.supervisor as { name?: string } | null)
+          return {
+            id: Number(r.id),
+            productId: Number(r.product_id),
+            taskProductId: Number(r.loading_task_product_id),
+            supervisorName: sup?.name ?? "Supervisor",
+            quantityLoaded: Number(r.quantity_loaded) || 0,
+            startedAt: (r.started_at as string | null) ?? null,
+            endedAt: (r.ended_at as string | null) ?? null,
+            endReason: (r.end_reason as string | null) ?? null,
+          }
+        })
+
         const subProducts = (sub?.loading_task_submission_products as Record<string, unknown>[] | null) ?? []
         const products: Product[] = taskProducts.length > 0
           ? taskProducts.map((tp, i) => {
@@ -223,6 +281,7 @@ function SimpleTaskDetailInner() {
               const productName = String((prod as Record<string, unknown> | null)?.name ?? "")
               const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
               const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? tp.product_id ?? "")
+              const tpId = Number(tp.id)
               return {
                 id: String(tp.id ?? i),
                 productCode,
@@ -232,6 +291,7 @@ function SimpleTaskDetailInner() {
                 total_weight: unitWeight * qty,
                 startedAt: (tp.started_at as string | null) ?? null,
                 completedAt: (tp.completed_at as string | null) ?? null,
+                runs: parsedRuns.filter((r) => r.taskProductId === tpId),
               }
             })
           : subProducts.map((sp, i) => {
@@ -279,12 +339,54 @@ function SimpleTaskDetailInner() {
         const startDateStr = startISO || loadingDate || ""
         const endDateStr = endISO || startDateStr
 
+        const rawSessions = ((rawRec.loading_task_team_sessions as Record<string, unknown>[] | null) ?? [])
+          .slice()
+          .sort((a, b) => Number(a.id) - Number(b.id))
+        const teamSessions: TeamSessionInfo[] = rawSessions.map((s) => {
+          const sup = Array.isArray(s.supervisor) ? s.supervisor[0] : (s.supervisor as { name?: string } | null)
+          return {
+            id: Number(s.id),
+            supervisorName: sup?.name ?? "Supervisor",
+            bayNumber: (s.bay_number as string | null) ?? null,
+            sessionType: String(s.session_type ?? "initial"),
+            loaderNames: Array.isArray(s.loader_names) ? s.loader_names.map(String) : [],
+            boptNames: Array.isArray(s.bopt_names) ? s.bopt_names.map(String) : [],
+            startedAt: (s.started_at as string | null) ?? null,
+            endedAt: (s.ended_at as string | null) ?? null,
+            endReason: (s.end_reason as string | null) ?? null,
+          }
+        })
+
+        const rawEvents = ((rawRec.loading_task_events as Record<string, unknown>[] | null) ?? [])
+          .slice()
+          .sort((a, b) => Number(a.id) - Number(b.id))
+        const events: LifecycleEventInfo[] = rawEvents.map((ev) => {
+          const actor = Array.isArray(ev.actor) ? ev.actor[0] : (ev.actor as { name?: string } | null)
+          const fromSup = Array.isArray(ev.from_supervisor) ? ev.from_supervisor[0] : (ev.from_supervisor as { name?: string } | null)
+          const toSup = Array.isArray(ev.to_supervisor) ? ev.to_supervisor[0] : (ev.to_supervisor as { name?: string } | null)
+          const prod = Array.isArray(ev.product) ? ev.product[0] : (ev.product as { name?: string } | null)
+          return {
+            id: Number(ev.id),
+            eventType: String(ev.event_type ?? ""),
+            actorName: actor?.name ?? null,
+            fromSupName: fromSup?.name ?? null,
+            toSupName: toSup?.name ?? null,
+            productName: prod?.name ?? null,
+            bayNumber: (ev.bay_number as string | null) ?? null,
+            holdReason: (ev.hold_reason as string | null) ?? null,
+            quantity: ev.quantity !== null && ev.quantity !== undefined ? Number(ev.quantity) : null,
+            createdAt: String(ev.created_at ?? ""),
+          }
+        })
+
         // Store meta for edit/delete gating
         setCreatedAt((raw as Record<string, unknown>).created_at as string | null)
         setSupervisorDbId((raw as Record<string, unknown>).supervisor_id as number | null)
 
         setTask({
           taskType: isUnloading ? "unloading" : "loading",
+          status: String((raw as Record<string, unknown>).status ?? "completed"),
+          holdReason: ((raw as Record<string, unknown>).hold_reason as string | null) ?? null,
           doNumber: doObj?.do_number ?? null,
           physicalDoNumber: doObj?.physical_do_number ?? null,
           vehicleNo,
@@ -299,6 +401,8 @@ function SimpleTaskDetailInner() {
           loaders,
           bopts,
           supervisorName,
+          teamSessions,
+          events,
         })
       } catch (e) {
         setError("Failed to load task.")
@@ -478,6 +582,16 @@ function SimpleTaskDetailInner() {
                                 {p.productName && p.productCode && (
                                   <p className="text-[9px] text-gray-400 truncate mt-0.5">{p.productCode}</p>
                                 )}
+                                {p.runs && p.runs.length > 1 && (
+                                  <div className="mt-1 space-y-0.5">
+                                    {p.runs.map((run) => (
+                                      <p key={run.id} className="text-[9px] text-indigo-700 font-medium">
+                                        {run.supervisorName}: <strong>{run.quantityLoaded}</strong> {p.unit}
+                                        {run.startedAt ? ` (${fmtTime(run.startedAt)}${run.endedAt ? `–${fmtTime(run.endedAt)}` : ""})` : ""}
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-1 py-2.5 text-center text-[10px] sm:text-[11px] font-medium text-gray-700 whitespace-nowrap tabular-nums">
                                 {p.startedAt ? fmtTime(p.startedAt) : "—"}
@@ -523,57 +637,134 @@ function SimpleTaskDetailInner() {
                 {/* ── Loaders + BOPT + Supervisor ── */}
                 <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-3">
 
-                  {task.loaders.length > 0 && (
-                    <div>
-                      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
-                        <Users className="h-3 w-3" /> Loaders ({task.loaders.length})
+                  {task.teamSessions.length > 1 ? (
+                    <div className="space-y-2.5">
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold flex items-center gap-1">
+                        <Users className="h-3 w-3" /> Shift Teams Contributed ({task.teamSessions.length})
                       </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {task.loaders.map((l) => (
-                          <span key={l.id} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${loaderChip}`}>
-                            <span className={`h-4 w-4 rounded-full text-[9px] font-bold flex items-center justify-center flex-shrink-0 ${loaderAvatar}`}>
-                              {l.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
-                            </span>
-                            {l.name}
-                          </span>
+                      <div className="space-y-2">
+                        {task.teamSessions.map((sess, i) => (
+                          <div key={sess.id} className="bg-slate-50 border border-slate-200/80 rounded-lg p-2.5 text-xs space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-gray-900">
+                                Shift #{i + 1}: {sess.supervisorName}
+                              </span>
+                              <span className="text-[10px] text-gray-500">
+                                Bay {sess.bayNumber || "—"} · {sess.startedAt ? fmtTime(sess.startedAt) : "—"}
+                                {sess.endedAt ? ` – ${fmtTime(sess.endedAt)}` : ""}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-gray-600">
+                              Loaders: <strong>{sess.loaderNames.join(", ") || "—"}</strong>
+                            </p>
+                            <p className="text-[11px] text-gray-600">
+                              BOPT: <strong>{sess.boptNames.join(", ") || "—"}</strong>
+                            </p>
+                          </div>
                         ))}
                       </div>
                     </div>
-                  )}
+                  ) : (
+                    <>
+                      {task.loaders.length > 0 && (
+                        <div>
+                          <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                            <Users className="h-3 w-3" /> Loaders ({task.loaders.length})
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {task.loaders.map((l) => (
+                              <span key={l.id} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${loaderChip}`}>
+                                <span className={`h-4 w-4 rounded-full text-[9px] font-bold flex items-center justify-center flex-shrink-0 ${loaderAvatar}`}>
+                                  {l.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                                </span>
+                                {l.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
-                  {task.bopts.length > 0 && (
-                    <div className={task.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
-                      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
-                        <HardHat className="h-3 w-3" /> BOPT Operator ({task.bopts.length})
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {task.bopts.map((b) => (
-                          <span key={b.id} className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
-                            <span className="h-4 w-4 rounded-full bg-amber-200 text-amber-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
-                              {b.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                      {task.bopts.length > 0 && (
+                        <div className={task.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
+                          <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
+                            <HardHat className="h-3 w-3" /> BOPT Operator ({task.bopts.length})
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {task.bopts.map((b) => (
+                              <span key={b.id} className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
+                                <span className="h-4 w-4 rounded-full bg-amber-200 text-amber-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                                  {b.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                                </span>
+                                {b.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {task.supervisorName && (
+                        <div className="flex items-center gap-2.5 pt-2.5 border-t border-gray-100">
+                          <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                            <span className="text-[11px] font-bold text-blue-700">
+                              {task.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
                             </span>
-                            {b.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {task.supervisorName && (
-                    <div className="flex items-center gap-2.5 pt-2.5 border-t border-gray-100">
-                      <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-[11px] font-bold text-blue-700">
-                          {task.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
-                        </span>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-gray-400 font-medium">Supervisor</p>
-                        <p className="text-xs font-semibold text-gray-800">{task.supervisorName}</p>
-                      </div>
-                    </div>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-gray-400 font-medium">Supervisor</p>
+                            <p className="text-xs font-semibold text-gray-800">{task.supervisorName}</p>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
 
                 </div>
+
+                {/* ── DO Full Lifecycle Timeline (Events) ── */}
+                {task.events.length > 0 && (
+                  <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-2.5">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> DO Lifecycle Timeline ({task.events.length})
+                    </p>
+                    <div className="space-y-2 border-l-2 border-gray-200 ml-1.5 pl-3">
+                      {task.events.map((ev) => {
+                        const labelMap: Record<string, string> = {
+                          created: "DO Created",
+                          started: "Loading Started",
+                          product_started: `Started ${ev.productName || "Product"}`,
+                          product_partial_ended: `Partial Stop ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity} loaded)` : ""}`,
+                          product_completed: `Completed ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity})` : ""}`,
+                          held: `Placed On Hold${ev.holdReason ? `: ${ev.holdReason}` : ""}`,
+                          resumed: "Resumed Operations",
+                          transferred: `Transferred: ${ev.fromSupName || "Supervisor"} → ${ev.toSupName || "Supervisor"}`,
+                          bay_changed: `Moved to Bay ${ev.bayNumber || "—"}`,
+                          completed: "DO Submitted & Completed",
+                        }
+                        return (
+                          <div key={ev.id} className="relative text-xs">
+                            <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-purple-500 ring-2 ring-white" />
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-gray-800">
+                                  {labelMap[ev.eventType] ?? ev.eventType}
+                                </p>
+                                {ev.actorName && (
+                                  <p className="text-[10px] text-gray-500">
+                                    By {ev.actorName}
+                                    {ev.bayNumber ? ` · Bay ${ev.bayNumber}` : ""}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="text-[10px] text-gray-400 whitespace-nowrap font-mono">
+                                {fmtTime(ev.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* ── Edit / Delete Actions ── */}
                 {(canEdit || canDelete) && (

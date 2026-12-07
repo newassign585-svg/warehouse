@@ -5,6 +5,9 @@ import {
   canManageDoTask,
   getNowISTParts,
   generateNextAutoDoNumber,
+  DO_TASK_FULL_SELECT,
+  createTeamSessionAndSyncAssignments,
+  recordTaskEvent,
 } from "@/lib/server-do-tasks"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 
@@ -21,6 +24,7 @@ export async function GET(req: NextRequest) {
 
     const statusParam = req.nextUrl.searchParams.get("status")
     const mineOnly = req.nextUrl.searchParams.get("mine") === "true"
+    const contributedByMe = req.nextUrl.searchParams.get("contributedByMe") === "true"
     const recentMinutesRaw = Number(req.nextUrl.searchParams.get("includeRecentCompletedMinutes"))
     const recentMinutes =
       Number.isFinite(recentMinutesRaw) && recentMinutesRaw > 0 ? Math.min(120, recentMinutesRaw) : 0
@@ -28,56 +32,27 @@ export async function GET(req: NextRequest) {
       ? new Date(Date.now() - recentMinutes * 60 * 1000).toISOString()
       : null
 
+    let contributedTaskIds: number[] | null = null
+    if (contributedByMe) {
+      const [{ data: runTasks }, { data: sessTasks }] = await Promise.all([
+        adminClient
+          .from("loading_task_product_runs")
+          .select("loading_task_id")
+          .eq("supervisor_id", user.id),
+        adminClient
+          .from("loading_task_team_sessions")
+          .select("loading_task_id")
+          .eq("supervisor_id", user.id),
+      ])
+      const idSet = new Set<number>()
+      for (const r of runTasks ?? []) idSet.add(Number(r.loading_task_id))
+      for (const s of sessTasks ?? []) idSet.add(Number(s.loading_task_id))
+      contributedTaskIds = Array.from(idSet)
+    }
+
     let query = adminClient
       .from("loading_tasks")
-      .select(`
-        id,
-        do_id,
-        supervisor_id,
-        loading_date,
-        description,
-        bay_number,
-        planned_start_time,
-        planned_end_time,
-        started_at,
-        completed_at,
-        status,
-        task_type,
-        is_active,
-        shift_id,
-        created_at,
-        do_master:do_id (
-          id,
-          do_number,
-          physical_do_number,
-          do_date,
-          vehicle_no,
-          client:client_id ( id, name ),
-          transporter:transporter_id ( id, name )
-        ),
-        users:supervisor_id ( id, name ),
-        loading_task_assignments (
-          id,
-          loader_id,
-          status,
-          loaders:loader_id ( id, name, status )
-        ),
-        loading_task_bopt_assignments (
-          bopt_id,
-          bopts:bopt_id ( id, name )
-        ),
-        loading_task_products (
-          id,
-          product_id,
-          planned_quantity,
-          actual_quantity,
-          status,
-          started_at,
-          completed_at,
-          sort_order,
-          product:product_id ( id, product_code, name, unit, unit_weight )
-        )
-      `)
+      .select(DO_TASK_FULL_SELECT)
       .order("created_at", { ascending: false })
 
     if (recentCutoffIso) {
@@ -97,7 +72,13 @@ export async function GET(req: NextRequest) {
       query = query.in("status", ["planned", "in_progress"])
     }
 
-    if (mineOnly) {
+    if (contributedTaskIds !== null) {
+      if (contributedTaskIds.length > 0) {
+        query = query.or(`supervisor_id.eq.${user.id},held_by.eq.${user.id},id.in.(${contributedTaskIds.join(",")})`)
+      } else {
+        query = query.or(`supervisor_id.eq.${user.id},held_by.eq.${user.id}`)
+      }
+    } else if (mineOnly) {
       query = query.eq("supervisor_id", user.id)
     }
 
@@ -305,34 +286,32 @@ export async function POST(req: NextRequest) {
       throw new Error(`Failed to initialize product tracking rows: ${ltpErr.message}`)
     }
 
-    // 5. Insert loader assignments (marked "paused" until loading actually starts; satisfies DB check constraint)
-    const { error: assignErr } = await adminClient
-      .from("loading_task_assignments")
-      .insert(
-        loaderIds.map((lid) => ({
-          loading_task_id: createdTaskId,
-          loader_id: lid,
-          status: "paused",
-        })),
-      )
+    // 5. Create initial team session snapshot & active loader/BOPT assignments
+    const sessionId = await createTeamSessionAndSyncAssignments(adminClient, {
+      taskId: createdTaskId,
+      supervisorId: user.id,
+      bayNumber,
+      sessionType: "initial",
+      loaderIds,
+      boptIds,
+      lockLoaders: false,
+      nowUtcIso: now.utcIso,
+    })
 
-    if (assignErr) {
-      throw new Error(`Failed to assign loaders: ${assignErr.message}`)
-    }
-
-    // 6. Insert BOPT assignments
-    const { error: boptErr } = await adminClient
-      .from("loading_task_bopt_assignments")
-      .insert(
-        boptIds.map((bid) => ({
-          loading_task_id: createdTaskId,
-          bopt_id: bid,
-        })),
-      )
-
-    if (boptErr) {
-      throw new Error(`Failed to assign BOPT operators: ${boptErr.message}`)
-    }
+    // 6. Log lifecycle creation event
+    await recordTaskEvent(adminClient, {
+      loadingTaskId: createdTaskId,
+      eventType: "created",
+      actorId: user.id,
+      teamSessionId: sessionId,
+      bayNumber,
+      metadata: {
+        do_number: finalDoNumber,
+        vehicle_no: formattedVehicle,
+        task_type: taskType,
+      },
+      createdAt: now.utcIso,
+    })
 
     return NextResponse.json({
       success: true,

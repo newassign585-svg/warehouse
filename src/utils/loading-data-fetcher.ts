@@ -1097,13 +1097,22 @@ export interface SimpleLoadingTaskSummary {
   id: number
   do_number: string | null
   bay_number: string | null
-  status: "planned" | "in_progress" | "completed"
+  status: "planned" | "in_progress" | "on_hold" | "completed"
   live_stage: DoLiveStage
   vehicle_no: string | null
   is_unloading: boolean
   /** Quantities grouped by unit, e.g. [{unit:"BAGS",qty:120},{unit:"BOXES",qty:30}] */
   quantityByUnit: { unit: string; qty: number }[]
+  /** Supervisor's personal contributed quantities when DO was shared across shifts */
+  myQuantityByUnit: { unit: string; qty: number }[]
   weight: string | null
+  /** Supervisor's personal contributed weight in tonnes */
+  myWeight: string | null
+  isPartialContribution: boolean
+  isHandedOver: boolean
+  holdReason: string | null
+  heldAt: string | null
+  handoverPending: boolean
   /** ISO timestamp of task creation (loading_tasks.created_at) */
   created_at: string | null
   started_at: string | null
@@ -1124,6 +1133,25 @@ export const fetchSimpleLoadingTasks = async (
 ): Promise<SimpleLoadingTaskSummary[]> => {
   const supabase = createClientComponentClient<Database>()
 
+  // Collect task IDs where supervisor contributed runs or led a team session (so handed-over DOs stay visible!)
+  let contributedTaskIds: number[] = []
+  if (supervisorId) {
+    const [runsRes, sessRes] = await Promise.all([
+      supabase
+        .from("loading_task_product_runs")
+        .select("loading_task_id")
+        .eq("supervisor_id", supervisorId),
+      supabase
+        .from("loading_task_team_sessions")
+        .select("loading_task_id")
+        .eq("supervisor_id", supervisorId),
+    ])
+    const idSet = new Set<number>()
+    for (const r of runsRes.data ?? []) idSet.add(Number(r.loading_task_id))
+    for (const s of sessRes.data ?? []) idSet.add(Number(s.loading_task_id))
+    contributedTaskIds = Array.from(idSet)
+  }
+
   let query = supabase
     .from("loading_tasks")
     .select(`
@@ -1139,6 +1167,10 @@ export const fetchSimpleLoadingTasks = async (
       task_type,
       loading_date,
       supervisor_id,
+      hold_reason,
+      held_at,
+      held_by,
+      handover_pending,
       created_at,
       do_master:do_id (
         id,
@@ -1151,6 +1183,14 @@ export const fetchSimpleLoadingTasks = async (
         actual_quantity,
         status,
         product:product_id ( name, unit, unit_weight )
+      ),
+      loading_task_product_runs (
+        id,
+        supervisor_id,
+        operational_date,
+        quantity_loaded,
+        status,
+        product:product_id ( unit, unit_weight )
       ),
       loading_task_submissions (
         id,
@@ -1172,12 +1212,18 @@ export const fetchSimpleLoadingTasks = async (
     `)
 
   if (supervisorId) {
-    query = query.eq("supervisor_id", supervisorId)
+    if (contributedTaskIds.length > 0) {
+      query = query.or(
+        `supervisor_id.eq.${supervisorId},held_by.eq.${supervisorId},id.in.(${contributedTaskIds.join(",")})`,
+      )
+    } else {
+      query = query.or(`supervisor_id.eq.${supervisorId},held_by.eq.${supervisorId}`)
+    }
   }
 
   if (targetDate) {
-    // Include tasks for targetDate OR any still-live/planned tasks so supervisors never lose active DOs across midnight
-    query = query.or(`loading_date.eq.${targetDate},status.in.(planned,in_progress)`)
+    // Include tasks for targetDate OR active/on_hold/planned tasks so supervisors never lose active/held DOs
+    query = query.or(`loading_date.eq.${targetDate},status.in.(planned,in_progress,on_hold)`)
   }
 
   const { data, error } = await query.order("created_at", { ascending: false })
@@ -1210,16 +1256,27 @@ export const fetchSimpleLoadingTasks = async (
       product: { name?: string; unit?: string | null; unit_weight?: number | null } | Array<{ name?: string; unit?: string | null; unit_weight?: number | null }> | null
     }> | null) ?? []
 
+    const taskRuns = (tRec.loading_task_product_runs as Array<{
+      id: number
+      supervisor_id: number
+      operational_date: string | null
+      quantity_loaded: number
+      status: string
+      product: { unit?: string | null; unit_weight?: number | null } | Array<{ unit?: string | null; unit_weight?: number | null }> | null
+    }> | null) ?? []
+
     // Derive status cleanly
     const rawStatus = tRec.status as string | undefined
-    const status: "planned" | "in_progress" | "completed" =
+    const status: "planned" | "in_progress" | "on_hold" | "completed" =
       submission || rawStatus === "completed"
         ? "completed"
-        : rawStatus === "in_progress"
-          ? "in_progress"
-          : rawStatus === "planned"
-            ? "planned"
-            : "completed"
+        : rawStatus === "on_hold"
+          ? "on_hold"
+          : rawStatus === "in_progress"
+            ? "in_progress"
+            : rawStatus === "planned"
+              ? "planned"
+              : "completed"
 
     // Parse loaders
     const loaders: { name: string; id: number }[] = []
@@ -1236,7 +1293,7 @@ export const fetchSimpleLoadingTasks = async (
       })
     }
 
-    // Build quantity grouped by unit (submission products for completed, or loading_task_products for planned/live)
+    // Build total DO quantity grouped by unit
     const quantityByUnit: { unit: string; qty: number }[] = []
     const unitMap = new Map<string, number>()
     let computedWeightKg = 0
@@ -1262,12 +1319,49 @@ export const fetchSimpleLoadingTasks = async (
       quantityByUnit.push({ unit: u, qty })
     }
 
+    // Build this supervisor's personal contributed quantity & weight from runs (fallback to total for legacy tasks)
+    const closedRuns = taskRuns.filter((r) => r.status === "closed")
+    const myRuns = supervisorId ? closedRuns.filter((r) => Number(r.supervisor_id) === supervisorId) : []
+    const hasOtherSupervisorRuns = supervisorId
+      ? closedRuns.some((r) => Number(r.supervisor_id) !== supervisorId)
+      : false
+    const isHandedOver = Boolean(supervisorId && Number(tRec.supervisor_id) !== supervisorId)
+
+    let myWeightKg = 0
+    const myUnitMap = new Map<string, number>()
+    if (closedRuns.length > 0 && supervisorId) {
+      for (const r of myRuns) {
+        const prod = Array.isArray(r.product) ? r.product[0] : r.product
+        const u = (prod?.unit ?? "").toUpperCase() || "UNITS"
+        const q = Number(r.quantity_loaded) || 0
+        myUnitMap.set(u, (myUnitMap.get(u) ?? 0) + q)
+        myWeightKg += q * (Number(prod?.unit_weight) || 0)
+      }
+    } else {
+      for (const [u, q] of unitMap) myUnitMap.set(u, q)
+      myWeightKg = computedWeightKg
+    }
+
+    const myQuantityByUnit: { unit: string; qty: number }[] = []
+    for (const [u, qty] of myUnitMap) {
+      myQuantityByUnit.push({ unit: u, qty })
+    }
+
     // Total weight from remark or computed from products
     let weight: string | null = computedWeightKg > 0 ? (computedWeightKg / 1000).toFixed(2) : null
     if (submission?.remark) {
       const wMatch = submission.remark.match(/Weight:\s*([\d.]+)/)
       if (wMatch) weight = wMatch[1]
     }
+    const myWeight: string | null =
+      closedRuns.length > 0 && supervisorId
+        ? (myWeightKg / 1000).toFixed(2)
+        : weight
+
+    const isPartialContribution =
+      isHandedOver ||
+      hasOtherSupervisorRuns ||
+      taskProducts.some((tp) => tp.status === "partial")
 
     const rawDesc = tRec.description as string | null
     const isUnloading =
@@ -1291,6 +1385,7 @@ export const fetchSimpleLoadingTasks = async (
 
     const live_stage = getDoLiveStage({
       status,
+      handover_pending: Boolean(tRec.handover_pending),
       loading_task_products: taskProducts.map((tp) => ({ status: tp.status })),
     })
 
@@ -1303,7 +1398,14 @@ export const fetchSimpleLoadingTasks = async (
       vehicle_no: vehicleNo,
       is_unloading: isUnloading,
       quantityByUnit,
+      myQuantityByUnit,
       weight,
+      myWeight,
+      isPartialContribution,
+      isHandedOver,
+      holdReason: (tRec.hold_reason as string | null) ?? null,
+      heldAt: (tRec.held_at as string | null) ?? null,
+      handoverPending: Boolean(tRec.handover_pending),
       created_at: createdAt,
       started_at: startedAt,
       start_time: startISO,

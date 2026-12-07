@@ -105,6 +105,7 @@ function LoadingDashboardContent() {
   // Initialize state from URL params or defaults
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || "all")
   const [showLiveBaysOnHome, setShowLiveBaysOnHome] = useState(false)
+  const [historyFilter, setHistoryFilter] = useState<"all" | "completed" | "partial" | "on_hold">("all")
 
   useEffect(() => {
     const urlTab = searchParams.get('tab') || "all"
@@ -146,7 +147,7 @@ function LoadingDashboardContent() {
   const fetchMyLiveJobs = useCallback(async () => {
     if (isWareHouseIncharge || isViewer) return
     try {
-      const res = await fetch("/api/do-tasks?status=planned,in_progress&mine=true", { cache: "no-store" })
+      const res = await fetch("/api/do-tasks?status=planned,in_progress,on_hold&mine=true", { cache: "no-store" })
       if (!res.ok) return
       const data = await res.json()
       setMyLiveJobs(((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask))
@@ -155,16 +156,34 @@ function LoadingDashboardContent() {
     }
   }, [isWareHouseIncharge, isViewer])
 
+  // Fetch simple loading tasks for loading supervisors
+  const fetchSimple = useCallback(async () => {
+    if (isWareHouseIncharge || isViewer || !user?.id) return
+    const { data: publicUser } = await supabase
+      .from("users")
+      .select("id")
+      .eq("auth_id", user.id)
+      .single()
+    if (!publicUser) return
+    const tasks = await fetchSimpleLoadingTasks(publicUser.id, selectedDate)
+    setSimpleTasks(tasks)
+  }, [user?.id, isWareHouseIncharge, isViewer, selectedDate, supabase])
+
   // Tick timer + live DO job sync for loading supervisors
   useEffect(() => {
     if (isWareHouseIncharge || isViewer) return
     const timer = setInterval(() => setNowMs(Date.now()), 1000)
     fetchMyLiveJobs()
     const poll = setInterval(fetchMyLiveJobs, 20000)
+    const refreshBoth = () => {
+      fetchMyLiveJobs()
+      fetchSimple()
+    }
     const channel = supabase
       .channel("supervisor-dashboard-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, fetchMyLiveJobs)
-      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, fetchMyLiveJobs)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, refreshBoth)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, refreshBoth)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_product_runs" }, refreshBoth)
       .subscribe()
 
     return () => {
@@ -172,24 +191,11 @@ function LoadingDashboardContent() {
       clearInterval(poll)
       supabase.removeChannel(channel)
     }
-  }, [isWareHouseIncharge, isViewer, fetchMyLiveJobs, supabase])
+  }, [isWareHouseIncharge, isViewer, fetchMyLiveJobs, fetchSimple, supabase])
 
-  // Fetch simple loading tasks for loading supervisors
   useEffect(() => {
-    if (isWareHouseIncharge || isViewer) return // only for supervisors
-    const fetchSimple = async () => {
-      if (!user?.id) return
-      const { data: publicUser } = await supabase
-        .from("users")
-        .select("id")
-        .eq("auth_id", user.id)
-        .single()
-      if (!publicUser) return
-      const tasks = await fetchSimpleLoadingTasks(publicUser.id, selectedDate)
-      setSimpleTasks(tasks)
-    }
     fetchSimple()
-  }, [user?.id, isWareHouseIncharge, isViewer, selectedDate, supabase])
+  }, [fetchSimple])
 
   // Function to update URL params
   const updateUrlParams = (updates: { tab?: string; bottomTab?: string; date?: string; subFilter?: string }) => {
@@ -527,11 +533,19 @@ function LoadingDashboardContent() {
         )
       : tasks
 
-    const completedTasks = filtered.filter((t) => t.status === "completed")
+    const historyBaseTasks = filtered.filter(
+      (t) => t.status === "completed" || t.isPartialContribution || t.status === "on_hold",
+    )
+    const completedTasks = historyBaseTasks.filter((t) => {
+      if (historyFilter === "partial") return t.isPartialContribution
+      if (historyFilter === "completed") return t.status === "completed" && !t.isPartialContribution
+      if (historyFilter === "on_hold") return t.status === "on_hold"
+      return true
+    })
 
     const totalDispatchedT = tasks
-      .filter((t) => t.status === "completed")
-      .reduce((sum, t) => sum + (parseFloat(t.weight ?? "0") || 0), 0)
+      .filter((t) => t.status === "completed" || t.isPartialContribution)
+      .reduce((sum, t) => sum + (parseFloat((t.myWeight ?? t.weight) ?? "0") || 0), 0)
 
     const liveJobsFiltered = q
       ? myLiveJobs.filter(
@@ -748,59 +762,141 @@ function LoadingDashboardContent() {
           </div>
         )}
 
-        {showCompleted && completedTasks.length > 0 && (
+        {showCompleted && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <h3 className="text-sm font-semibold text-gray-700">Completed Tasks</h3>
-              <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">{completedTasks.length}</Badge>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle className="h-4 w-4 text-green-600" />
+                <h3 className="text-sm font-semibold text-gray-700">DO History &amp; Contributions</h3>
+                <Badge className="bg-green-100 text-green-800 hover:bg-green-100 text-xs">{historyBaseTasks.length}</Badge>
+              </div>
+              <span className="text-xs font-semibold text-purple-700">
+                Your Dispatched: {totalDispatchedT.toFixed(2)} T
+              </span>
             </div>
+
+            {/* Filter Pills: All | Completed | Partial | On Hold */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {[
+                { key: "all" as const, label: `All (${historyBaseTasks.length})` },
+                {
+                  key: "completed" as const,
+                  label: `Completed (${historyBaseTasks.filter((t) => t.status === "completed" && !t.isPartialContribution).length})`,
+                },
+                {
+                  key: "partial" as const,
+                  label: `Partial / Shared (${historyBaseTasks.filter((t) => t.isPartialContribution).length})`,
+                },
+                {
+                  key: "on_hold" as const,
+                  label: `On Hold (${historyBaseTasks.filter((t) => t.status === "on_hold").length})`,
+                },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setHistoryFilter(pill.key)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border whitespace-nowrap transition-colors ${
+                    historyFilter === pill.key
+                      ? pill.key === "partial"
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : pill.key === "on_hold"
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-purple-600 text-white border-purple-600"
+                      : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
             {completedTasks.map((task) => {
               const isUnloading = task.is_unloading
-              const accentGradient = isUnloading
-                ? "from-orange-400 to-amber-500"
-                : "from-green-400 to-emerald-500"
-              const badgeCls = isUnloading
-                ? "bg-orange-100 text-orange-700 border-0 text-xs"
-                : "bg-green-100 text-green-700 border-0 text-xs"
+              const isOnHold = task.status === "on_hold"
+              const isPartial = task.isPartialContribution
+              const accentGradient = isOnHold
+                ? "from-rose-400 to-red-500"
+                : isPartial
+                  ? "from-amber-400 to-teal-500"
+                  : isUnloading
+                    ? "from-orange-400 to-amber-500"
+                    : "from-green-400 to-emerald-500"
+              const cardBg = isPartial && !isOnHold ? "bg-amber-50/40 ring-1 ring-amber-200" : isOnHold ? "bg-rose-50/30 ring-1 ring-rose-200" : "bg-white"
+              const badgeCls = isOnHold
+                ? "bg-rose-100 text-rose-700 border-0 text-xs"
+                : isPartial
+                  ? "bg-amber-100 text-amber-800 border-0 text-xs"
+                  : isUnloading
+                    ? "bg-orange-100 text-orange-700 border-0 text-xs"
+                    : "bg-green-100 text-green-700 border-0 text-xs"
+              const cardHref =
+                isOnHold || (!task.isHandedOver && task.status !== "completed")
+                  ? `/task-live/${task.id}`
+                  : `/simple-task-detail/${task.id}`
               return (
-                <Link key={task.id} href={`/simple-task-detail/${task.id}`} className="block">
-                  <Card className="bg-white border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden cursor-pointer group">
+                <Link key={task.id} href={cardHref} className="block">
+                  <Card className={`${cardBg} border-0 shadow-sm hover:shadow-md transition-all rounded-2xl overflow-hidden cursor-pointer group`}>
                     <CardContent className="p-0">
                       <div className="relative">
                         <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${accentGradient}`} />
                         <div className="p-4 pl-5">
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-3">
-                              <div className={`w-10 h-10 bg-gradient-to-br ${accentGradient} rounded-xl flex items-center justify-center shadow`}>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className={`w-10 h-10 bg-gradient-to-br ${accentGradient} rounded-xl flex items-center justify-center shadow flex-shrink-0`}>
                                 <Truck className="h-5 w-5 text-white" />
                               </div>
-                              <div>
-                                <div className="flex items-center gap-1.5">
-                                  <p className="font-bold text-gray-900 text-sm">{task.vehicle_no || "N/A"}</p>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-bold text-gray-900 text-sm truncate">{task.vehicle_no || "N/A"}</p>
+                                  {task.isHandedOver && (
+                                    <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                                      Transferred
+                                    </span>
+                                  )}
                                 </div>
-                                <p className="text-xs text-gray-500">
-                                  {task.quantityByUnit.length > 0
-                                    ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(' · ')
-                                    : ""}
-                                  {task.weight ? (
-                                    <>{task.quantityByUnit.length > 0 ? " · " : ""}<strong>{task.weight} T</strong></>
-                                  ) : null}
+                                <p className="text-xs text-gray-600 mt-0.5">
+                                  {isPartial ? (
+                                    <>
+                                      Yours: <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
+                                      {task.weight ? ` · DO Total: ${task.weight} T` : ""}
+                                    </>
+                                  ) : (
+                                    <>
+                                      {task.quantityByUnit.length > 0
+                                        ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(" · ")
+                                        : ""}
+                                      {task.weight ? (
+                                        <>{task.quantityByUnit.length > 0 ? " · " : ""}<strong>{task.weight} T</strong></>
+                                      ) : null}
+                                    </>
+                                  )}
                                 </p>
+                                {isOnHold && task.holdReason && (
+                                  <p className="text-[11px] text-rose-700 font-medium mt-0.5 truncate">
+                                    Hold: {task.holdReason}
+                                  </p>
+                                )}
                               </div>
                             </div>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
                               <Badge className={badgeCls}>
                                 <CheckCircle className="h-3 w-3 mr-1" />
-                                {task.created_at
-                                  ? `Submitted: ${(() => {
-                                      const iso = task.created_at!.includes('+') || task.created_at!.endsWith('Z')
-                                        ? task.created_at! : task.created_at! + 'Z'
-                                      return new Date(iso).toLocaleTimeString('en-IN', {
-                                        hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata'
-                                      })
-                                    })()}`
-                                  : 'Submitted'}
+                                {isOnHold
+                                  ? "On Hold"
+                                  : isPartial
+                                    ? task.isHandedOver
+                                      ? "Partial · Handed Over"
+                                      : "Partial / Shared"
+                                    : task.created_at
+                                      ? `Done ${(() => {
+                                          const iso = task.created_at!.includes("+") || task.created_at!.endsWith("Z")
+                                            ? task.created_at! : task.created_at! + "Z"
+                                          return new Date(iso).toLocaleTimeString("en-IN", {
+                                            hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata"
+                                          })
+                                        })()}`
+                                      : "Submitted"}
                               </Badge>
                               <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
                             </div>
@@ -856,7 +952,7 @@ function LoadingDashboardContent() {
         {activeTab === "completed" && completedTasks.length === 0 && (
           <div className="bg-white border border-gray-100 rounded-2xl p-10 text-center">
             <CheckCircle className="h-8 w-8 text-gray-200 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-gray-700">No completed DOs for this date</p>
+            <p className="text-sm font-semibold text-gray-700">No matching DOs for this filter</p>
           </div>
         )}
       </div>

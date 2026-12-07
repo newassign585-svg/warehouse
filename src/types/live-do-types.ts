@@ -1,15 +1,21 @@
-export type LiveTaskStatus = "planned" | "in_progress" | "completed"
-export type LiveProductStatus = "pending" | "in_progress" | "completed"
-export type DoLiveStage = "pending" | "active" | "paused" | "completed"
+export type LiveTaskStatus = "planned" | "in_progress" | "on_hold" | "completed"
+export type LiveProductStatus = "pending" | "in_progress" | "partial" | "completed"
+export type DoLiveStage = "pending" | "active" | "paused" | "handover" | "on_hold" | "completed"
 
 export function getDoLiveStage(task: {
   status: LiveTaskStatus | string
+  handover_pending?: boolean | null
   loading_task_products?: Array<{ status: LiveProductStatus | string }>
 }): DoLiveStage {
   if (task.status === "completed") return "completed"
+  if (task.status === "on_hold") return "on_hold"
+  if (task.handover_pending) return "handover"
   const products = task.loading_task_products ?? []
   if (products.some((p) => p.status === "in_progress")) return "active"
-  if (task.status === "in_progress" || products.some((p) => p.status === "completed")) {
+  if (
+    task.status === "in_progress" ||
+    products.some((p) => p.status === "completed" || p.status === "partial")
+  ) {
     return "paused"
   }
   return "pending"
@@ -68,6 +74,32 @@ export function getDoStageStyle(
     }
   }
 
+  if (stage === "on_hold") {
+    return {
+      stage,
+      label: "On Hold",
+      pillClass: "bg-rose-600 text-white",
+      softBadgeClass: "bg-rose-100 text-rose-800 border-rose-200",
+      borderClass: "border-rose-300",
+      cardBgClass: "bg-rose-50/40",
+      dotClass: "bg-rose-500",
+      progressBarClass: "bg-rose-500",
+    }
+  }
+
+  if (stage === "handover") {
+    return {
+      stage,
+      label: "Handover",
+      pillClass: "bg-indigo-600 text-white",
+      softBadgeClass: "bg-indigo-100 text-indigo-800 border-indigo-200",
+      borderClass: "border-indigo-300",
+      cardBgClass: "bg-indigo-50/40",
+      dotClass: "bg-indigo-500 animate-pulse",
+      progressBarClass: "bg-indigo-500",
+    }
+  }
+
   if (stage === "completed") {
     return {
       stage,
@@ -112,6 +144,61 @@ export interface LiveDoProductItem {
   } | null
 }
 
+export interface LiveDoProductRun {
+  id: number
+  loading_task_id: number
+  loading_task_product_id: number
+  product_id: number
+  supervisor_id: number
+  supervisor_name: string | null
+  team_session_id: number | null
+  bay_number: string | null
+  operational_date: string | null
+  quantity_loaded: number
+  status: "in_progress" | "closed"
+  end_reason: "completed" | "handover" | "hold" | null
+  started_at: string | null
+  ended_at: string | null
+}
+
+export interface LiveDoTeamSession {
+  id: number
+  loading_task_id: number
+  supervisor_id: number
+  supervisor_name: string | null
+  bay_number: string | null
+  session_type: "initial" | "transfer_resume" | "hold_resume"
+  loader_ids: number[]
+  loader_names: string[]
+  bopt_ids: number[]
+  bopt_names: string[]
+  started_at: string | null
+  ended_at: string | null
+  end_reason: "completed" | "handover" | "hold" | null
+  is_active: boolean
+}
+
+export interface LiveDoEvent {
+  id: number
+  loading_task_id: number
+  event_type: string
+  actor_id: number | null
+  actor_name: string | null
+  from_supervisor_id: number | null
+  from_supervisor_name: string | null
+  to_supervisor_id: number | null
+  to_supervisor_name: string | null
+  team_session_id: number | null
+  loading_task_product_id: number | null
+  product_id: number | null
+  product_name: string | null
+  bay_number: string | null
+  hold_reason: string | null
+  quantity: number | null
+  metadata: Record<string, unknown> | null
+  created_at: string
+}
+
 export interface LiveDoTask {
   id: number
   do_id: number | null
@@ -127,6 +214,14 @@ export interface LiveDoTask {
   task_type: "loading" | "unloading"
   is_active: boolean | null
   created_at: string | null
+  hold_reason: string | null
+  held_at: string | null
+  held_by: number | null
+  held_by_user: { id: number; name: string | null } | null
+  handover_pending: boolean
+  transferred_from_id: number | null
+  transferred_from_user: { id: number; name: string | null } | null
+  transferred_at: string | null
   do_master: {
     id: number
     do_number: string
@@ -148,6 +243,9 @@ export interface LiveDoTask {
     bopts: { id: number; name: string } | null
   }>
   loading_task_products: LiveDoProductItem[]
+  team_sessions: LiveDoTeamSession[]
+  product_runs: LiveDoProductRun[]
+  events: LiveDoEvent[]
 }
 
 export function normalizeOne<T>(val: T | T[] | null | undefined): T | null {
@@ -204,6 +302,89 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
     }))
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
 
+  const rawSessions = (raw.loading_task_team_sessions as Array<Record<string, unknown>> | null) ?? []
+  const team_sessions: LiveDoTeamSession[] = rawSessions
+    .map((s) => {
+      const supUser = normalizeOne(
+        s.supervisor as { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null,
+      )
+      return {
+        id: Number(s.id),
+        loading_task_id: Number(s.loading_task_id),
+        supervisor_id: Number(s.supervisor_id),
+        supervisor_name: supUser?.name ?? null,
+        bay_number: (s.bay_number as string | null) ?? null,
+        session_type: ((s.session_type as string) || "initial") as LiveDoTeamSession["session_type"],
+        loader_ids: Array.isArray(s.loader_ids) ? s.loader_ids.map(Number) : [],
+        loader_names: Array.isArray(s.loader_names) ? s.loader_names.map(String) : [],
+        bopt_ids: Array.isArray(s.bopt_ids) ? s.bopt_ids.map(Number) : [],
+        bopt_names: Array.isArray(s.bopt_names) ? s.bopt_names.map(String) : [],
+        started_at: (s.started_at as string | null) ?? null,
+        ended_at: (s.ended_at as string | null) ?? null,
+        end_reason: (s.end_reason as LiveDoTeamSession["end_reason"]) ?? null,
+        is_active: s.is_active !== false,
+      }
+    })
+    .sort((a, b) => a.id - b.id)
+
+  const rawRuns = (raw.loading_task_product_runs as Array<Record<string, unknown>> | null) ?? []
+  const product_runs: LiveDoProductRun[] = rawRuns
+    .map((r) => {
+      const supUser = normalizeOne(
+        r.supervisor as { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null,
+      )
+      return {
+        id: Number(r.id),
+        loading_task_id: Number(r.loading_task_id),
+        loading_task_product_id: Number(r.loading_task_product_id),
+        product_id: Number(r.product_id),
+        supervisor_id: Number(r.supervisor_id),
+        supervisor_name: supUser?.name ?? null,
+        team_session_id: r.team_session_id !== null && r.team_session_id !== undefined ? Number(r.team_session_id) : null,
+        bay_number: (r.bay_number as string | null) ?? null,
+        operational_date: (r.operational_date as string | null) ?? null,
+        quantity_loaded: Number(r.quantity_loaded) || 0,
+        status: ((r.status as string) || "closed") as "in_progress" | "closed",
+        end_reason: (r.end_reason as LiveDoProductRun["end_reason"]) ?? null,
+        started_at: (r.started_at as string | null) ?? null,
+        ended_at: (r.ended_at as string | null) ?? null,
+      }
+    })
+    .sort((a, b) => a.id - b.id)
+
+  const rawEvents = (raw.loading_task_events as Array<Record<string, unknown>> | null) ?? []
+  const events: LiveDoEvent[] = rawEvents
+    .map((ev) => {
+      const actor = normalizeOne(ev.actor as { name?: string | null } | Array<{ name?: string | null }> | null)
+      const fromSup = normalizeOne(ev.from_supervisor as { name?: string | null } | Array<{ name?: string | null }> | null)
+      const toSup = normalizeOne(ev.to_supervisor as { name?: string | null } | Array<{ name?: string | null }> | null)
+      const prod = normalizeOne(ev.product as { name?: string | null } | Array<{ name?: string | null }> | null)
+      return {
+        id: Number(ev.id),
+        loading_task_id: Number(ev.loading_task_id),
+        event_type: String(ev.event_type ?? ""),
+        actor_id: ev.actor_id !== null && ev.actor_id !== undefined ? Number(ev.actor_id) : null,
+        actor_name: actor?.name ?? null,
+        from_supervisor_id: ev.from_supervisor_id !== null && ev.from_supervisor_id !== undefined ? Number(ev.from_supervisor_id) : null,
+        from_supervisor_name: fromSup?.name ?? null,
+        to_supervisor_id: ev.to_supervisor_id !== null && ev.to_supervisor_id !== undefined ? Number(ev.to_supervisor_id) : null,
+        to_supervisor_name: toSup?.name ?? null,
+        team_session_id: ev.team_session_id !== null && ev.team_session_id !== undefined ? Number(ev.team_session_id) : null,
+        loading_task_product_id:
+          ev.loading_task_product_id !== null && ev.loading_task_product_id !== undefined
+            ? Number(ev.loading_task_product_id)
+            : null,
+        product_id: ev.product_id !== null && ev.product_id !== undefined ? Number(ev.product_id) : null,
+        product_name: prod?.name ?? null,
+        bay_number: (ev.bay_number as string | null) ?? null,
+        hold_reason: (ev.hold_reason as string | null) ?? null,
+        quantity: ev.quantity !== null && ev.quantity !== undefined ? Number(ev.quantity) : null,
+        metadata: (ev.metadata as Record<string, unknown> | null) ?? null,
+        created_at: String(ev.created_at ?? ""),
+      }
+    })
+    .sort((a, b) => a.id - b.id)
+
   const desc = (raw.description as string | null) ?? null
   const inferredType =
     raw.task_type === "unloading" || (typeof desc === "string" && desc.startsWith("UNLOADING:"))
@@ -225,11 +406,85 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
     task_type: inferredType,
     is_active: (raw.is_active as boolean | null) ?? null,
     created_at: (raw.created_at as string | null) ?? null,
+    hold_reason: (raw.hold_reason as string | null) ?? null,
+    held_at: (raw.held_at as string | null) ?? null,
+    held_by: raw.held_by !== null && raw.held_by !== undefined ? Number(raw.held_by) : null,
+    held_by_user: normalizeOne(
+      raw.held_by_user as { id: number; name: string | null } | Array<{ id: number; name: string | null }> | null,
+    ),
+    handover_pending: Boolean(raw.handover_pending),
+    transferred_from_id:
+      raw.transferred_from_id !== null && raw.transferred_from_id !== undefined
+        ? Number(raw.transferred_from_id)
+        : null,
+    transferred_from_user: normalizeOne(
+      raw.transferred_from_user as
+        | { id: number; name: string | null }
+        | Array<{ id: number; name: string | null }>
+        | null,
+    ),
+    transferred_at: (raw.transferred_at as string | null) ?? null,
     do_master: doMaster,
     users: normalizeOne(raw.users as { id: number; name: string | null } | Array<{ id: number; name: string | null }> | null),
     loading_task_assignments,
     loading_task_bopt_assignments,
     loading_task_products,
+    team_sessions,
+    product_runs,
+    events,
+  }
+}
+
+/** Computes cumulative loaded quantity and remaining quantity for a DO product item. */
+export function getProductProgress(
+  item: Pick<LiveDoProductItem, "id" | "planned_quantity" | "actual_quantity" | "status">,
+  runs: LiveDoProductRun[] = [],
+) {
+  const closedRuns = runs.filter((r) => r.loading_task_product_id === item.id && r.status === "closed")
+  const loadedQty =
+    closedRuns.length > 0
+      ? closedRuns.reduce((sum, r) => sum + (Number(r.quantity_loaded) || 0), 0)
+      : item.status === "completed"
+        ? Number(item.actual_quantity ?? item.planned_quantity) || 0
+        : item.status === "partial"
+          ? Number(item.actual_quantity) || 0
+          : 0
+  const remainingQty = Math.max(0, (Number(item.planned_quantity) || 0) - loadedQty)
+  return { loadedQty, remainingQty, closedRuns }
+}
+
+/** Splits closed product runs into locked prior-shift quantity vs editable current-supervisor quantity. */
+export function getProductRunBreakdownForOwner(
+  item: Pick<LiveDoProductItem, "id" | "planned_quantity" | "actual_quantity">,
+  runs: LiveDoProductRun[] = [],
+  currentOwnerId: number | null,
+) {
+  const closedRuns = runs.filter((r) => r.loading_task_product_id === item.id && r.status === "closed")
+  if (closedRuns.length === 0) {
+    const qty = Number(item.actual_quantity ?? item.planned_quantity) || 0
+    return { lockedPriorQty: 0, editableOwnerQty: qty, totalQty: qty, hasPriorLocked: false }
+  }
+  const hasMultipleSupervisors = new Set(closedRuns.map((r) => r.supervisor_id)).size > 1
+  if (!hasMultipleSupervisors || !currentOwnerId) {
+    const total = closedRuns.reduce((sum, r) => sum + (Number(r.quantity_loaded) || 0), 0)
+    return { lockedPriorQty: 0, editableOwnerQty: total, totalQty: total, hasPriorLocked: false }
+  }
+  let lockedPriorQty = 0
+  let editableOwnerQty = 0
+  // Lock runs from previous supervisors (plus any non-final runs if same supervisor returned later)
+  const lastRun = closedRuns[closedRuns.length - 1]
+  for (const run of closedRuns) {
+    if (run.supervisor_id !== currentOwnerId || run.id !== lastRun.id) {
+      lockedPriorQty += Number(run.quantity_loaded) || 0
+    } else {
+      editableOwnerQty += Number(run.quantity_loaded) || 0
+    }
+  }
+  return {
+    lockedPriorQty,
+    editableOwnerQty,
+    totalQty: lockedPriorQty + editableOwnerQty,
+    hasPriorLocked: lockedPriorQty > 0,
   }
 }
 

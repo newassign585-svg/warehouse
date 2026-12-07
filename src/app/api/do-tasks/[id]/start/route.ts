@@ -27,7 +27,7 @@ export async function POST(
 
     const { data: task, error: fetchErr } = await adminClient
       .from("loading_tasks")
-      .select("id, supervisor_id, bay_number, status, started_at")
+      .select("id, supervisor_id, bay_number, status, started_at, handover_pending")
       .eq("id", taskId)
       .single()
 
@@ -44,11 +44,19 @@ export async function POST(
       return NextResponse.json({ error: "Task is already completed" }, { status: 400 })
     }
 
+    if (task.status === "on_hold") {
+      return NextResponse.json({ error: "Unhold and select Bay/Team before starting" }, { status: 409 })
+    }
+
+    if (task.handover_pending) {
+      return NextResponse.json({ error: "Select your Loaders & BOPT team to resume this transferred DO" }, { status: 409 })
+    }
+
     if (task.status === "in_progress") {
       return NextResponse.json({ success: true, alreadyStarted: true, startedAt: task.started_at })
     }
 
-    const res = await activateTaskAndLockResources(adminClient, taskId, task.bay_number)
+    const res = await activateTaskAndLockResources(adminClient, taskId, task.bay_number, user.id)
     if (res.conflictError) {
       return NextResponse.json({ error: res.conflictError }, { status: 409 })
     }

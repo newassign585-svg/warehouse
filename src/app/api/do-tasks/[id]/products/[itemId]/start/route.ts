@@ -4,6 +4,9 @@ import {
   getAuthenticatedDbUser,
   canManageDoTask,
   activateTaskAndLockResources,
+  getActiveTeamSessionId,
+  createTeamSessionAndSyncAssignments,
+  recordTaskEvent,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
 
@@ -29,7 +32,7 @@ export async function POST(
 
     const { data: task, error: taskErr } = await adminClient
       .from("loading_tasks")
-      .select("id, supervisor_id, bay_number, status")
+      .select("id, supervisor_id, bay_number, status, handover_pending")
       .eq("id", taskId)
       .single()
 
@@ -46,10 +49,24 @@ export async function POST(
       return NextResponse.json({ error: "Cannot start product on a completed task" }, { status: 400 })
     }
 
+    if (task.status === "on_hold") {
+      return NextResponse.json(
+        { error: "This DO is currently On Hold. Unhold and pick a Bay/Team before starting." },
+        { status: 409 },
+      )
+    }
+
+    if (task.handover_pending) {
+      return NextResponse.json(
+        { error: "Select your Loaders & BOPT team to resume this transferred DO first." },
+        { status: 409 },
+      )
+    }
+
     // Check target product row
     const { data: targetItem, error: itemErr } = await adminClient
       .from("loading_task_products")
-      .select("id, loading_task_id, status, started_at, product:product_id ( name )")
+      .select("id, loading_task_id, product_id, status, started_at, product:product_id ( name )")
       .eq("id", productLogId)
       .eq("loading_task_id", taskId)
       .single()
@@ -90,7 +107,7 @@ export async function POST(
 
     // If parent task is still `planned`, activate the DO & lock bay/loaders automatically
     if (task.status === "planned") {
-      const res = await activateTaskAndLockResources(adminClient, taskId, task.bay_number)
+      const res = await activateTaskAndLockResources(adminClient, taskId, task.bay_number, user.id)
       if (res.conflictError) {
         return NextResponse.json({ error: res.conflictError }, { status: 409 })
       }
@@ -98,11 +115,30 @@ export async function POST(
 
     const now = getNowISTParts()
 
+    // Ensure there is an active team session snapshot to link this run to
+    let teamSessionId = await getActiveTeamSessionId(adminClient, taskId)
+    if (!teamSessionId) {
+      const [{ data: lAssign }, { data: bAssign }] = await Promise.all([
+        adminClient.from("loading_task_assignments").select("loader_id").eq("loading_task_id", taskId),
+        adminClient.from("loading_task_bopt_assignments").select("bopt_id").eq("loading_task_id", taskId),
+      ])
+      teamSessionId = await createTeamSessionAndSyncAssignments(adminClient, {
+        taskId,
+        supervisorId: Number(task.supervisor_id ?? user.id),
+        bayNumber: task.bay_number,
+        sessionType: "initial",
+        loaderIds: (lAssign ?? []).map((a) => Number(a.loader_id)).filter(Boolean),
+        boptIds: (bAssign ?? []).map((b) => Number(b.bopt_id)).filter(Boolean),
+        lockLoaders: true,
+        nowUtcIso: now.utcIso,
+      })
+    }
+
     const { error: updateErr } = await adminClient
       .from("loading_task_products")
       .update({
         status: "in_progress",
-        started_at: now.utcIso,
+        ...(!targetItem.started_at ? { started_at: now.utcIso } : {}),
         started_by: user.id,
       })
       .eq("id", productLogId)
@@ -117,6 +153,38 @@ export async function POST(
       }
       return NextResponse.json({ error: updateErr.message }, { status: 500 })
     }
+
+    // Open a segment run attributed to current supervisor & team session
+    const { error: runErr } = await adminClient.from("loading_task_product_runs").insert([
+      {
+        loading_task_id: taskId,
+        loading_task_product_id: productLogId,
+        product_id: targetItem.product_id,
+        supervisor_id: Number(task.supervisor_id ?? user.id),
+        team_session_id: teamSessionId,
+        bay_number: task.bay_number,
+        operational_date: now.operationalDate,
+        quantity_loaded: 0,
+        status: "in_progress",
+        started_at: now.utcIso,
+      },
+    ])
+
+    if (runErr && runErr.code !== "23505") {
+      return NextResponse.json({ error: runErr.message }, { status: 500 })
+    }
+
+    await recordTaskEvent(adminClient, {
+      loadingTaskId: taskId,
+      eventType: "product_started",
+      actorId: user.id,
+      teamSessionId,
+      loadingTaskProductId: productLogId,
+      productId: Number(targetItem.product_id),
+      bayNumber: task.bay_number,
+      metadata: { resumed_partial: targetItem.status === "partial" },
+      createdAt: now.utcIso,
+    })
 
     return NextResponse.json({ success: true, startedAt: now.utcIso })
   } catch (err) {

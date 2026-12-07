@@ -73,8 +73,14 @@ interface RawTask {
 }
 
 interface ReportRow {
-  id: number; srNo: number; truckNumber: string
-  tonnage: number; bagQty: number; boxQty: number; timeTakenMin: number
+  id: number
+  srNo: number
+  truckNumber: string
+  tonnage: number
+  bagQty: number
+  boxQty: number
+  timeTakenMin: number
+  isPartial: boolean
 }
 
 // productMap: product.id → { unit, unit_weight } — fetched separately, 100% reliable
@@ -111,6 +117,7 @@ function buildRows(tasks: RawTask[], productMap: Map<number, ProductInfo>): Repo
       bagQty,
       boxQty,
       timeTakenMin,
+      isPartial: false,
     }
   })
 }
@@ -130,6 +137,7 @@ export default function SupervisorDailyReportContent() {
   }, [router, searchParams])
 
   const [rows, setRows] = useState<ReportRow[]>([])
+  const [filterMode, setFilterMode] = useState<"all" | "completed" | "partial">("all")
   const [supervisorName, setSupervisorName] = useState("")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -160,34 +168,105 @@ export default function SupervisorDailyReportContent() {
 
       const { id: dbId } = dbProfileRef.current
 
-      // ── Step 2: Fetch tasks + submissions + submission_products ──────
-      // No nested product join here — we fetch product data separately (Step 3)
-      const { data: tasks, error: taskErr } = await supabase
-        .from("loading_tasks")
-        .select(`
-          id, description, planned_start_time, planned_end_time,
-          users!supervisor_id ( name ),
-          loading_task_submissions!inner (
-            id, submit_time, remark,
-            loading_task_submission_products (
-              product_id, quantity
+      // ── Step 2: Fetch supervisor's own shift product runs + legacy submissions ─
+      const [runsRes, tasksRes] = await Promise.all([
+        supabase
+          .from("loading_task_product_runs")
+          .select(`
+            id,
+            loading_task_id,
+            product_id,
+            quantity_loaded,
+            started_at,
+            ended_at,
+            end_reason,
+            loading_tasks:loading_task_id (
+              id, description, supervisor_id, status,
+              do_master:do_id ( vehicle_no )
             )
-          )
-        `)
-        .eq("loading_date", date)
-        .eq("supervisor_id", dbId)
-        .order("planned_start_time", { ascending: true })
+          `)
+          .eq("supervisor_id", dbId)
+          .eq("operational_date", date)
+          .eq("status", "closed"),
+        supabase
+          .from("loading_tasks")
+          .select(`
+            id, description, planned_start_time, planned_end_time,
+            users!supervisor_id ( name ),
+            loading_task_submissions!inner (
+              id, submit_time, remark,
+              loading_task_submission_products (
+                product_id, quantity
+              )
+            )
+          `)
+          .eq("loading_date", date)
+          .eq("supervisor_id", dbId)
+          .order("planned_start_time", { ascending: true }),
+      ])
 
-      if (taskErr) {
-        setError("Failed to load tasks: " + taskErr.message)
+      if (tasksRes.error) {
+        setError("Failed to load tasks: " + tasksRes.error.message)
         return
       }
 
-      const rawTasks = (tasks as unknown as RawTask[]) ?? []
+      const rawRuns = (runsRes.data ?? []) as unknown as Array<{
+        id: number
+        loading_task_id: number
+        product_id: number
+        quantity_loaded: number
+        started_at: string | null
+        ended_at: string | null
+        end_reason: string | null
+        loading_tasks:
+          | {
+              id: number
+              description: string | null
+              supervisor_id: number | null
+              status: string
+              do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
+            }
+          | Array<{
+              id: number
+              description: string | null
+              supervisor_id: number | null
+              status: string
+              do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
+            }>
+          | null
+      }>
 
-      // ── Step 3: Collect all unique product_ids across all submissions ─
+      const rawTasks = (tasksRes.data as unknown as RawTask[]) ?? []
+
+      // Check which legacy tasks actually have product runs (by ANY supervisor) so we avoid double-counting or stale attribution
+      const taskIds = Array.from(new Set([...rawTasks.map((t) => t.id), ...rawRuns.map((r) => r.loading_task_id)]))
+      const tasksWithRuns = new Set<number>()
+      const multiSupTasks = new Set<number>()
+      if (taskIds.length > 0) {
+        const { data: runCheckRows } = await supabase
+          .from("loading_task_product_runs")
+          .select("loading_task_id, supervisor_id")
+          .in("loading_task_id", taskIds)
+        const supMap = new Map<number, Set<number>>()
+        for (const rc of runCheckRows ?? []) {
+          const tid = Number(rc.loading_task_id)
+          tasksWithRuns.add(tid)
+          const set = supMap.get(tid) ?? new Set<number>()
+          set.add(Number(rc.supervisor_id))
+          supMap.set(tid, set)
+        }
+        for (const [tid, set] of supMap) {
+          if (set.size > 1) multiSupTasks.add(tid)
+        }
+      }
+
+      // ── Step 3: Collect all unique product_ids across runs + legacy submissions ─
       const productIdSet = new Set<number>()
+      for (const r of rawRuns) {
+        if (r.product_id) productIdSet.add(Number(r.product_id))
+      }
       for (const t of rawTasks) {
+        if (tasksWithRuns.has(t.id)) continue
         for (const sub of (t.loading_task_submissions ?? [])) {
           for (const sp of (sub.loading_task_submission_products ?? [])) {
             if (sp.product_id) productIdSet.add(sp.product_id)
@@ -214,8 +293,68 @@ export default function SupervisorDailyReportContent() {
         }
       }
 
-      // ── Step 5: Build rows with reliable product data ────────────────
-      setRows(buildRows(rawTasks, productMap))
+      // ── Step 5: Aggregate runs per truck + append legacy tasks without runs ─
+      const runsByTask = new Map<
+        number,
+        {
+          truckNumber: string
+          tonnage: number
+          bagQty: number
+          boxQty: number
+          timeTakenMin: number
+          isPartial: boolean
+        }
+      >()
+      for (const r of rawRuns) {
+        const tid = Number(r.loading_task_id)
+        const lt = Array.isArray(r.loading_tasks) ? r.loading_tasks[0] : r.loading_tasks
+        const dm = lt?.do_master ? (Array.isArray(lt.do_master) ? lt.do_master[0] : lt.do_master) : null
+        const truckNumber = dm?.vehicle_no || (lt?.description ?? "—").replace(/^UNLOADING:/, "")
+        const entry = runsByTask.get(tid) ?? {
+          truckNumber,
+          tonnage: 0,
+          bagQty: 0,
+          boxQty: 0,
+          timeTakenMin: 0,
+          isPartial:
+            multiSupTasks.has(tid) ||
+            Number(lt?.supervisor_id ?? dbId) !== Number(dbId) ||
+            lt?.status !== "completed" ||
+            r.end_reason === "handover" ||
+            r.end_reason === "hold",
+        }
+        const info = productMap.get(Number(r.product_id))
+        const qty = Number(r.quantity_loaded) || 0
+        if (info) {
+          const unit = info.unit.toUpperCase()
+          entry.tonnage += (qty * info.unit_weight) / 1000
+          if (unit.startsWith("BAG")) entry.bagQty += qty
+          else if (unit.startsWith("BOX")) entry.boxQty += qty
+        }
+        entry.timeTakenMin += durMin(r.started_at, r.ended_at)
+        if (r.end_reason === "handover" || r.end_reason === "hold") entry.isPartial = true
+        runsByTask.set(tid, entry)
+      }
+
+      const combinedRows: ReportRow[] = []
+      for (const [tid, agg] of runsByTask) {
+        combinedRows.push({
+          id: tid,
+          srNo: combinedRows.length + 1,
+          ...agg,
+        })
+      }
+
+      const legacyTasks = rawTasks.filter((t) => !tasksWithRuns.has(t.id))
+      for (const legacyRow of buildRows(legacyTasks, productMap)) {
+        combinedRows.push({
+          ...legacyRow,
+          srNo: combinedRows.length + 1,
+          isPartial: false,
+        })
+      }
+
+      setRows(combinedRows)
     } catch (e: unknown) {
       setError("Error: " + (e instanceof Error ? e.message : String(e)))
     } finally {
@@ -243,10 +382,16 @@ export default function SupervisorDailyReportContent() {
     doFetch(selectedDate, user.id, true)
   }, [user?.id, selectedDate, doFetch])
 
-  const totalTonnage = rows.reduce((s, r) => s + r.tonnage, 0)
-  const totalBags = rows.reduce((s, r) => s + r.bagQty, 0)
-  const totalBoxes = rows.reduce((s, r) => s + r.boxQty, 0)
-  const totalTimeMin = rows.reduce((s, r) => s + r.timeTakenMin, 0)
+  const visibleRows = rows.filter((r) => {
+    if (filterMode === "completed") return !r.isPartial
+    if (filterMode === "partial") return r.isPartial
+    return true
+  })
+
+  const totalTonnage = visibleRows.reduce((s, r) => s + r.tonnage, 0)
+  const totalBags = visibleRows.reduce((s, r) => s + r.bagQty, 0)
+  const totalBoxes = visibleRows.reduce((s, r) => s + r.boxQty, 0)
+  const totalTimeMin = visibleRows.reduce((s, r) => s + r.timeTakenMin, 0)
 
   if (userLoading) return (
     <div className="flex items-center justify-center min-h-screen bg-[#f5f5f7]">
@@ -298,9 +443,34 @@ export default function SupervisorDailyReportContent() {
             </div>
             <div className="text-right flex-shrink-0">
               <p className="text-xs font-semibold text-gray-800">{fmtDateFull(selectedDate)}</p>
-              <p className="text-[10px] text-gray-400">{loading ? "…" : `${rows.length} truck${rows.length !== 1 ? "s" : ""}`}</p>
+              <p className="text-[10px] text-gray-400">{loading ? "…" : `${visibleRows.length} truck${visibleRows.length !== 1 ? "s" : ""}`}</p>
             </div>
           </div>
+
+          {!loading && rows.length > 0 && (
+            <div className="flex items-center gap-1.5 mb-3">
+              {[
+                { key: "all" as const, label: `All (${rows.length})` },
+                { key: "completed" as const, label: `Completed (${rows.filter((r) => !r.isPartial).length})` },
+                { key: "partial" as const, label: `Partial / Shared (${rows.filter((r) => r.isPartial).length})` },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setFilterMode(pill.key)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                    filterMode === pill.key
+                      ? pill.key === "partial"
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2.5 mb-3 text-xs">{error}</div>
@@ -330,17 +500,29 @@ export default function SupervisorDailyReportContent() {
                       ))}
                     </tr>
                   ))
-                ) : rows.length === 0 ? (
+                ) : visibleRows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-3 py-8 text-center text-gray-400 text-xs">
                       No records for {fmtDateFull(selectedDate)}
                     </td>
                   </tr>
                 ) : (
-                  rows.map((row, idx) => (
-                    <tr key={row.id} className={`border-b border-gray-50 ${idx % 2 === 1 ? "bg-gray-50/40" : ""}`}>
-                      <td className="pl-2 pr-1 py-2 text-gray-400 font-medium text-[10px]">{row.srNo}</td>
-                      <td className="pl-1 pr-1 py-2 font-semibold text-gray-900 text-[11px] leading-tight">{row.truckNumber}</td>
+                  visibleRows.map((row, idx) => (
+                    <tr
+                      key={row.id}
+                      className={`border-b border-gray-50 ${
+                        row.isPartial ? "bg-amber-50/50" : idx % 2 === 1 ? "bg-gray-50/40" : ""
+                      }`}
+                    >
+                      <td className="pl-2 pr-1 py-2 text-gray-400 font-medium text-[10px]">{idx + 1}</td>
+                      <td className="pl-1 pr-1 py-2 font-semibold text-gray-900 text-[11px] leading-tight">
+                        <span>{row.truckNumber}</span>
+                        {row.isPartial && (
+                          <span className="ml-1.5 inline-block text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                            Partial
+                          </span>
+                        )}
+                      </td>
                       <td className="pl-1 pr-1 py-2 text-right font-medium text-emerald-700 tabular-nums text-[11px]">
                         {fmt(row.tonnage)}&nbsp;T
                       </td>
@@ -358,11 +540,11 @@ export default function SupervisorDailyReportContent() {
                 )}
               </tbody>
 
-              {!loading && rows.length > 0 && (
+              {!loading && visibleRows.length > 0 && (
                 <tfoot>
                   <tr className="bg-gray-50 border-t-2 border-gray-200">
                     <td className="pl-2 pr-1 py-2 font-bold text-gray-700 text-[9px] uppercase tracking-wide" colSpan={2}>
-                      Total · {rows.length} Truck{rows.length !== 1 ? "s" : ""}
+                      Total · {visibleRows.length} Truck{visibleRows.length !== 1 ? "s" : ""}
                     </td>
                     <td className="pl-1 pr-1 py-2 text-right font-bold text-emerald-700 tabular-nums text-[11px]">
                       {fmt(totalTonnage)}&nbsp;T

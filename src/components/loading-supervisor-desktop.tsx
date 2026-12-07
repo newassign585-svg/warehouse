@@ -94,6 +94,7 @@ export default function LoadingSupervisorDesktop({
   nowMs: number
 }) {
   const [showLiveBayPanel, setShowLiveBayPanel] = useState(false)
+  const [historyFilter, setHistoryFilter] = useState<"all" | "completed" | "partial" | "on_hold">("all")
   const q = searchQuery.trim().toLowerCase()
 
   const filteredLiveJobs = q
@@ -107,23 +108,31 @@ export default function LoadingSupervisorDesktop({
     : myLiveJobs
 
   const allCompleted = simpleTasks.filter((t) => t.status === "completed")
-  const completedTasks = q
-    ? allCompleted.filter(
+  const historyBaseTasks = simpleTasks.filter(
+    (t) => t.status === "completed" || t.isPartialContribution || t.status === "on_hold",
+  )
+  const searchFilteredHistory = q
+    ? historyBaseTasks.filter(
         (t) =>
           (t.vehicle_no ?? "").toLowerCase().includes(q) ||
           (t.do_number ?? "").toLowerCase().includes(q) ||
           (t.bay_number ?? "").toLowerCase().includes(q),
       )
-    : allCompleted
+    : historyBaseTasks
+  const completedTasks = searchFilteredHistory.filter((t) => {
+    if (historyFilter === "partial") return t.isPartialContribution
+    if (historyFilter === "completed") return t.status === "completed" && !t.isPartialContribution
+    if (historyFilter === "on_hold") return t.status === "on_hold"
+    return true
+  })
 
   const inProgressCount = myLiveJobs.filter((j) => j.status === "in_progress").length
   const readyCount = myLiveJobs.filter((j) => j.status === "planned").length
   const activeBaySet = new Set(myLiveJobs.filter((j) => j.status === "in_progress" && j.bay_number).map((j) => j.bay_number))
 
-  const totalDispatchedT = allCompleted.reduce(
-    (sum, t) => sum + (parseFloat(t.weight ?? "0") || 0),
-    0,
-  )
+  const totalDispatchedT = historyBaseTasks
+    .filter((t) => t.status === "completed" || t.isPartialContribution)
+    .reduce((sum, t) => sum + (parseFloat((t.myWeight ?? t.weight) ?? "0") || 0), 0)
 
   const greeting = getISTGreeting(nowMs)
 
@@ -492,15 +501,49 @@ export default function LoadingSupervisorDesktop({
       {normalizedTab === "completed" && (
         <div className="space-y-4">
           <div className="bg-white border border-gray-200/80 rounded-2xl px-4 py-3 flex items-center justify-between flex-wrap gap-3 shadow-sm">
-            <div className="flex items-center gap-4 text-xs">
+            <div className="flex items-center gap-3 flex-wrap text-xs">
               <span className="font-bold text-gray-900 flex items-center gap-1.5">
                 <CheckCircle className="h-4 w-4 text-emerald-600" />
-                {completedTasks.length} Completed Truck{completedTasks.length !== 1 ? "s" : ""}
+                {searchFilteredHistory.length} DO{searchFilteredHistory.length !== 1 ? "s" : ""}
               </span>
               <span className="text-gray-300">|</span>
               <span className="font-semibold text-gray-700">
-                Total Dispatched: <strong className="text-purple-700">{totalDispatchedT.toFixed(2)} T</strong>
+                Your Dispatched: <strong className="text-purple-700">{totalDispatchedT.toFixed(2)} T</strong>
               </span>
+              <div className="flex items-center gap-1.5 ml-1">
+                {[
+                  { key: "all" as const, label: `All (${searchFilteredHistory.length})` },
+                  {
+                    key: "completed" as const,
+                    label: `Completed (${searchFilteredHistory.filter((t) => t.status === "completed" && !t.isPartialContribution).length})`,
+                  },
+                  {
+                    key: "partial" as const,
+                    label: `Partial / Shared (${searchFilteredHistory.filter((t) => t.isPartialContribution).length})`,
+                  },
+                  {
+                    key: "on_hold" as const,
+                    label: `On Hold (${searchFilteredHistory.filter((t) => t.status === "on_hold").length})`,
+                  },
+                ].map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setHistoryFilter(pill.key)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                      historyFilter === pill.key
+                        ? pill.key === "partial"
+                          ? "bg-amber-600 text-white border-amber-600"
+                          : pill.key === "on_hold"
+                            ? "bg-rose-600 text-white border-rose-600"
+                            : "bg-purple-600 text-white border-purple-600"
+                        : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <Link href={`/supervisor-daily-report?date=${selectedDate}`}>
               <Button variant="outline" size="sm" className="h-8 text-xs rounded-xl font-semibold">
@@ -512,7 +555,7 @@ export default function LoadingSupervisorDesktop({
           {completedTasks.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center">
               <CheckCircle className="h-10 w-10 text-gray-200 mx-auto mb-2" />
-              <p className="text-sm font-bold text-gray-700">No completed DOs for this date</p>
+              <p className="text-sm font-bold text-gray-700">No matching DOs for this filter</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -529,16 +572,35 @@ export default function LoadingSupervisorDesktop({
 
 function CompletedTaskCard({ task }: { task: SimpleLoadingTaskSummary }) {
   const isUnloading = task.is_unloading
-  const accentGradient = isUnloading
-    ? "from-orange-400 to-amber-500"
-    : "from-emerald-400 to-green-500"
-  const badgeCls = isUnloading
-    ? "bg-orange-100 text-orange-700 border-0 text-[11px]"
-    : "bg-emerald-100 text-emerald-700 border-0 text-[11px]"
+  const isOnHold = task.status === "on_hold"
+  const isPartial = task.isPartialContribution
+  const accentGradient = isOnHold
+    ? "from-rose-400 to-red-500"
+    : isPartial
+      ? "from-amber-400 to-teal-500"
+      : isUnloading
+        ? "from-orange-400 to-amber-500"
+        : "from-emerald-400 to-green-500"
+  const cardSurface = isOnHold
+    ? "bg-rose-50/30 border-rose-200"
+    : isPartial
+      ? "bg-amber-50/40 border-amber-200"
+      : "bg-white border-gray-200/80"
+  const badgeCls = isOnHold
+    ? "bg-rose-100 text-rose-700 border-0 text-[11px]"
+    : isPartial
+      ? "bg-amber-100 text-amber-800 border-0 text-[11px]"
+      : isUnloading
+        ? "bg-orange-100 text-orange-700 border-0 text-[11px]"
+        : "bg-emerald-100 text-emerald-700 border-0 text-[11px]"
+  const cardHref =
+    isOnHold || (!task.isHandedOver && task.status !== "completed")
+      ? `/task-live/${task.id}`
+      : `/simple-task-detail/${task.id}`
 
   return (
-    <Link href={`/simple-task-detail/${task.id}`} className="block">
-      <Card className="bg-white border border-gray-200/80 shadow-sm hover:shadow-md hover:border-purple-200 transition-all rounded-2xl overflow-hidden cursor-pointer group h-full">
+    <Link href={cardHref} className="block">
+      <Card className={`${cardSurface} shadow-sm hover:shadow-md hover:border-purple-200 transition-all rounded-2xl overflow-hidden cursor-pointer group h-full`}>
         <CardContent className="p-0 h-full">
           <div className="relative h-full">
             <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${accentGradient}`} />
@@ -560,25 +622,52 @@ function CompletedTaskCard({ task }: { task: SimpleLoadingTaskSummary }) {
                       <p className="font-bold text-gray-900 text-sm truncate">
                         {task.vehicle_no || "N/A"}
                       </p>
+                      {task.isHandedOver && (
+                        <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                          Transferred
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">
-                      {task.quantityByUnit.length > 0
-                        ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(" · ")
-                        : ""}
-                      {task.weight ? (
+                    <p className="text-xs text-gray-600 mt-0.5 truncate">
+                      {isPartial ? (
                         <>
-                          {task.quantityByUnit.length > 0 ? " · " : ""}
-                          <strong className="text-gray-800">{task.weight} T</strong>
+                          Yours: <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
+                          {task.weight ? ` · Total ${task.weight} T` : ""}
                         </>
-                      ) : null}
+                      ) : (
+                        <>
+                          {task.quantityByUnit.length > 0
+                            ? task.quantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(" · ")
+                            : ""}
+                          {task.weight ? (
+                            <>
+                              {task.quantityByUnit.length > 0 ? " · " : ""}
+                              <strong className="text-gray-800">{task.weight} T</strong>
+                            </>
+                          ) : null}
+                        </>
+                      )}
                     </p>
+                    {isOnHold && task.holdReason && (
+                      <p className="text-[11px] text-rose-700 font-medium mt-0.5 truncate">
+                        Hold: {task.holdReason}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1 flex-shrink-0">
                   <Badge className={badgeCls}>
                     <CheckCircle className="h-3 w-3 mr-1" />
-                    {task.created_at ? fmtISTTime(task.created_at, true) : "Done"}
+                    {isOnHold
+                      ? "On Hold"
+                      : isPartial
+                        ? task.isHandedOver
+                          ? "Partial · Handed"
+                          : "Partial · Shared"
+                        : task.created_at
+                          ? fmtISTTime(task.created_at, true)
+                          : "Done"}
                   </Badge>
                   <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 transition-colors" />
                 </div>

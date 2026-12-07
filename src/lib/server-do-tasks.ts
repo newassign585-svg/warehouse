@@ -177,6 +177,466 @@ export function getNowISTParts(now = new Date()) {
   }
 }
 
+/** Shared Supabase projection for live & detailed DO task queries. */
+export const DO_TASK_FULL_SELECT = `
+  id,
+  do_id,
+  supervisor_id,
+  loading_date,
+  description,
+  bay_number,
+  planned_start_time,
+  planned_end_time,
+  started_at,
+  completed_at,
+  status,
+  task_type,
+  is_active,
+  shift_id,
+  created_at,
+  hold_reason,
+  held_at,
+  held_by,
+  handover_pending,
+  transferred_from_id,
+  transferred_at,
+  do_master:do_id (
+    id,
+    do_number,
+    physical_do_number,
+    do_date,
+    vehicle_no,
+    client:client_id ( id, name ),
+    transporter:transporter_id ( id, name )
+  ),
+  users:supervisor_id ( id, name ),
+  held_by_user:held_by ( id, name ),
+  transferred_from_user:transferred_from_id ( id, name ),
+  loading_task_assignments (
+    id,
+    loader_id,
+    status,
+    loaders:loader_id ( id, name, status )
+  ),
+  loading_task_bopt_assignments (
+    bopt_id,
+    bopts:bopt_id ( id, name )
+  ),
+  loading_task_products (
+    id,
+    product_id,
+    planned_quantity,
+    actual_quantity,
+    status,
+    started_at,
+    completed_at,
+    sort_order,
+    product:product_id ( id, product_code, name, unit, unit_weight )
+  ),
+  loading_task_team_sessions (
+    id,
+    loading_task_id,
+    supervisor_id,
+    bay_number,
+    session_type,
+    loader_ids,
+    loader_names,
+    bopt_ids,
+    bopt_names,
+    started_at,
+    ended_at,
+    end_reason,
+    is_active,
+    supervisor:supervisor_id ( id, name )
+  ),
+  loading_task_product_runs (
+    id,
+    loading_task_id,
+    loading_task_product_id,
+    product_id,
+    supervisor_id,
+    team_session_id,
+    bay_number,
+    operational_date,
+    quantity_loaded,
+    status,
+    end_reason,
+    started_at,
+    ended_at,
+    supervisor:supervisor_id ( id, name )
+  ),
+  loading_task_events (
+    id,
+    loading_task_id,
+    event_type,
+    actor_id,
+    from_supervisor_id,
+    to_supervisor_id,
+    team_session_id,
+    loading_task_product_id,
+    product_id,
+    bay_number,
+    hold_reason,
+    quantity,
+    metadata,
+    created_at,
+    actor:actor_id ( name ),
+    from_supervisor:from_supervisor_id ( name ),
+    to_supervisor:to_supervisor_id ( name ),
+    product:product_id ( name )
+  )
+`
+
+/** Checks whether another in_progress DO occupies the given bay. */
+export async function checkBayConflict(
+  adminClient: SupabaseClient,
+  bayNumber: string | null,
+  excludeTaskId: number,
+): Promise<{ id: number; do_number: string | null; vehicle_no: string | null; message: string } | null> {
+  if (!bayNumber) return null
+  const { data: bayBusy } = await adminClient
+    .from("loading_tasks")
+    .select("id, description, do_master:do_id ( do_number, vehicle_no )")
+    .eq("bay_number", bayNumber)
+    .eq("status", "in_progress")
+    .neq("id", excludeTaskId)
+    .limit(1)
+
+  if (!bayBusy || bayBusy.length === 0) return null
+  const activeDo = bayBusy[0] as unknown as {
+    id: number
+    description: string | null
+    do_master: { do_number?: string; vehicle_no?: string } | { do_number?: string; vehicle_no?: string }[] | null
+  }
+  const doObj = Array.isArray(activeDo.do_master) ? activeDo.do_master[0] : activeDo.do_master
+  const label = doObj?.do_number ? `DO ${doObj.do_number}` : (activeDo.description || `Task #${activeDo.id}`)
+  return {
+    id: activeDo.id,
+    do_number: doObj?.do_number ?? null,
+    vehicle_no: doObj?.vehicle_no ?? activeDo.description?.replace(/^UNLOADING:/, "") ?? null,
+    message: `Bay ${bayNumber} is currently busy with ${label}. Complete or hold it before using this bay.`,
+  }
+}
+
+/** Appends a chronological DO lifecycle event for Spectator timeline & audit history. */
+export async function recordTaskEvent(
+  adminClient: SupabaseClient,
+  input: {
+    loadingTaskId: number
+    eventType:
+      | "created"
+      | "started"
+      | "product_started"
+      | "product_partial_ended"
+      | "product_completed"
+      | "held"
+      | "resumed"
+      | "transferred"
+      | "bay_changed"
+      | "completed"
+    actorId?: number | null
+    fromSupervisorId?: number | null
+    toSupervisorId?: number | null
+    teamSessionId?: number | null
+    loadingTaskProductId?: number | null
+    productId?: number | null
+    bayNumber?: string | null
+    holdReason?: string | null
+    quantity?: number | null
+    metadata?: Record<string, unknown> | null
+    createdAt?: string
+  },
+) {
+  await adminClient.from("loading_task_events").insert([
+    {
+      loading_task_id: input.loadingTaskId,
+      event_type: input.eventType,
+      actor_id: input.actorId ?? null,
+      from_supervisor_id: input.fromSupervisorId ?? null,
+      to_supervisor_id: input.toSupervisorId ?? null,
+      team_session_id: input.teamSessionId ?? null,
+      loading_task_product_id: input.loadingTaskProductId ?? null,
+      product_id: input.productId ?? null,
+      bay_number: input.bayNumber ?? null,
+      hold_reason: input.holdReason ?? null,
+      quantity: input.quantity ?? null,
+      metadata: input.metadata ?? null,
+      ...(input.createdAt ? { created_at: input.createdAt } : {}),
+    },
+  ])
+}
+
+/** Frees all loaders currently locked onto this task. */
+export async function releaseTaskLoaders(
+  adminClient: SupabaseClient,
+  taskId: number,
+  nowUtcIso: string,
+) {
+  const { data: assignments } = await adminClient
+    .from("loading_task_assignments")
+    .select("loader_id")
+    .eq("loading_task_id", taskId)
+
+  const loaderIds = (assignments ?? []).map((a) => Number(a.loader_id)).filter(Boolean)
+
+  await adminClient
+    .from("loading_task_assignments")
+    .update({ status: "completed", unassigned_at: nowUtcIso })
+    .eq("loading_task_id", taskId)
+
+  if (loaderIds.length > 0) {
+    await adminClient
+      .from("loaders")
+      .update({ status: "available", current_task_id: null })
+      .in("id", loaderIds)
+      .eq("current_task_id", taskId)
+  }
+}
+
+/** Closes any currently active team session on the task. */
+export async function closeActiveTeamSession(
+  adminClient: SupabaseClient,
+  taskId: number,
+  endReason: "completed" | "handover" | "hold",
+  nowUtcIso: string,
+) {
+  await adminClient
+    .from("loading_task_team_sessions")
+    .update({
+      is_active: false,
+      ended_at: nowUtcIso,
+      end_reason: endReason,
+    })
+    .eq("loading_task_id", taskId)
+    .eq("is_active", true)
+}
+
+/** Returns the active team session id for a task, if present. */
+export async function getActiveTeamSessionId(
+  adminClient: SupabaseClient,
+  taskId: number,
+): Promise<number | null> {
+  const { data } = await adminClient
+    .from("loading_task_team_sessions")
+    .select("id")
+    .eq("loading_task_id", taskId)
+    .eq("is_active", true)
+    .order("id", { ascending: false })
+    .limit(1)
+  return data && data.length > 0 ? Number(data[0].id) : null
+}
+
+/** Creates a team session snapshot and syncs active loader/BOPT assignments for the task. */
+export async function createTeamSessionAndSyncAssignments(
+  adminClient: SupabaseClient,
+  input: {
+    taskId: number
+    supervisorId: number
+    bayNumber: string | null
+    sessionType: "initial" | "transfer_resume" | "hold_resume"
+    loaderIds: number[]
+    boptIds: number[]
+    lockLoaders: boolean
+    nowUtcIso: string
+  },
+): Promise<number> {
+  const { loaderIds, boptIds, taskId } = input
+
+  const [{ data: loaderRows }, { data: boptRows }] = await Promise.all([
+    loaderIds.length > 0
+      ? adminClient.from("loaders").select("id, name").in("id", loaderIds)
+      : Promise.resolve({ data: [] as Array<{ id: number; name: string }> }),
+    boptIds.length > 0
+      ? adminClient.from("bopts").select("id, name").in("id", boptIds)
+      : Promise.resolve({ data: [] as Array<{ id: number; name: string }> }),
+  ])
+
+  const loaderNameMap = new Map((loaderRows ?? []).map((r) => [Number(r.id), String(r.name)]))
+  const boptNameMap = new Map((boptRows ?? []).map((r) => [Number(r.id), String(r.name)]))
+
+  const { data: sessionRow, error: sessErr } = await adminClient
+    .from("loading_task_team_sessions")
+    .insert([
+      {
+        loading_task_id: taskId,
+        supervisor_id: input.supervisorId,
+        bay_number: input.bayNumber,
+        session_type: input.sessionType,
+        loader_ids: loaderIds,
+        loader_names: loaderIds.map((id) => loaderNameMap.get(id) ?? `Loader #${id}`),
+        bopt_ids: boptIds,
+        bopt_names: boptIds.map((id) => boptNameMap.get(id) ?? `BOPT #${id}`),
+        started_at: input.nowUtcIso,
+        is_active: true,
+      },
+    ])
+    .select("id")
+    .single()
+
+  if (sessErr || !sessionRow) {
+    throw new Error(sessErr?.message || "Failed to create team session")
+  }
+
+  // Replace current active loader & BOPT rows (history stays permanently in loading_task_team_sessions)
+  await adminClient.from("loading_task_assignments").delete().eq("loading_task_id", taskId)
+  if (loaderIds.length > 0) {
+    const { error: assignErr } = await adminClient.from("loading_task_assignments").insert(
+      loaderIds.map((lid) => ({
+        loading_task_id: taskId,
+        loader_id: lid,
+        status: input.lockLoaders ? "active" : "paused",
+        ...(input.lockLoaders ? { assigned_at: input.nowUtcIso } : {}),
+      })),
+    )
+    if (assignErr) throw new Error(assignErr.message)
+
+    if (input.lockLoaders) {
+      await adminClient
+        .from("loaders")
+        .update({ status: "busy", current_task_id: taskId })
+        .in("id", loaderIds)
+    }
+  }
+
+  await adminClient.from("loading_task_bopt_assignments").delete().eq("loading_task_id", taskId)
+  if (boptIds.length > 0) {
+    const { error: boptErr } = await adminClient.from("loading_task_bopt_assignments").insert(
+      boptIds.map((bid) => ({
+        loading_task_id: taskId,
+        bopt_id: bid,
+      })),
+    )
+    if (boptErr) throw new Error(boptErr.message)
+  }
+
+  return Number(sessionRow.id)
+}
+
+/**
+ * Closes any currently open (in_progress) product run & updates parent loading_task_products progress.
+ * Shared across product stop (completed/partial), DO hold, and DO shift transfer.
+ */
+export async function closeActiveProductRun(
+  adminClient: SupabaseClient,
+  input: {
+    taskId: number
+    itemId: number
+    actorUserId: number
+    ownerSupervisorId: number
+    bayNumber: string | null
+    quantityLoaded: number
+    endReason: "completed" | "handover" | "hold"
+    now: ReturnType<typeof getNowISTParts>
+  },
+) {
+  const { data: item, error: itemErr } = await adminClient
+    .from("loading_task_products")
+    .select("id, product_id, planned_quantity, actual_quantity, status, started_at")
+    .eq("id", input.itemId)
+    .eq("loading_task_id", input.taskId)
+    .single()
+
+  if (itemErr || !item) {
+    throw new Error("Active product item not found on this task")
+  }
+
+  const { data: openRuns } = await adminClient
+    .from("loading_task_product_runs")
+    .select("id, started_at, supervisor_id, team_session_id, operational_date")
+    .eq("loading_task_id", input.taskId)
+    .eq("loading_task_product_id", input.itemId)
+    .eq("status", "in_progress")
+    .limit(1)
+
+  if (openRuns && openRuns.length > 0) {
+    const run = openRuns[0]
+    const { error: runUpdErr } = await adminClient
+      .from("loading_task_product_runs")
+      .update({
+        quantity_loaded: input.quantityLoaded,
+        status: "closed",
+        end_reason: input.endReason,
+        ended_at: input.now.utcIso,
+      })
+      .eq("id", run.id)
+    if (runUpdErr) throw new Error(runUpdErr.message)
+  } else {
+    // Fallback if product was already started before runs table existed
+    const activeSessId = await getActiveTeamSessionId(adminClient, input.taskId)
+    await adminClient.from("loading_task_product_runs").insert([
+      {
+        loading_task_id: input.taskId,
+        loading_task_product_id: input.itemId,
+        product_id: item.product_id,
+        supervisor_id: input.ownerSupervisorId,
+        team_session_id: activeSessId,
+        bay_number: input.bayNumber,
+        operational_date: input.now.operationalDate,
+        quantity_loaded: input.quantityLoaded,
+        status: "closed",
+        end_reason: input.endReason,
+        started_at: item.started_at ?? input.now.utcIso,
+        ended_at: input.now.utcIso,
+      },
+    ])
+  }
+
+  // Re-sum closed runs so cumulative actual_quantity stays exact
+  const { data: allClosedRuns } = await adminClient
+    .from("loading_task_product_runs")
+    .select("quantity_loaded")
+    .eq("loading_task_product_id", input.itemId)
+    .eq("status", "closed")
+
+  const totalLoadedSoFar = (allClosedRuns ?? []).reduce(
+    (sum, r) => sum + (Number(r.quantity_loaded) || 0),
+    0,
+  )
+  const plannedQty = Number(item.planned_quantity) || 0
+
+  let nextStatus: "pending" | "partial" | "completed"
+  if (input.endReason === "completed" || (plannedQty > 0 && totalLoadedSoFar >= plannedQty)) {
+    nextStatus = "completed"
+  } else if (totalLoadedSoFar > 0) {
+    nextStatus = "partial"
+  } else {
+    // Zero loaded before holding/transferring: keep partial if prior runs exist, else pending
+    nextStatus = (allClosedRuns ?? []).length > 1 ? "partial" : "pending"
+  }
+
+  const { error: prodUpdErr } = await adminClient
+    .from("loading_task_products")
+    .update({
+      status: nextStatus,
+      actual_quantity: totalLoadedSoFar > 0 || nextStatus === "completed" ? totalLoadedSoFar : null,
+      completed_at: nextStatus === "completed" ? input.now.utcIso : null,
+      ended_by: input.actorUserId,
+    })
+    .eq("id", input.itemId)
+    .eq("loading_task_id", input.taskId)
+
+  if (prodUpdErr) throw new Error(prodUpdErr.message)
+
+  await recordTaskEvent(adminClient, {
+    loadingTaskId: input.taskId,
+    eventType: nextStatus === "completed" ? "product_completed" : "product_partial_ended",
+    actorId: input.actorUserId,
+    loadingTaskProductId: input.itemId,
+    productId: Number(item.product_id),
+    bayNumber: input.bayNumber,
+    quantity: input.quantityLoaded,
+    metadata: { end_reason: input.endReason, cumulative_loaded: totalLoadedSoFar },
+    createdAt: input.now.utcIso,
+  })
+
+  return {
+    nextStatus,
+    totalLoadedSoFar,
+    remainingQty: Math.max(0, plannedQty - totalLoadedSoFar),
+    productId: Number(item.product_id),
+  }
+}
+
 /**
  * Marks a task and its assigned loaders active if the task is still in `planned` state.
  * Shared by both `/start` and product `start` (auto-start convenience).
@@ -185,28 +645,11 @@ export async function activateTaskAndLockResources(
   adminClient: SupabaseClient,
   taskId: number,
   bayNumber: string | null,
+  actorUserId?: number | null,
 ) {
-  if (bayNumber) {
-    const { data: bayBusy } = await adminClient
-      .from("loading_tasks")
-      .select("id, description, do_master:do_id ( do_number )")
-      .eq("bay_number", bayNumber)
-      .eq("status", "in_progress")
-      .neq("id", taskId)
-      .limit(1)
-
-    if (bayBusy && bayBusy.length > 0) {
-      const activeDo = bayBusy[0] as unknown as {
-        id: number
-        description: string | null
-        do_master: { do_number: string } | { do_number: string }[] | null
-      }
-      const doObj = Array.isArray(activeDo.do_master) ? activeDo.do_master[0] : activeDo.do_master
-      const label = doObj?.do_number ? `DO ${doObj.do_number}` : (activeDo.description || `Task #${activeDo.id}`)
-      return {
-        conflictError: `Bay ${bayNumber} is currently busy with ${label}. Complete it before starting another DO on this bay.`,
-      }
-    }
+  const conflict = await checkBayConflict(adminClient, bayNumber, taskId)
+  if (conflict) {
+    return { conflictError: conflict.message }
   }
 
   const now = getNowISTParts()
@@ -249,6 +692,14 @@ export async function activateTaskAndLockResources(
       .update({ status: "busy", current_task_id: taskId })
       .in("id", loaderIds)
   }
+
+  await recordTaskEvent(adminClient, {
+    loadingTaskId: taskId,
+    eventType: "started",
+    actorId: actorUserId ?? null,
+    bayNumber,
+    createdAt: now.utcIso,
+  })
 
   return { now }
 }
