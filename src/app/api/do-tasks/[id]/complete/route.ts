@@ -190,7 +190,7 @@ export async function POST(
             const pObj = Array.isArray(row.product) ? row.product[0] : row.product
             return NextResponse.json(
               {
-                error: `${pObj?.name || "Product"} has ${breakdown.lockedPriorQty} locked from earlier shifts. Total cannot be below ${breakdown.lockedPriorQty}.`,
+                error: `${pObj?.name || "Product"} has ${breakdown.lockedPriorQty} locked from earlier attempts. Total cannot be below ${breakdown.lockedPriorQty}.`,
               },
               { status: 400 },
             )

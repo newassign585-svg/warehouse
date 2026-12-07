@@ -548,12 +548,12 @@ export function SpectatorLiveOperationsView({
                   {selectedBayTask.team_sessions.length > 1 && (
                     <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
                       <p className="text-[11px] font-bold text-indigo-900">
-                        Shift Teams ({selectedBayTask.team_sessions.length})
+                        Contributor Teams ({selectedBayTask.team_sessions.length})
                       </p>
                       {selectedBayTask.team_sessions.map((sess, idx) => (
                         <div key={sess.id} className="text-[11px] text-indigo-950 flex items-center justify-between gap-2">
                           <span className="font-semibold">
-                            #{idx + 1} {sess.supervisor_name || "Supervisor"}
+                            Attempt #{idx + 1} · {sess.supervisor_name || "Supervisor"}
                           </span>
                           <span className="text-indigo-700 truncate">
                             {sess.loader_names.join(", ") || "—"} · Bay {sess.bay_number || "—"}

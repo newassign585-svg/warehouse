@@ -1042,7 +1042,7 @@ function TaskLiveContent() {
                             )}
                             <div className="flex items-center gap-1.5">
                               <span className="text-gray-600">
-                                {breakdown.hasPriorLocked ? "Your Shift:" : "Loaded:"}
+                                {breakdown.hasPriorLocked ? "Your Qty:" : "Loaded:"}
                               </span>
                               {editingQty ? (
                                 <Input

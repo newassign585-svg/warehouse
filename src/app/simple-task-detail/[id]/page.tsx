@@ -14,10 +14,13 @@ import type { Database } from "@/types/loading-table-types"
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface TeamSessionInfo {
   id: number
+  supervisorId: number
   supervisorName: string
   bayNumber: string | null
   sessionType: string
+  loaderIds: number[]
   loaderNames: string[]
+  boptIds: number[]
   boptNames: string[]
   startedAt: string | null
   endedAt: string | null
@@ -28,6 +31,7 @@ interface ProductRunInfo {
   id: number
   productId: number
   taskProductId: number
+  supervisorId: number
   supervisorName: string
   quantityLoaded: number
   startedAt: string | null
@@ -38,6 +42,7 @@ interface ProductRunInfo {
 interface LifecycleEventInfo {
   id: number
   eventType: string
+  actorId: number | null
   actorName: string | null
   fromSupName: string | null
   toSupName: string | null
@@ -53,6 +58,7 @@ interface Product {
   productCode: string
   productName: string
   unit: string
+  unitWeight: number
   quantity: string
   total_weight: number
   startedAt?: string | null
@@ -264,6 +270,7 @@ function SimpleTaskDetailInner() {
             id: Number(r.id),
             productId: Number(r.product_id),
             taskProductId: Number(r.loading_task_product_id),
+            supervisorId: Number(r.supervisor_id),
             supervisorName: sup?.name ?? "Supervisor",
             quantityLoaded: Number(r.quantity_loaded) || 0,
             startedAt: (r.started_at as string | null) ?? null,
@@ -287,6 +294,7 @@ function SimpleTaskDetailInner() {
                 productCode,
                 productName,
                 unit,
+                unitWeight,
                 quantity: String(qty),
                 total_weight: unitWeight * qty,
                 startedAt: (tp.started_at as string | null) ?? null,
@@ -306,6 +314,7 @@ function SimpleTaskDetailInner() {
                 productCode,
                 productName,
                 unit,
+                unitWeight,
                 quantity: String(qty),
                 total_weight: unitWeight * qty,
               }
@@ -346,10 +355,13 @@ function SimpleTaskDetailInner() {
           const sup = Array.isArray(s.supervisor) ? s.supervisor[0] : (s.supervisor as { name?: string } | null)
           return {
             id: Number(s.id),
+            supervisorId: Number(s.supervisor_id),
             supervisorName: sup?.name ?? "Supervisor",
             bayNumber: (s.bay_number as string | null) ?? null,
             sessionType: String(s.session_type ?? "initial"),
+            loaderIds: Array.isArray(s.loader_ids) ? s.loader_ids.map(Number) : [],
             loaderNames: Array.isArray(s.loader_names) ? s.loader_names.map(String) : [],
+            boptIds: Array.isArray(s.bopt_ids) ? s.bopt_ids.map(Number) : [],
             boptNames: Array.isArray(s.bopt_names) ? s.bopt_names.map(String) : [],
             startedAt: (s.started_at as string | null) ?? null,
             endedAt: (s.ended_at as string | null) ?? null,
@@ -368,6 +380,7 @@ function SimpleTaskDetailInner() {
           return {
             id: Number(ev.id),
             eventType: String(ev.event_type ?? ""),
+            actorId: ev.actor_id !== null && ev.actor_id !== undefined ? Number(ev.actor_id) : null,
             actorName: actor?.name ?? null,
             fromSupName: fromSup?.name ?? null,
             toSupName: toSup?.name ?? null,
@@ -437,6 +450,89 @@ function SimpleTaskDetailInner() {
   const canEdit   = isAdmin || (isOwner && withinWindow)
   const canDelete = isAdmin || (isOwner && withinWindow)
 
+  // Scope detail strictly to the logged-in supervisor's own contribution; keep full lifecycle for Spectator/Admin
+  const restrictToMyContribution = Boolean(
+    task && isLoadingSupervisor && !isAdmin && dbUserId !== null &&
+    (task.teamSessions.length > 0 || task.products.some((p) => (p.runs?.length ?? 0) > 0)),
+  )
+
+  const displayTask: TaskDetail | null = (() => {
+    if (!task) return null
+    if (!restrictToMyContribution || dbUserId === null) return task
+
+    const mySessions = task.teamSessions.filter((s) => s.supervisorId === dbUserId)
+    const hasRunsAnywhere = task.products.some((p) => (p.runs?.length ?? 0) > 0)
+
+    const myProducts: Product[] = hasRunsAnywhere
+      ? task.products
+          .map((p): Product | null => {
+            const myRuns = (p.runs ?? []).filter((r) => r.supervisorId === dbUserId)
+            if (myRuns.length === 0) return null
+            const qty = myRuns.reduce((sum, r) => sum + (Number(r.quantityLoaded) || 0), 0)
+            const starts = myRuns.map((r) => r.startedAt).filter(Boolean) as string[]
+            const ends = myRuns.map((r) => r.endedAt).filter(Boolean) as string[]
+            return {
+              ...p,
+              quantity: String(qty),
+              total_weight: p.unitWeight * qty,
+              startedAt: starts[0] ?? p.startedAt ?? null,
+              completedAt: ends[ends.length - 1] ?? p.completedAt ?? null,
+              runs: [],
+            }
+          })
+          .filter((x): x is Product => x !== null)
+      : task.products
+
+    const loaderMap = new Map<number, string>()
+    const boptMap = new Map<number, string>()
+    for (const s of mySessions) {
+      s.loaderIds.forEach((lid, i) => {
+        if (!loaderMap.has(lid)) loaderMap.set(lid, s.loaderNames[i] ?? `Loader #${lid}`)
+      })
+      s.boptIds.forEach((bid, i) => {
+        if (!boptMap.has(bid)) boptMap.set(bid, s.boptNames[i] ?? `BOPT #${bid}`)
+      })
+    }
+
+    const myLoaders =
+      mySessions.length > 0
+        ? Array.from(loaderMap.entries()).map(([lid, name]) => ({ id: lid, name }))
+        : task.loaders
+    const myBopts =
+      mySessions.length > 0
+        ? Array.from(boptMap.entries()).map(([bid, name]) => ({ id: bid, name }))
+        : task.bopts
+
+    const runStarts = myProducts.map((p) => p.startedAt).filter(Boolean) as string[]
+    const runEnds = myProducts.map((p) => p.completedAt).filter(Boolean) as string[]
+    const myStartTime = mySessions[0]?.startedAt ?? runStarts[0] ?? task.startTime
+    const myEndTime = runEnds[runEnds.length - 1] ?? mySessions[mySessions.length - 1]?.endedAt ?? task.endTime
+    const myTotalWeightTonnes = myProducts.reduce((s, p) => s + p.total_weight, 0) / 1000
+
+    return {
+      ...task,
+      startDate: myStartTime || task.startDate,
+      startTime: myStartTime,
+      endDate: myEndTime || task.endDate,
+      endTime: myEndTime,
+      timeTaken: myStartTime && myEndTime ? fmtDuration(myStartTime, myEndTime) : task.timeTaken,
+      products: myProducts,
+      totalWeightTonnes: myTotalWeightTonnes,
+      loaders: myLoaders,
+      bopts: myBopts,
+      supervisorName: mySessions[0]?.supervisorName || task.supervisorName,
+      teamSessions: mySessions,
+      events: [],
+    }
+  })()
+
+  const isPartialPersonal = Boolean(
+    restrictToMyContribution &&
+    task &&
+    dbUserId !== null &&
+    (task.teamSessions.some((s) => s.supervisorId !== dbUserId) || task.status !== "completed"),
+  )
+
   const handleDelete = async () => {
     setIsDeleting(true)
     try {
@@ -470,8 +566,18 @@ function SimpleTaskDetailInner() {
             <ArrowLeft className="h-5 w-5" />
           </a>
           <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
-          <h1 className="text-sm font-semibold text-gray-900">{label} Task Detail</h1>
-          <span className="ml-auto text-xs text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded-full">Completed</span>
+          <h1 className="text-sm font-semibold text-gray-900">
+            {restrictToMyContribution ? `Your ${label} Contribution` : `${label} Task Detail`}
+          </h1>
+          <span
+            className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${
+              isPartialPersonal
+                ? "text-amber-700 bg-amber-50 border border-amber-200"
+                : "text-green-600 bg-green-50"
+            }`}
+          >
+            {isPartialPersonal ? "Partial Contribution" : "Completed"}
+          </span>
         </div>
 
         {/* ─── Body ───────────────────────────── */}
@@ -492,7 +598,7 @@ function SimpleTaskDetailInner() {
               </div>
             )}
 
-            {task && (
+            {displayTask && (
               <>
                 {/* ── Vehicle & Bay header ── */}
                 <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
@@ -502,9 +608,9 @@ function SimpleTaskDetailInner() {
                         <Truck className="h-5 w-5 text-white" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-white font-bold text-base leading-tight">{task.vehicleNo}</p>
+                        <p className="text-white font-bold text-base leading-tight">{displayTask.vehicleNo}</p>
                         <p className={`${accentText} text-xs flex items-center gap-1 mt-0.5`}>
-                          <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {task.bayNumber}
+                          <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {displayTask.bayNumber}
                         </p>
                       </div>
                     </div>
@@ -512,7 +618,7 @@ function SimpleTaskDetailInner() {
                       <p className={`${accentText} text-[10px] font-medium flex items-center gap-0.5 justify-center whitespace-nowrap`}>
                         <Timer className="h-3 w-3" /> Time Taken
                       </p>
-                      <p className="text-white font-bold text-sm mt-0.5">{task.timeTaken}</p>
+                      <p className="text-white font-bold text-sm mt-0.5">{displayTask.timeTaken}</p>
                     </div>
                   </div>
                 </div>
@@ -526,28 +632,29 @@ function SimpleTaskDetailInner() {
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="bg-gray-50 rounded-lg px-3 py-2">
                       <p className="text-[10px] text-gray-400 font-medium mb-0.5">Start</p>
-                      <p className="text-xs font-semibold text-gray-800">{task.startDate ? fmtDate(task.startDate) : "—"}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{task.startTime ? fmtTime(task.startTime) : "—"}</p>
+                      <p className="text-xs font-semibold text-gray-800">{displayTask.startDate ? fmtDate(displayTask.startDate) : "—"}</p>
+                      <p className="text-xs text-gray-600 mt-0.5">{displayTask.startTime ? fmtTime(displayTask.startTime) : "—"}</p>
                     </div>
                     <div className="bg-gray-50 rounded-lg px-3 py-2">
                       <p className="text-[10px] text-gray-400 font-medium mb-0.5">End</p>
-                      <p className="text-xs font-semibold text-gray-800">{task.endDate ? fmtDate(task.endDate) : "—"}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{task.endTime ? fmtTime(task.endTime) : "—"}</p>
+                      <p className="text-xs font-semibold text-gray-800">{displayTask.endDate ? fmtDate(displayTask.endDate) : "—"}</p>
+                      <p className="text-xs text-gray-600 mt-0.5">{displayTask.endTime ? fmtTime(displayTask.endTime) : "—"}</p>
                     </div>
                   </div>
                 </div>
 
                 {/* ── Products Table (fixed viewport width — zero horizontal scroll, Start & End IST columns) ── */}
-                {task.products.length > 0 && (
+                {displayTask.products.length > 0 ? (
                   <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                     <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-                        <Package className="h-3.5 w-3.5 text-gray-400" /> Products
+                        <Package className="h-3.5 w-3.5 text-gray-400" />
+                        {restrictToMyContribution ? "Your Loaded Products" : "Products"}
                       </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-gray-500">{task.products.length} item{task.products.length !== 1 ? "s" : ""}</span>
+                        <span className="text-[10px] text-gray-500">{displayTask.products.length} item{displayTask.products.length !== 1 ? "s" : ""}</span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${accentChip}`}>
-                          {task.totalWeightTonnes.toFixed(2)} T
+                          {displayTask.totalWeightTonnes.toFixed(2)} T
                         </span>
                       </div>
                     </div>
@@ -570,7 +677,7 @@ function SimpleTaskDetailInner() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100">
-                        {task.products.map((p, i) => {
+                        {displayTask.products.map((p, i) => {
                           const wtTonnes = (p.total_weight / 1000).toFixed(2)
                           return (
                             <tr key={p.id} className="align-top">
@@ -582,11 +689,11 @@ function SimpleTaskDetailInner() {
                                 {p.productName && p.productCode && (
                                   <p className="text-[9px] text-gray-400 truncate mt-0.5">{p.productCode}</p>
                                 )}
-                                {p.runs && p.runs.length > 1 && (
+                                {!restrictToMyContribution && p.runs && p.runs.length > 1 && (
                                   <div className="mt-1 space-y-0.5">
-                                    {p.runs.map((run) => (
+                                    {p.runs.map((run, rIdx) => (
                                       <p key={run.id} className="text-[9px] text-indigo-700 font-medium">
-                                        {run.supervisorName}: <strong>{run.quantityLoaded}</strong> {p.unit}
+                                        Attempt #{rIdx + 1} · {run.supervisorName}: <strong>{run.quantityLoaded}</strong> {p.unit}
                                         {run.startedAt ? ` (${fmtTime(run.startedAt)}${run.endedAt ? `–${fmtTime(run.endedAt)}` : ""})` : ""}
                                       </p>
                                     ))}
@@ -623,31 +730,37 @@ function SimpleTaskDetailInner() {
                         <tr className={`border-t text-[11px] sm:text-xs font-bold ${accentFoot}`}>
                           <td colSpan={3} className="pl-3 pr-1 py-2.5">Total</td>
                           <td className="px-1 py-2.5 text-center tabular-nums">
-                            {task.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
+                            {displayTask.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
                           </td>
                           <td className="pl-1 pr-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                            {task.totalWeightTonnes.toFixed(2)}
+                            {displayTask.totalWeightTonnes.toFixed(2)}
                           </td>
                         </tr>
                       </tfoot>
                     </table>
                   </div>
+                ) : (
+                  restrictToMyContribution && (
+                    <div className="bg-white border border-gray-200 rounded-lg px-4 py-4 text-center text-xs text-gray-500">
+                      No loaded product quantities were recorded under your name on this DO.
+                    </div>
+                  )
                 )}
 
                 {/* ── Loaders + BOPT + Supervisor ── */}
                 <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-3">
 
-                  {task.teamSessions.length > 1 ? (
+                  {!restrictToMyContribution && displayTask.teamSessions.length > 1 ? (
                     <div className="space-y-2.5">
                       <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold flex items-center gap-1">
-                        <Users className="h-3 w-3" /> Shift Teams Contributed ({task.teamSessions.length})
+                        <Users className="h-3 w-3" /> Contributor Teams ({displayTask.teamSessions.length})
                       </p>
                       <div className="space-y-2">
-                        {task.teamSessions.map((sess, i) => (
+                        {displayTask.teamSessions.map((sess, i) => (
                           <div key={sess.id} className="bg-slate-50 border border-slate-200/80 rounded-lg p-2.5 text-xs space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-gray-900">
-                                Shift #{i + 1}: {sess.supervisorName}
+                                Attempt #{i + 1}: {sess.supervisorName}
                               </span>
                               <span className="text-[10px] text-gray-500">
                                 Bay {sess.bayNumber || "—"} · {sess.startedAt ? fmtTime(sess.startedAt) : "—"}
@@ -666,13 +779,13 @@ function SimpleTaskDetailInner() {
                     </div>
                   ) : (
                     <>
-                      {task.loaders.length > 0 && (
+                      {displayTask.loaders.length > 0 && (
                         <div>
                           <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
-                            <Users className="h-3 w-3" /> Loaders ({task.loaders.length})
+                            <Users className="h-3 w-3" /> Loaders ({displayTask.loaders.length})
                           </p>
                           <div className="flex flex-wrap gap-1.5">
-                            {task.loaders.map((l) => (
+                            {displayTask.loaders.map((l) => (
                               <span key={l.id} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${loaderChip}`}>
                                 <span className={`h-4 w-4 rounded-full text-[9px] font-bold flex items-center justify-center flex-shrink-0 ${loaderAvatar}`}>
                                   {l.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
@@ -684,13 +797,13 @@ function SimpleTaskDetailInner() {
                         </div>
                       )}
 
-                      {task.bopts.length > 0 && (
-                        <div className={task.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
+                      {displayTask.bopts.length > 0 && (
+                        <div className={displayTask.loaders.length > 0 ? "pt-2.5 border-t border-gray-100" : ""}>
                           <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1.5 flex items-center gap-1">
-                            <HardHat className="h-3 w-3" /> BOPT Operator ({task.bopts.length})
+                            <HardHat className="h-3 w-3" /> BOPT Operator ({displayTask.bopts.length})
                           </p>
                           <div className="flex flex-wrap gap-1.5">
-                            {task.bopts.map((b) => (
+                            {displayTask.bopts.map((b) => (
                               <span key={b.id} className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-1 rounded-full border border-amber-100">
                                 <span className="h-4 w-4 rounded-full bg-amber-200 text-amber-800 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
                                   {b.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
@@ -702,16 +815,16 @@ function SimpleTaskDetailInner() {
                         </div>
                       )}
 
-                      {task.supervisorName && (
+                      {displayTask.supervisorName && (
                         <div className="flex items-center gap-2.5 pt-2.5 border-t border-gray-100">
                           <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
                             <span className="text-[11px] font-bold text-blue-700">
-                              {task.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                              {displayTask.supervisorName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
                             </span>
                           </div>
                           <div>
                             <p className="text-[10px] text-gray-400 font-medium">Supervisor</p>
-                            <p className="text-xs font-semibold text-gray-800">{task.supervisorName}</p>
+                            <p className="text-xs font-semibold text-gray-800">{displayTask.supervisorName}</p>
                           </div>
                         </div>
                       )}
@@ -720,14 +833,14 @@ function SimpleTaskDetailInner() {
 
                 </div>
 
-                {/* ── DO Full Lifecycle Timeline (Events) ── */}
-                {task.events.length > 0 && (
+                {/* ── DO Full Lifecycle Timeline (Events — Spectator & Admin/Incharge only) ── */}
+                {!restrictToMyContribution && displayTask.events.length > 0 && (
                   <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 space-y-2.5">
                     <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> DO Lifecycle Timeline ({task.events.length})
+                      <Clock className="h-3 w-3" /> DO Lifecycle Timeline ({displayTask.events.length})
                     </p>
                     <div className="space-y-2 border-l-2 border-gray-200 ml-1.5 pl-3">
-                      {task.events.map((ev) => {
+                      {displayTask.events.map((ev) => {
                         const labelMap: Record<string, string> = {
                           created: "DO Created",
                           started: "Loading Started",

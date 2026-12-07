@@ -166,124 +166,125 @@ export default function SupervisorDailyReportContent() {
         setSupervisorName(dbUser.name ?? "")
       }
 
-      const { id: dbId } = dbProfileRef.current
+      const dbIdNum = Number(dbProfileRef.current.id)
 
-      // ── Step 2: Fetch supervisor's own shift product runs + legacy submissions ─
-      const [runsRes, tasksRes] = await Promise.all([
-        supabase
-          .from("loading_task_product_runs")
-          .select(`
-            id,
-            loading_task_id,
-            product_id,
-            quantity_loaded,
-            started_at,
-            ended_at,
-            end_reason,
-            loading_tasks:loading_task_id (
-              id, description, supervisor_id, status,
-              do_master:do_id ( vehicle_no )
-            )
-          `)
-          .eq("supervisor_id", dbId)
-          .eq("operational_date", date)
-          .eq("status", "closed"),
-        supabase
-          .from("loading_tasks")
-          .select(`
-            id, description, planned_start_time, planned_end_time,
-            users!supervisor_id ( name ),
-            loading_task_submissions!inner (
-              id, submit_time, remark,
-              loading_task_submission_products (
-                product_id, quantity
-              )
-            )
-          `)
-          .eq("loading_date", date)
-          .eq("supervisor_id", dbId)
-          .order("planned_start_time", { ascending: true }),
-      ])
-
-      if (tasksRes.error) {
-        setError("Failed to load tasks: " + tasksRes.error.message)
+      // ── Step 2: Fetch via server API route (bypasses browser RLS on runs/sessions) ─
+      const apiParams = new URLSearchParams({
+        status: "planned,in_progress,on_hold,completed",
+        contributedByMe: "true",
+        includeOpen: "false",
+        date,
+      })
+      const apiRes = await fetch(`/api/do-tasks?${apiParams.toString()}`, { cache: "no-store" })
+      if (!apiRes.ok) {
+        const errJson = await apiRes.json().catch(() => ({}))
+        setError("Failed to load tasks: " + (errJson.error || apiRes.statusText))
         return
       }
+      const apiJson = await apiRes.json()
+      const apiTasks = (apiJson.tasks as Array<Record<string, unknown>>) ?? []
 
-      const rawRuns = (runsRes.data ?? []) as unknown as Array<{
-        id: number
-        loading_task_id: number
-        product_id: number
-        quantity_loaded: number
-        started_at: string | null
-        ended_at: string | null
-        end_reason: string | null
-        loading_tasks:
-          | {
-              id: number
-              description: string | null
-              supervisor_id: number | null
-              status: string
-              do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
+      const combinedRows: ReportRow[] = []
+      const legacyRawTasks: RawTask[] = []
+      const legacyProductIds = new Set<number>()
+
+      for (const rawTask of apiTasks) {
+        const tid = Number(rawTask.id)
+        const allRuns = (rawTask.loading_task_product_runs as Array<{
+          id: number
+          supervisor_id: number
+          product_id: number
+          operational_date: string | null
+          quantity_loaded: number
+          started_at: string | null
+          ended_at: string | null
+          end_reason: string | null
+          status: string
+        }> | null) ?? []
+
+        const allClosedRuns = allRuns.filter((r) => r.status === "closed")
+        if (allClosedRuns.length > 0) {
+          const myDateRuns = allClosedRuns.filter(
+            (r) =>
+              Number(r.supervisor_id) === dbIdNum &&
+              (!r.operational_date || r.operational_date === date),
+          )
+          const loadedRuns = myDateRuns.filter((r) => (Number(r.quantity_loaded) || 0) > 0)
+          if (loadedRuns.length === 0) continue
+
+          const taskProducts = (rawTask.loading_task_products as Array<{
+            product_id: number
+            product?: { unit?: string | null; unit_weight?: number | null } | Array<{ unit?: string | null; unit_weight?: number | null }> | null
+          }> | null) ?? []
+
+          const prodMeta = new Map<number, { unit: string; unitWeight: number }>()
+          for (const tp of taskProducts) {
+            const p = Array.isArray(tp.product) ? tp.product[0] : tp.product
+            if (p) {
+              prodMeta.set(Number(tp.product_id), {
+                unit: (p.unit ?? "").toUpperCase(),
+                unitWeight: Number(p.unit_weight) || 0,
+              })
             }
-          | Array<{
-              id: number
-              description: string | null
-              supervisor_id: number | null
-              status: string
-              do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
-            }>
-          | null
-      }>
+          }
 
-      const rawTasks = (tasksRes.data as unknown as RawTask[]) ?? []
+          let tonnage = 0
+          let bagQty = 0
+          let boxQty = 0
+          let timeTakenMin = 0
+          for (const r of loadedRuns) {
+            const meta = prodMeta.get(Number(r.product_id))
+            const q = Number(r.quantity_loaded) || 0
+            if (meta) {
+              tonnage += (q * meta.unitWeight) / 1000
+              if (meta.unit.startsWith("BAG")) bagQty += q
+              else if (meta.unit.startsWith("BOX")) boxQty += q
+            }
+            timeTakenMin += durMin(r.started_at, r.ended_at)
+          }
 
-      // Check which legacy tasks actually have product runs (by ANY supervisor) so we avoid double-counting or stale attribution
-      const taskIds = Array.from(new Set([...rawTasks.map((t) => t.id), ...rawRuns.map((r) => r.loading_task_id)]))
-      const tasksWithRuns = new Set<number>()
-      const multiSupTasks = new Set<number>()
-      if (taskIds.length > 0) {
-        const { data: runCheckRows } = await supabase
-          .from("loading_task_product_runs")
-          .select("loading_task_id, supervisor_id")
-          .in("loading_task_id", taskIds)
-        const supMap = new Map<number, Set<number>>()
-        for (const rc of runCheckRows ?? []) {
-          const tid = Number(rc.loading_task_id)
-          tasksWithRuns.add(tid)
-          const set = supMap.get(tid) ?? new Set<number>()
-          set.add(Number(rc.supervisor_id))
-          supMap.set(tid, set)
-        }
-        for (const [tid, set] of supMap) {
-          if (set.size > 1) multiSupTasks.add(tid)
-        }
-      }
+          const dm = Array.isArray(rawTask.do_master) ? rawTask.do_master[0] : (rawTask.do_master as { vehicle_no?: string | null } | null)
+          const truckNumber = dm?.vehicle_no || (String(rawTask.description ?? "—")).replace(/^UNLOADING:/, "")
+          const hasOtherSup =
+            allClosedRuns.some((r) => Number(r.supervisor_id) !== dbIdNum) ||
+            Number(rawTask.supervisor_id ?? dbIdNum) !== dbIdNum ||
+            rawTask.status !== "completed" ||
+            loadedRuns.some((r) => r.end_reason === "handover" || r.end_reason === "hold")
 
-      // ── Step 3: Collect all unique product_ids across runs + legacy submissions ─
-      const productIdSet = new Set<number>()
-      for (const r of rawRuns) {
-        if (r.product_id) productIdSet.add(Number(r.product_id))
-      }
-      for (const t of rawTasks) {
-        if (tasksWithRuns.has(t.id)) continue
-        for (const sub of (t.loading_task_submissions ?? [])) {
-          for (const sp of (sub.loading_task_submission_products ?? [])) {
-            if (sp.product_id) productIdSet.add(sp.product_id)
+          combinedRows.push({
+            id: tid,
+            srNo: combinedRows.length + 1,
+            truckNumber,
+            tonnage,
+            bagQty,
+            boxQty,
+            timeTakenMin,
+            isPartial: hasOtherSup,
+          })
+        } else if (
+          Number(rawTask.supervisor_id) === dbIdNum &&
+          rawTask.loading_date === date &&
+          Array.isArray(rawTask.loading_task_submissions) &&
+          rawTask.loading_task_submissions.length > 0
+        ) {
+          const lt = rawTask as unknown as RawTask
+          legacyRawTasks.push(lt)
+          for (const sub of lt.loading_task_submissions ?? []) {
+            for (const sp of sub.loading_task_submission_products ?? []) {
+              if (sp.product_id) legacyProductIds.add(sp.product_id)
+            }
           }
         }
       }
 
-      // ── Step 4: Fetch product unit + unit_weight in one flat query ───
-      const productMap = new Map<number, ProductInfo>()
-      if (productIdSet.size > 0) {
-        const { data: products, error: prodErr } = await supabase
-          .from("product")
-          .select("id, unit, unit_weight")
-          .in("id", Array.from(productIdSet))
-
-        if (!prodErr && products) {
-          for (const p of products) {
+      if (legacyRawTasks.length > 0) {
+        const productMap = new Map<number, ProductInfo>()
+        if (legacyProductIds.size > 0) {
+          const { data: products } = await supabase
+            .from("product")
+            .select("id, unit, unit_weight")
+            .in("id", Array.from(legacyProductIds))
+          for (const p of products ?? []) {
             productMap.set(p.id, {
               id: p.id,
               unit: (p.unit ?? "").toUpperCase(),
@@ -291,67 +292,12 @@ export default function SupervisorDailyReportContent() {
             })
           }
         }
-      }
-
-      // ── Step 5: Aggregate runs per truck + append legacy tasks without runs ─
-      const runsByTask = new Map<
-        number,
-        {
-          truckNumber: string
-          tonnage: number
-          bagQty: number
-          boxQty: number
-          timeTakenMin: number
-          isPartial: boolean
+        for (const legacyRow of buildRows(legacyRawTasks, productMap)) {
+          combinedRows.push({
+            ...legacyRow,
+            srNo: combinedRows.length + 1,
+          })
         }
-      >()
-      for (const r of rawRuns) {
-        const tid = Number(r.loading_task_id)
-        const lt = Array.isArray(r.loading_tasks) ? r.loading_tasks[0] : r.loading_tasks
-        const dm = lt?.do_master ? (Array.isArray(lt.do_master) ? lt.do_master[0] : lt.do_master) : null
-        const truckNumber = dm?.vehicle_no || (lt?.description ?? "—").replace(/^UNLOADING:/, "")
-        const entry = runsByTask.get(tid) ?? {
-          truckNumber,
-          tonnage: 0,
-          bagQty: 0,
-          boxQty: 0,
-          timeTakenMin: 0,
-          isPartial:
-            multiSupTasks.has(tid) ||
-            Number(lt?.supervisor_id ?? dbId) !== Number(dbId) ||
-            lt?.status !== "completed" ||
-            r.end_reason === "handover" ||
-            r.end_reason === "hold",
-        }
-        const info = productMap.get(Number(r.product_id))
-        const qty = Number(r.quantity_loaded) || 0
-        if (info) {
-          const unit = info.unit.toUpperCase()
-          entry.tonnage += (qty * info.unit_weight) / 1000
-          if (unit.startsWith("BAG")) entry.bagQty += qty
-          else if (unit.startsWith("BOX")) entry.boxQty += qty
-        }
-        entry.timeTakenMin += durMin(r.started_at, r.ended_at)
-        if (r.end_reason === "handover" || r.end_reason === "hold") entry.isPartial = true
-        runsByTask.set(tid, entry)
-      }
-
-      const combinedRows: ReportRow[] = []
-      for (const [tid, agg] of runsByTask) {
-        combinedRows.push({
-          id: tid,
-          srNo: combinedRows.length + 1,
-          ...agg,
-        })
-      }
-
-      const legacyTasks = rawTasks.filter((t) => !tasksWithRuns.has(t.id))
-      for (const legacyRow of buildRows(legacyTasks, productMap)) {
-        combinedRows.push({
-          ...legacyRow,
-          srNo: combinedRows.length + 1,
-          isPartial: false,
-        })
       }
 
       setRows(combinedRows)

@@ -25,6 +25,10 @@ export async function GET(req: NextRequest) {
     const statusParam = req.nextUrl.searchParams.get("status")
     const mineOnly = req.nextUrl.searchParams.get("mine") === "true"
     const contributedByMe = req.nextUrl.searchParams.get("contributedByMe") === "true"
+    const targetDate = req.nextUrl.searchParams.get("date")
+    const dateFrom = req.nextUrl.searchParams.get("dateFrom")
+    const dateTo = req.nextUrl.searchParams.get("dateTo")
+    const includeOpen = req.nextUrl.searchParams.get("includeOpen") !== "false"
     const recentMinutesRaw = Number(req.nextUrl.searchParams.get("includeRecentCompletedMinutes"))
     const recentMinutes =
       Number.isFinite(recentMinutesRaw) && recentMinutesRaw > 0 ? Math.min(120, recentMinutesRaw) : 0
@@ -33,11 +37,12 @@ export async function GET(req: NextRequest) {
       : null
 
     let contributedTaskIds: number[] | null = null
+    let dateMatchedRunTaskIds: number[] = []
     if (contributedByMe) {
       const [{ data: runTasks }, { data: sessTasks }] = await Promise.all([
         adminClient
           .from("loading_task_product_runs")
-          .select("loading_task_id")
+          .select("loading_task_id, operational_date")
           .eq("supervisor_id", user.id),
         adminClient
           .from("loading_task_team_sessions")
@@ -45,14 +50,39 @@ export async function GET(req: NextRequest) {
           .eq("supervisor_id", user.id),
       ])
       const idSet = new Set<number>()
-      for (const r of runTasks ?? []) idSet.add(Number(r.loading_task_id))
+      const dateSet = new Set<number>()
+      for (const r of runTasks ?? []) {
+        const tid = Number(r.loading_task_id)
+        idSet.add(tid)
+        const opDate = r.operational_date ? String(r.operational_date) : null
+        if (targetDate && opDate === targetDate) {
+          dateSet.add(tid)
+        } else if (dateFrom && dateTo && opDate && opDate >= dateFrom && opDate <= dateTo) {
+          dateSet.add(tid)
+        }
+      }
       for (const s of sessTasks ?? []) idSet.add(Number(s.loading_task_id))
       contributedTaskIds = Array.from(idSet)
+      dateMatchedRunTaskIds = Array.from(dateSet)
     }
+
+    const selectFields = contributedByMe
+      ? `${DO_TASK_FULL_SELECT},
+         loading_task_submissions (
+           id,
+           submit_time,
+           remark,
+           loading_task_submission_products (
+             product_id,
+             quantity,
+             product:product_id ( unit, unit_weight )
+           )
+         )`
+      : DO_TASK_FULL_SELECT
 
     let query = adminClient
       .from("loading_tasks")
-      .select(DO_TASK_FULL_SELECT)
+      .select(selectFields)
       .order("created_at", { ascending: false })
 
     if (recentCutoffIso) {
@@ -64,11 +94,11 @@ export async function GET(req: NextRequest) {
         `and(status.eq.completed,completed_at.gte.${recentCutoffIso})`,
       ].filter(Boolean)
       query = query.or(orParts.join(","))
-    } else if (statusParam) {
+    } else if (statusParam && statusParam !== "all") {
       const statuses = statusParam.split(",").map((s) => s.trim()).filter(Boolean)
       if (statuses.length === 1) query = query.eq("status", statuses[0])
       else if (statuses.length > 1) query = query.in("status", statuses)
-    } else {
+    } else if (!statusParam) {
       query = query.in("status", ["planned", "in_progress"])
     }
 
@@ -82,12 +112,28 @@ export async function GET(req: NextRequest) {
       query = query.eq("supervisor_id", user.id)
     }
 
+    if (targetDate) {
+      const dateParts = [
+        `loading_date.eq.${targetDate}`,
+        includeOpen ? `status.in.(planned,in_progress,on_hold)` : null,
+        dateMatchedRunTaskIds.length > 0 ? `id.in.(${dateMatchedRunTaskIds.join(",")})` : null,
+      ].filter(Boolean)
+      query = query.or(dateParts.join(","))
+    } else if (dateFrom && dateTo) {
+      const rangeCond = `and(loading_date.gte.${dateFrom},loading_date.lte.${dateTo})`
+      const rangeParts = [
+        rangeCond,
+        dateMatchedRunTaskIds.length > 0 ? `id.in.(${dateMatchedRunTaskIds.join(",")})` : null,
+      ].filter(Boolean)
+      query = query.or(rangeParts.join(","))
+    }
+
     const { data, error } = await query
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json({ tasks: data ?? [] })
+    return NextResponse.json({ tasks: data ?? [], currentUserId: user.id })
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to fetch tasks" },

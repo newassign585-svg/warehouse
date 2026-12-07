@@ -107,9 +107,11 @@ export default function LoadingSupervisorDesktop({
       )
     : myLiveJobs
 
-  const allCompleted = simpleTasks.filter((t) => t.status === "completed")
+  const allCompleted = simpleTasks.filter(
+    (t) => t.hasLoadedContribution || (t.status === "completed" && !t.isHandedOver),
+  )
   const historyBaseTasks = simpleTasks.filter(
-    (t) => t.status === "completed" || t.isPartialContribution || t.status === "on_hold",
+    (t) => t.hasLoadedContribution || t.status === "on_hold" || (t.status === "completed" && !t.isHandedOver),
   )
   const searchFilteredHistory = q
     ? historyBaseTasks.filter(
@@ -130,8 +132,7 @@ export default function LoadingSupervisorDesktop({
   const readyCount = myLiveJobs.filter((j) => j.status === "planned").length
   const activeBaySet = new Set(myLiveJobs.filter((j) => j.status === "in_progress" && j.bay_number).map((j) => j.bay_number))
 
-  const totalDispatchedT = historyBaseTasks
-    .filter((t) => t.status === "completed" || t.isPartialContribution)
+  const totalDispatchedT = allCompleted
     .reduce((sum, t) => sum + (parseFloat((t.myWeight ?? t.weight) ?? "0") || 0), 0)
 
   const greeting = getISTGreeting(nowMs)
@@ -629,10 +630,13 @@ function CompletedTaskCard({ task }: { task: SimpleLoadingTaskSummary }) {
                       )}
                     </div>
                     <p className="text-xs text-gray-600 mt-0.5 truncate">
-                      {isPartial ? (
+                      {isPartial || isOnHold ? (
                         <>
-                          Yours: <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
-                          {task.weight ? ` · Total ${task.weight} T` : ""}
+                          {task.myQuantityByUnit.length > 0
+                            ? task.myQuantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(" · ")
+                            : "0 loaded"}
+                          {" · "}
+                          <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
                         </>
                       ) : (
                         <>

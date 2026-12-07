@@ -1108,6 +1108,7 @@ export interface SimpleLoadingTaskSummary {
   weight: string | null
   /** Supervisor's personal contributed weight in tonnes */
   myWeight: string | null
+  hasLoadedContribution: boolean
   isPartialContribution: boolean
   isHandedOver: boolean
   holdReason: string | null
@@ -1131,114 +1132,39 @@ export const fetchSimpleLoadingTasks = async (
   supervisorId?: number,
   targetDate?: string
 ): Promise<SimpleLoadingTaskSummary[]> => {
-  const supabase = createClientComponentClient<Database>()
+  let rowsData: Array<Record<string, unknown>> = []
+  let resolvedSupervisorId = supervisorId
 
-  // Collect task IDs where supervisor contributed runs or led a team session (so handed-over DOs stay visible!)
-  let contributedTaskIds: number[] = []
-  if (supervisorId) {
-    const [runsRes, sessRes] = await Promise.all([
-      supabase
-        .from("loading_task_product_runs")
-        .select("loading_task_id")
-        .eq("supervisor_id", supervisorId),
-      supabase
-        .from("loading_task_team_sessions")
-        .select("loading_task_id")
-        .eq("supervisor_id", supervisorId),
-    ])
-    const idSet = new Set<number>()
-    for (const r of runsRes.data ?? []) idSet.add(Number(r.loading_task_id))
-    for (const s of sessRes.data ?? []) idSet.add(Number(s.loading_task_id))
-    contributedTaskIds = Array.from(idSet)
-  }
-
-  let query = supabase
-    .from("loading_tasks")
-    .select(`
-      id,
-      do_id,
-      description,
-      bay_number,
-      planned_start_time,
-      planned_end_time,
-      started_at,
-      completed_at,
-      status,
-      task_type,
-      loading_date,
-      supervisor_id,
-      hold_reason,
-      held_at,
-      held_by,
-      handover_pending,
-      created_at,
-      do_master:do_id (
-        id,
-        do_number,
-        vehicle_no
-      ),
-      loading_task_products (
-        id,
-        planned_quantity,
-        actual_quantity,
-        status,
-        product:product_id ( name, unit, unit_weight )
-      ),
-      loading_task_product_runs (
-        id,
-        supervisor_id,
-        operational_date,
-        quantity_loaded,
-        status,
-        product:product_id ( unit, unit_weight )
-      ),
-      loading_task_submissions (
-        id,
-        submit_time,
-        remark,
-        loading_task_submission_products (
-          quantity,
-          product:product_id ( unit, unit_weight )
-        )
-      ),
-      loading_task_assignments (
-        loader_id,
-        status,
-        loaders:loader_id (
-          id,
-          name
-        )
-      )
-    `)
-
-  if (supervisorId) {
-    if (contributedTaskIds.length > 0) {
-      query = query.or(
-        `supervisor_id.eq.${supervisorId},held_by.eq.${supervisorId},id.in.(${contributedTaskIds.join(",")})`,
-      )
-    } else {
-      query = query.or(`supervisor_id.eq.${supervisorId},held_by.eq.${supervisorId}`)
+  // Fetch via server API route (uses service_role so new tables like product_runs & team_sessions bypass browser RLS)
+  if (typeof window !== "undefined") {
+    try {
+      const params = new URLSearchParams({
+        status: "planned,in_progress,on_hold,completed",
+        contributedByMe: "true",
+      })
+      if (targetDate) params.set("date", targetDate)
+      const res = await fetch(`/api/do-tasks?${params.toString()}`, { cache: "no-store" })
+      if (res.ok) {
+        const json = await res.json()
+        rowsData = (json.tasks as Array<Record<string, unknown>>) ?? []
+        if (!resolvedSupervisorId && json.currentUserId) {
+          resolvedSupervisorId = Number(json.currentUserId)
+        }
+      }
+    } catch (err) {
+      console.error("Failed fetching /api/do-tasks for supervisor history:", err)
     }
   }
 
-  if (targetDate) {
-    // Include tasks for targetDate OR active/on_hold/planned tasks so supervisors never lose active/held DOs
-    query = query.or(`loading_date.eq.${targetDate},status.in.(planned,in_progress,on_hold)`)
-  }
-
-  const { data, error } = await query.order("created_at", { ascending: false })
-
-  if (error) {
-    console.error("Error fetching simple loading tasks:", error)
-    return []
-  }
+  const data = rowsData
+  const effSupervisorId = resolvedSupervisorId
 
   return (data || []).map((task) => {
     const tRec = task as unknown as Record<string, unknown>
     const doRaw = tRec.do_master
     const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; vehicle_no?: string } | null
 
-    const submission = (task.loading_task_submissions as unknown as {
+    const submission = (tRec.loading_task_submissions as unknown as {
       id: number
       submit_time: string
       remark: string | null
@@ -1259,11 +1185,32 @@ export const fetchSimpleLoadingTasks = async (
     const taskRuns = (tRec.loading_task_product_runs as Array<{
       id: number
       supervisor_id: number
+      product_id: number
       operational_date: string | null
       quantity_loaded: number
+      started_at: string | null
+      ended_at: string | null
       status: string
-      product: { unit?: string | null; unit_weight?: number | null } | Array<{ unit?: string | null; unit_weight?: number | null }> | null
     }> | null) ?? []
+
+    const taskSessions = (tRec.loading_task_team_sessions as Array<{
+      id: number
+      supervisor_id: number
+      loader_ids: number[] | null
+      loader_names: string[] | null
+      started_at: string | null
+      ended_at: string | null
+    }> | null) ?? []
+
+    // Map product_id -> { unit, unit_weight } from taskProducts for fast lookup on runs
+    const productMetaById = new Map<number, { unit: string | null; unit_weight: number | null }>()
+    for (const tp of taskProducts as Array<{ product_id?: number; product?: unknown }>) {
+      const pid = Number(tp.product_id)
+      const pObj = Array.isArray(tp.product) ? tp.product[0] : (tp.product as { unit?: string | null; unit_weight?: number | null } | null)
+      if (pid && pObj) {
+        productMetaById.set(pid, { unit: pObj.unit ?? null, unit_weight: pObj.unit_weight ?? null })
+      }
+    }
 
     // Derive status cleanly
     const rawStatus = tRec.status as string | undefined
@@ -1278,19 +1225,37 @@ export const fetchSimpleLoadingTasks = async (
               ? "planned"
               : "completed"
 
-    // Parse loaders
+    // Parse loaders strictly from this supervisor's own sessions when sessions exist (keeps transferred teammates private)
     const loaders: { name: string; id: number }[] = []
-    const assignments = task.loading_task_assignments as unknown as {
-      loader_id: number
-      status: string
-      loaders: { id: number; name: string } | { id: number; name: string }[] | null
-    }[] | null
-    if (assignments) {
-      assignments.forEach((a) => {
-        if (!a.loaders) return
-        const loader = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
-        if (loader) loaders.push({ id: loader.id, name: loader.name })
-      })
+    const mySessions = effSupervisorId
+      ? taskSessions.filter((s) => Number(s.supervisor_id) === effSupervisorId)
+      : []
+
+    if (effSupervisorId && mySessions.length > 0) {
+      const seenLoader = new Set<number>()
+      for (const s of mySessions) {
+        const lids = Array.isArray(s.loader_ids) ? s.loader_ids : []
+        const lnames = Array.isArray(s.loader_names) ? s.loader_names : []
+        lids.forEach((lid, idx) => {
+          const numId = Number(lid)
+          if (!numId || seenLoader.has(numId)) return
+          seenLoader.add(numId)
+          loaders.push({ id: numId, name: String(lnames[idx] ?? `Loader #${numId}`) })
+        })
+      }
+    } else {
+      const assignments = tRec.loading_task_assignments as unknown as {
+        loader_id: number
+        status: string
+        loaders: { id: number; name: string } | { id: number; name: string }[] | null
+      }[] | null
+      if (assignments) {
+        assignments.forEach((a) => {
+          if (!a.loaders) return
+          const loader = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+          if (loader) loaders.push({ id: loader.id, name: loader.name })
+        })
+      }
     }
 
     // Build total DO quantity grouped by unit
@@ -1319,25 +1284,32 @@ export const fetchSimpleLoadingTasks = async (
       quantityByUnit.push({ unit: u, qty })
     }
 
-    // Build this supervisor's personal contributed quantity & weight from runs (fallback to total for legacy tasks)
+    // Build this supervisor's personal contributed quantity & weight from runs
     const closedRuns = taskRuns.filter((r) => r.status === "closed")
-    const myRuns = supervisorId ? closedRuns.filter((r) => Number(r.supervisor_id) === supervisorId) : []
-    const hasOtherSupervisorRuns = supervisorId
-      ? closedRuns.some((r) => Number(r.supervisor_id) !== supervisorId)
+    const myAllRuns = effSupervisorId ? closedRuns.filter((r) => Number(r.supervisor_id) === effSupervisorId) : []
+    const myRuns = targetDate
+      ? myAllRuns.filter((r) => !r.operational_date || r.operational_date === targetDate)
+      : myAllRuns
+    const hasOtherSupervisorRuns = effSupervisorId
+      ? closedRuns.some((r) => Number(r.supervisor_id) !== effSupervisorId)
       : false
-    const isHandedOver = Boolean(supervisorId && Number(tRec.supervisor_id) !== supervisorId)
+    const hasOtherSupervisorSessions = effSupervisorId
+      ? taskSessions.some((s) => Number(s.supervisor_id) !== effSupervisorId)
+      : false
+    const isHandedOver = Boolean(effSupervisorId && Number(tRec.supervisor_id) !== effSupervisorId)
 
     let myWeightKg = 0
     const myUnitMap = new Map<string, number>()
-    if (closedRuns.length > 0 && supervisorId) {
+    if (closedRuns.length > 0 || status !== "completed") {
       for (const r of myRuns) {
-        const prod = Array.isArray(r.product) ? r.product[0] : r.product
+        const prod = productMetaById.get(Number(r.product_id))
         const u = (prod?.unit ?? "").toUpperCase() || "UNITS"
         const q = Number(r.quantity_loaded) || 0
         myUnitMap.set(u, (myUnitMap.get(u) ?? 0) + q)
         myWeightKg += q * (Number(prod?.unit_weight) || 0)
       }
-    } else {
+    } else if (!isHandedOver) {
+      // Legacy completed task created before runs tracking
       for (const [u, q] of unitMap) myUnitMap.set(u, q)
       myWeightKg = computedWeightKg
     }
@@ -1354,14 +1326,20 @@ export const fetchSimpleLoadingTasks = async (
       if (wMatch) weight = wMatch[1]
     }
     const myWeight: string | null =
-      closedRuns.length > 0 && supervisorId
+      closedRuns.length > 0 || status !== "completed"
         ? (myWeightKg / 1000).toFixed(2)
         : weight
+
+    const hasLoadedContribution =
+      myRuns.some((r) => (Number(r.quantity_loaded) || 0) > 0) ||
+      (closedRuns.length === 0 && status === "completed" && !isHandedOver)
 
     const isPartialContribution =
       isHandedOver ||
       hasOtherSupervisorRuns ||
-      taskProducts.some((tp) => tp.status === "partial")
+      hasOtherSupervisorSessions ||
+      taskProducts.some((tp) => tp.status === "partial") ||
+      (status !== "completed" && myRuns.some((r) => (Number(r.quantity_loaded) || 0) > 0))
 
     const rawDesc = tRec.description as string | null
     const isUnloading =
@@ -1373,10 +1351,30 @@ export const fetchSimpleLoadingTasks = async (
 
     const createdAt = tRec.created_at as string | null
     const startedAt = (tRec.started_at as string | null) ?? null
-    const startISO = (task.planned_start_time as string | null) || startedAt
-    const endISO = (submission?.submit_time || (tRec.completed_at as string | null) || (task.planned_end_time as string | null))
+
+    // Scope Start/End/Duration strictly to this supervisor's runs when multi-contributor runs exist
+    const myRunStarts = myRuns.map((r) => r.started_at).filter(Boolean) as string[]
+    const myRunEnds = myRuns.map((r) => r.ended_at).filter(Boolean) as string[]
+    const startISO =
+      closedRuns.length > 0 && myRunStarts.length > 0
+        ? myRunStarts[0]
+        : (tRec.planned_start_time as string | null) || startedAt
+    const endISO =
+      closedRuns.length > 0 && myRunEnds.length > 0
+        ? myRunEnds[myRunEnds.length - 1]
+        : (submission?.submit_time || (tRec.completed_at as string | null) || (tRec.planned_end_time as string | null))
+
     let duration = "N/A"
-    if (startISO && endISO) {
+    if (closedRuns.length > 0 && myRuns.length > 0) {
+      let totalRunMs = 0
+      for (const r of myRuns) {
+        if (!r.started_at || !r.ended_at) continue
+        const sMs = new Date(r.started_at.includes("+") || r.started_at.endsWith("Z") ? r.started_at : `${r.started_at}Z`).getTime()
+        const eMs = new Date(r.ended_at.includes("+") || r.ended_at.endsWith("Z") ? r.ended_at : `${r.ended_at}Z`).getTime()
+        if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs >= sMs) totalRunMs += eMs - sMs
+      }
+      duration = formatDuration(Math.round(totalRunMs / 60000))
+    } else if (startISO && endISO) {
       const sIso = startISO.includes("+") || startISO.endsWith("Z") ? startISO : `${startISO}+05:30`
       const eIso = endISO.includes("+") || endISO.endsWith("Z") ? endISO : `${endISO}Z`
       const mins = Math.round((new Date(eIso).getTime() - new Date(sIso).getTime()) / 60000)
@@ -1390,7 +1388,7 @@ export const fetchSimpleLoadingTasks = async (
     })
 
     return {
-      id: task.id,
+      id: Number(tRec.id),
       do_number: doObj?.do_number ?? null,
       bay_number: (tRec.bay_number as string | null) ?? null,
       status,
@@ -1401,6 +1399,7 @@ export const fetchSimpleLoadingTasks = async (
       myQuantityByUnit,
       weight,
       myWeight,
+      hasLoadedContribution,
       isPartialContribution,
       isHandedOver,
       holdReason: (tRec.hold_reason as string | null) ?? null,
@@ -1411,9 +1410,9 @@ export const fetchSimpleLoadingTasks = async (
       start_time: startISO,
       end_time: endISO,
       duration,
-      supervisor_id: task.supervisor_id as number | null,
+      supervisor_id: tRec.supervisor_id as number | null,
       loaders,
-      loading_date: task.loading_date as string | null,
+      loading_date: tRec.loading_date as string | null,
       active_product_name: activeProdObj?.name ?? null,
       products_count: taskProducts.length,
       products_done_count: taskProducts.filter((tp) => tp.status === "completed").length,

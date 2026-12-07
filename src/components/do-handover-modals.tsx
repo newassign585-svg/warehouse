@@ -284,13 +284,13 @@ export function DoTransferModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900">
             <ArrowRightLeft className="h-5 w-5 text-indigo-600" />
-            Transfer Shift / Handover DO
+            Transfer DO / Handover
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 text-xs">
           <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-indigo-950">
-            Your shift&apos;s loaded quantities and team will be permanently credited to you. The next supervisor will pick their own Loaders &amp; BOPT team to continue.
+            Your loaded quantities and team so far will be permanently credited to you. The next supervisor will pick their own Loaders &amp; BOPT team to continue.
           </div>
 
           {activeProduct && (
@@ -451,11 +451,11 @@ export function DoResumeTeamCard({
       return
     }
     if (selectedLoaderIds.length === 0) {
-      toast.error("Select at least 1 Loader for your shift")
+      toast.error("Select at least 1 Loader for your team")
       return
     }
     if (selectedBoptIds.length === 0) {
-      toast.error("Select at least 1 BOPT operator for your shift")
+      toast.error("Select at least 1 BOPT operator for your team")
       return
     }
 
@@ -516,7 +516,7 @@ export function DoResumeTeamCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <Badge className={mode === "unhold" ? "bg-rose-600 text-white" : "bg-indigo-600 text-white"}>
-            {mode === "unhold" ? "On Hold — Ready to Resume" : "Shift Handover — Setup Team"}
+            {mode === "unhold" ? "On Hold — Ready to Resume" : "DO Handover — Setup Team"}
           </Badge>
           <h3 className="text-sm font-bold text-gray-900 mt-1.5">
             {mode === "unhold"
@@ -529,7 +529,7 @@ export function DoResumeTeamCard({
         </div>
       </div>
 
-      {/* Previous Shift Teams & Progress Summary */}
+      {/* Previous Attempts & Teams Summary */}
       {(task.team_sessions.length > 0 || task.product_runs.length > 0) && (
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
           <p className="font-bold text-slate-700 text-[11px] uppercase tracking-wide">
@@ -539,7 +539,7 @@ export function DoResumeTeamCard({
             <div key={sess.id} className="bg-white border border-slate-200 rounded-lg px-2.5 py-2 space-y-0.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-bold text-slate-800">
-                  Shift #{i + 1}: {sess.supervisor_name || "Supervisor"}
+                  Attempt #{i + 1}: {sess.supervisor_name || "Supervisor"}
                 </span>
                 <span className="text-slate-500">
                   Bay {sess.bay_number || "—"} · {formatShortTimeIST(sess.started_at)}
@@ -735,7 +735,7 @@ export function DoResumeTeamCard({
             ) : mode === "unhold" ? (
               <><Play className="h-4 w-4 mr-2 fill-current" /> Unhold &amp; Resume on Bay {bayNumber || "—"}</>
             ) : (
-              <><UserCheck className="h-4 w-4 mr-2" /> Confirm Team &amp; Start Shift</>
+              <><UserCheck className="h-4 w-4 mr-2" /> Confirm Team &amp; Resume</>
             )}
           </Button>
         </div>

@@ -534,7 +534,7 @@ function LoadingDashboardContent() {
       : tasks
 
     const historyBaseTasks = filtered.filter(
-      (t) => t.status === "completed" || t.isPartialContribution || t.status === "on_hold",
+      (t) => t.hasLoadedContribution || t.status === "on_hold" || (t.status === "completed" && !t.isHandedOver),
     )
     const completedTasks = historyBaseTasks.filter((t) => {
       if (historyFilter === "partial") return t.isPartialContribution
@@ -544,7 +544,7 @@ function LoadingDashboardContent() {
     })
 
     const totalDispatchedT = tasks
-      .filter((t) => t.status === "completed" || t.isPartialContribution)
+      .filter((t) => t.hasLoadedContribution || (t.status === "completed" && !t.isHandedOver))
       .reduce((sum, t) => sum + (parseFloat((t.myWeight ?? t.weight) ?? "0") || 0), 0)
 
     const liveJobsFiltered = q
@@ -856,10 +856,13 @@ function LoadingDashboardContent() {
                                   )}
                                 </div>
                                 <p className="text-xs text-gray-600 mt-0.5">
-                                  {isPartial ? (
+                                  {isPartial || isOnHold ? (
                                     <>
-                                      Yours: <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
-                                      {task.weight ? ` · DO Total: ${task.weight} T` : ""}
+                                      {task.myQuantityByUnit.length > 0
+                                        ? task.myQuantityByUnit.map(({ qty, unit }) => `${qty} ${unit}`).join(" · ")
+                                        : "0 loaded"}
+                                      {" · "}
+                                      <strong className="text-amber-900">{task.myWeight ?? "0.00"} T</strong>
                                     </>
                                   ) : (
                                     <>

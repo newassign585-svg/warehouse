@@ -168,88 +168,69 @@ async function fetchLoadingSupervisorPerformance(
 ): Promise<PerformanceData> {
   const { start, end } = getDateRange(mode)
 
-  const [{ data: runsData, error: runsErr }, { data: tasks, error }] = await Promise.all([
-    supabaseAnon
-      .from("loading_task_product_runs")
-      .select(`
-        id,
-        loading_task_id,
-        operational_date,
-        quantity_loaded,
-        status,
-        product:product_id (unit_weight),
-        loading_tasks:loading_task_id ( status )
-      `)
-      .eq("supervisor_id", dbUserId)
-      .eq("status", "closed")
-      .gte("operational_date", start)
-      .lte("operational_date", end),
-    supabaseAnon
-      .from("loading_tasks")
-      .select(`
-        id,
-        status,
-        is_active,
-        loading_date,
-        created_at,
-        loading_task_submissions (
-          loading_task_submission_products (
-            quantity,
-            product:product_id (unit_weight)
-          )
-        ),
-        do_master:do_id (
-          do_master_products (
-            quantity,
-            product:product_id (unit_weight)
-          )
-        )
-      `)
-      .eq("supervisor_id", dbUserId)
-      .gte("loading_date", start)
-      .lte("loading_date", end)
-      .order("loading_date", { ascending: true }),
-  ])
-
-  if (error) throw error
-  if (runsErr) throw runsErr
-
-  const runTaskIds = new Set<number>()
-  for (const r of ((runsData as any[]) || [])) {
-    runTaskIds.add(Number(r.loading_task_id))
-  }
+  const apiParams = new URLSearchParams({
+    status: "planned,in_progress,on_hold,completed",
+    contributedByMe: "true",
+    includeOpen: "false",
+    dateFrom: start,
+    dateTo: end,
+  })
+  const res = await fetch(`/api/do-tasks?${apiParams.toString()}`, { cache: "no-store" })
+  if (!res.ok) throw new Error("Failed to load performance data")
+  const json = await res.json()
+  const apiTasks = (json.tasks as any[]) || []
 
   let total = 0, completed = 0, pending = 0, inProgress = 0
   let totalTonnage = 0, completedTonnage = 0
   const dailyMap: Record<string, DailyStats> = {}
 
-  // 1. Attribute exact tonnage per supervisor from closed runs (multi-shift accurate)
-  const taskSeenFromRuns = new Set<string>()
-  for (const r of ((runsData as any[]) || [])) {
-    const prod = Array.isArray(r.product) ? r.product[0] : r.product
-    const ton = (Number(r.quantity_loaded) || 0) * ((Number(prod?.unit_weight) || 0) / 1000)
-    const dateKey = String(r.operational_date || start)
-    if (!dailyMap[dateKey]) {
-      dailyMap[dateKey] = { date: dateKey, total: 0, completed: 0, pending: 0, inProgress: 0, totalTonnage: 0, completedTonnage: 0 }
-    }
-    completedTonnage += ton
-    totalTonnage += ton
-    dailyMap[dateKey].completedTonnage += ton
-    dailyMap[dateKey].totalTonnage += ton
+  for (const task of apiTasks) {
+    const allRuns: any[] = task.loading_task_product_runs || []
+    const closedRuns = allRuns.filter((r) => r.status === "closed")
 
-    const dedupKey = `${r.loading_task_id}:${dateKey}`
-    if (!taskSeenFromRuns.has(dedupKey)) {
-      taskSeenFromRuns.add(dedupKey)
-      total++
-      completed++
-      dailyMap[dateKey].total++
-      dailyMap[dateKey].completed++
-    }
-  }
+    if (closedRuns.length > 0) {
+      const myRuns = closedRuns.filter(
+        (r) =>
+          Number(r.supervisor_id) === dbUserId &&
+          (!r.operational_date || (r.operational_date >= start && r.operational_date <= end)),
+      )
+      if (myRuns.length === 0) continue
 
-  // 2. Include owned tasks not yet represented in closed runs (legacy tasks, planned, on_hold, or active)
-  for (const task of ((tasks as any[]) || [])) {
-    if (runTaskIds.has(Number(task.id))) continue
+      const taskProducts: any[] = task.loading_task_products || []
+      const unitWeightByProduct = new Map<number, number>()
+      for (const tp of taskProducts) {
+        const prod = Array.isArray(tp.product) ? tp.product[0] : tp.product
+        unitWeightByProduct.set(Number(tp.product_id), Number(prod?.unit_weight) || 0)
+      }
+
+      const seenDate = new Set<string>()
+      for (const r of myRuns) {
+        const qty = Number(r.quantity_loaded) || 0
+        if (qty <= 0) continue
+        const uw = unitWeightByProduct.get(Number(r.product_id)) ?? 0
+        const ton = qty * (uw / 1000)
+        const dateKey = String(r.operational_date || start)
+        if (!dailyMap[dateKey]) {
+          dailyMap[dateKey] = { date: dateKey, total: 0, completed: 0, pending: 0, inProgress: 0, totalTonnage: 0, completedTonnage: 0 }
+        }
+        completedTonnage += ton
+        totalTonnage += ton
+        dailyMap[dateKey].completedTonnage += ton
+        dailyMap[dateKey].totalTonnage += ton
+
+        if (!seenDate.has(dateKey)) {
+          seenDate.add(dateKey)
+          total++
+          completed++
+          dailyMap[dateKey].total++
+          dailyMap[dateKey].completed++
+        }
+      }
+      continue
+    }
+
+    // Legacy tasks (or owned unstarted/active tasks without closed runs)
+    if (Number(task.supervisor_id) !== dbUserId) continue
     total++
     const status: "completed" | "in-progress" | "pending" =
       task.status === "completed" || task.is_active === false
@@ -262,10 +243,10 @@ async function fetchLoadingSupervisorPerformance(
     else if (status === "in-progress") inProgress++
     else pending++
 
-    const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : task.do_master
-    const plannedTonnage = ((doMaster?.do_master_products as any[]) || []).reduce((sum: number, p: any) => {
+    const taskProducts: any[] = task.loading_task_products || []
+    const plannedTonnage = taskProducts.reduce((sum: number, p: any) => {
       const product = Array.isArray(p.product) ? p.product[0] : p.product
-      return sum + (p.quantity || 0) * ((product?.unit_weight || 0) / 1000)
+      return sum + (Number(p.planned_quantity) || 0) * ((Number(product?.unit_weight) || 0) / 1000)
     }, 0)
     totalTonnage += plannedTonnage
 
@@ -275,7 +256,7 @@ async function fetchLoadingSupervisorPerformance(
       if (subs.length > 0) {
         taskCompletedTonnage = ((subs[0].loading_task_submission_products as any[]) || []).reduce((sum: number, p: any) => {
           const product = Array.isArray(p.product) ? p.product[0] : p.product
-          return sum + (p.quantity || 0) * ((product?.unit_weight || 0) / 1000)
+          return sum + (Number(p.quantity) || 0) * ((Number(product?.unit_weight) || 0) / 1000)
         }, 0)
       } else {
         taskCompletedTonnage = plannedTonnage
