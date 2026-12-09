@@ -68,8 +68,6 @@ function TaskLiveContent() {
   const [qtyInputs, setQtyInputs] = useState<Record<number, string>>({})
   const [holdModalOpen, setHoldModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
-  const [partialStopItemId, setPartialStopItemId] = useState<number | null>(null)
-  const [partialStopQty, setPartialStopQty] = useState("")
   const firstQtyInputRef = useRef<HTMLInputElement | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -226,33 +224,6 @@ function TaskLiveContent() {
     }
   }
 
-  const handlePartialStopProduct = async (itemId: number, productName: string) => {
-    if (!task) return
-    const qtyNum = Number(partialStopQty)
-    if (partialStopQty.trim() === "" || !Number.isFinite(qtyNum) || qtyNum < 0) {
-      toast.error("Enter a valid loaded quantity (>= 0) for this partial run")
-      return
-    }
-    setBusyAction(`partial-${itemId}`)
-    try {
-      const res = await fetch(`/api/do-tasks/${task.id}/products/${itemId}/end`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "partial", actualQuantity: qtyNum }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Could not save partial stop")
-      toast.success(`Saved ${qtyNum} for ${productName} (${data.remainingQty} remaining)`)
-      setPartialStopItemId(null)
-      setPartialStopQty("")
-      await fetchAllData(String(task.id), true)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to stop product partially")
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
   const handleConfirmSubmit = async () => {
     if (!task) return
     const loadedQuantities: Array<{ id: number; actualQuantity: number }> = []
@@ -321,6 +292,69 @@ function TaskLiveContent() {
   }, 0)
 
   const isHeldOrHandover = Boolean(task && (task.status === "on_hold" || task.handover_pending))
+
+  const renderBottomActionsCard = () => {
+    if (!task) return null
+    if (task.status === "completed") {
+      return (
+        <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
+          <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
+          <p className="text-sm font-bold text-green-900">DO Completed</p>
+          <Link href="/dashboard">
+            <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
+              Return to Home
+            </Button>
+          </Link>
+        </div>
+      )
+    }
+    return (
+      <div className="bg-white border border-gray-200 rounded-xl p-3.5 md:p-4 space-y-2.5 shadow-sm">
+        <div className="flex items-center justify-between text-xs">
+          <span className="flex items-center gap-1.5 text-gray-600 font-medium">
+            <Package className="h-3.5 w-3.5 text-gray-400" />
+            Total Loaded Weight
+          </span>
+          <span className="font-bold text-gray-900">
+            {totalLoadedWeightT.toFixed(2)} T / {totalPlannedWeightT.toFixed(2)} T
+          </span>
+        </div>
+        <Button
+          type="button"
+          onClick={() => setStep("review")}
+          disabled={!allProductsDone || busyAction !== null}
+          className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-xl disabled:opacity-50"
+        >
+          <span>Next: Review Dispatch Order</span>
+          <ArrowRight className="h-4 w-4 ml-2" />
+        </Button>
+        <div className="pt-1 border-t border-gray-100 flex items-center gap-2">
+          {task.status !== "on_hold" && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHoldModalOpen(true)}
+              disabled={busyAction !== null}
+              className="flex-1 h-9 text-xs font-semibold border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl"
+            >
+              <PauseCircle className="h-3.5 w-3.5 mr-1.5" />
+              Put on Hold
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setTransferModalOpen(true)}
+            disabled={busyAction !== null}
+            className="flex-1 h-9 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl"
+          >
+            <ArrowRightLeft className="h-3.5 w-3.5 mr-1.5" />
+            Transfer DO
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   const loaderNames = (task?.loading_task_assignments ?? []).map((a) => a.loaders?.name).filter(Boolean).join(", ")
   const boptNames = (task?.loading_task_bopt_assignments ?? []).map((b) => b.bopts?.name).filter(Boolean).join(", ")
@@ -497,36 +531,6 @@ function TaskLiveContent() {
                       </div>
                     </div>
                   </div>
-
-                  {/* Hold / Transfer Action Row (Available on unfinished DOs) */}
-                  {task.status !== "completed" && (
-                    <div className="px-3.5 py-2 bg-gray-50/80 border-t border-gray-100 flex items-center gap-2">
-                      {task.status !== "on_hold" && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setHoldModalOpen(true)}
-                          disabled={busyAction !== null}
-                          className="flex-1 h-8 text-xs font-semibold border-rose-200 text-rose-700 hover:bg-rose-50 rounded-lg"
-                        >
-                          <PauseCircle className="h-3.5 w-3.5 mr-1.5" />
-                          Put on Hold
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setTransferModalOpen(true)}
-                        disabled={busyAction !== null}
-                        className="flex-1 h-8 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-lg"
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5 mr-1.5" />
-                        Transfer DO
-                      </Button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Unhold OR Handover Team Setup Card */}
@@ -579,40 +583,9 @@ function TaskLiveContent() {
                   </div>
                 )}
 
-                {/* Desktop Total Weight & Next Step CTA (shown in left panel on lg+) */}
+                {/* Desktop Total Weight, Next Step & Hold/Transfer CTA (shown in left panel on lg+) */}
                 <div className="hidden lg:block">
-                  {task.status !== "completed" ? (
-                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3 shadow-sm">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-1.5 text-gray-600 font-medium">
-                          <Package className="h-3.5 w-3.5 text-gray-400" />
-                          Total Loaded Weight
-                        </span>
-                        <span className="font-bold text-gray-900">
-                          {totalLoadedWeightT.toFixed(2)} T / {totalPlannedWeightT.toFixed(2)} T
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        onClick={() => setStep("review")}
-                        disabled={!allProductsDone || busyAction !== null}
-                        className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-xl disabled:opacity-50"
-                      >
-                        <span>Next: Review Dispatch Order</span>
-                        <ArrowRight className="h-4 w-4 ml-2" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
-                      <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
-                      <p className="text-sm font-bold text-green-900">DO Completed</p>
-                      <Link href="/dashboard">
-                        <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                          Return to Home
-                        </Button>
-                      </Link>
-                    </div>
-                  )}
+                  {renderBottomActionsCard()}
                 </div>
                 </div>
 
@@ -761,7 +734,7 @@ function TaskLiveContent() {
                           </div>
                         )}
 
-                        {/* In Progress Row Footer + Stop / Partial Stop Buttons */}
+                        {/* In Progress Row Footer + Stop Button */}
                         {isItemActive && (
                           <div className="mt-2.5 pt-2 border-t border-purple-100 space-y-2.5">
                             <div className="flex items-center justify-between text-xs text-gray-700">
@@ -773,63 +746,18 @@ function TaskLiveContent() {
                                 {formatDurationMinutes(item.started_at, null, nowMs)}
                               </span>
                             </div>
-                            {partialStopItemId === item.id ? (
-                              <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-2">
-                                <label className="block text-[11px] font-semibold text-amber-900">
-                                  Qty loaded in this run (out of {remainingQty} remaining):
-                                </label>
-                                <div className="flex gap-2">
-                                  <Input
-                                    type="number"
-                                    min="0"
-                                    placeholder={`e.g. ${Math.floor(remainingQty / 2) || 10}`}
-                                    value={partialStopQty}
-                                    onChange={(e) => setPartialStopQty(e.target.value)}
-                                    className="h-9 bg-white text-xs font-bold"
-                                  />
-                                  <Button
-                                    type="button"
-                                    onClick={() => handlePartialStopProduct(item.id, pName)}
-                                    disabled={busyAction !== null}
-                                    className="h-9 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3"
-                                  >
-                                    {busyAction === `partial-${item.id}` ? "Saving…" : "Save Partial"}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={() => { setPartialStopItemId(null); setPartialStopQty("") }}
-                                    className="h-9 text-xs px-2"
-                                  >
-                                    Cancel
-                                  </Button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="flex gap-2">
-                                <Button
-                                  type="button"
-                                  onClick={() => handleStopProduct(item.id, pName)}
-                                  disabled={busyAction !== null}
-                                  className="flex-1 h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
-                                >
-                                  {busyAction === `end-${item.id}` ? (
-                                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Stopping…</>
-                                  ) : (
-                                    <><Square className="h-4 w-4 mr-2 fill-current" /> Complete {opVerb}</>
-                                  )}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  onClick={() => { setPartialStopItemId(item.id); setPartialStopQty("") }}
-                                  disabled={busyAction !== null}
-                                  className="h-10 px-3 border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold rounded-xl"
-                                >
-                                  Partial Stop
-                                </Button>
-                              </div>
-                            )}
+                            <Button
+                              type="button"
+                              onClick={() => handleStopProduct(item.id, pName)}
+                              disabled={busyAction !== null}
+                              className="w-full h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
+                            >
+                              {busyAction === `end-${item.id}` ? (
+                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Stopping…</>
+                              ) : (
+                                <><Square className="h-4 w-4 mr-2 fill-current" /> Stop {opVerb}</>
+                              )}
+                            </Button>
                           </div>
                         )}
 
@@ -867,40 +795,9 @@ function TaskLiveContent() {
                   })}
                 </div>
 
-                {/* Mobile Bottom Total Weight & Next Step CTA */}
+                {/* Mobile Bottom Total Weight, Next Step & Hold/Transfer CTA */}
                 <div className="lg:hidden">
-                {task.status !== "completed" ? (
-                  <div className="bg-white border border-gray-200 rounded-xl p-3.5 space-y-2.5 shadow-sm">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5 text-gray-600 font-medium">
-                        <Package className="h-3.5 w-3.5 text-gray-400" />
-                        Total Loaded Weight
-                      </span>
-                      <span className="font-bold text-gray-900">
-                        {totalLoadedWeightT.toFixed(2)} T / {totalPlannedWeightT.toFixed(2)} T
-                      </span>
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={() => setStep("review")}
-                      disabled={!allProductsDone || busyAction !== null}
-                      className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-xl disabled:opacity-50"
-                    >
-                      <span>Next: Review Dispatch Order</span>
-                      <ArrowRight className="h-4 w-4 ml-2" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center space-y-2">
-                    <CheckCircle className="h-7 w-7 text-green-600 mx-auto" />
-                    <p className="text-sm font-bold text-green-900">DO Completed</p>
-                    <Link href="/dashboard">
-                      <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                        Return to Home
-                      </Button>
-                    </Link>
-                  </div>
-                )}
+                  {renderBottomActionsCard()}
                 </div>
                 </div>
               </div>
