@@ -168,6 +168,8 @@ export async function POST(req: NextRequest) {
     const clientId = body.clientId ? Number(body.clientId) : null
     const transporterId = body.transporterId ? Number(body.transporterId) : null
     const shiftId = body.shiftId ? Number(body.shiftId) : null
+    const requestedSupervisorId = body.supervisorId ? Number(body.supervisorId) : null
+    const isPrivileged = user.role === "admin" || user.role === "warehouse_incharge"
     const productsInput: CreateDoTaskProductInput[] = Array.isArray(body.products) ? body.products : []
     const loaderIds: number[] = Array.isArray(body.loaderIds)
       ? Array.from(new Set(body.loaderIds.map(Number).filter((n: number) => n > 0)))
@@ -186,12 +188,34 @@ export async function POST(req: NextRequest) {
     if (!bayNumber) {
       return NextResponse.json({ error: "Bay number is required" }, { status: 400 })
     }
-    if (loaderIds.length === 0) {
-      return NextResponse.json({ error: "Select at least one loader" }, { status: 400 })
+
+    if (user.role === "admin" && !requestedSupervisorId) {
+      return NextResponse.json({ error: "Please select a supervisor to assign this DO" }, { status: 400 })
     }
-    if (boptIds.length === 0) {
-      return NextResponse.json({ error: "Select at least one BOPT operator" }, { status: 400 })
+
+    let assignedSupervisorId = user.id
+    if (isPrivileged && requestedSupervisorId) {
+      const { data: supRow, error: supErr } = await adminClient
+        .from("users")
+        .select("id, is_active")
+        .eq("id", requestedSupervisorId)
+        .single()
+      if (supErr || !supRow || supRow.is_active === false) {
+        return NextResponse.json({ error: "Selected supervisor is invalid or inactive" }, { status: 400 })
+      }
+      assignedSupervisorId = Number(supRow.id)
     }
+
+    if (!isPrivileged) {
+      if (loaderIds.length === 0) {
+        return NextResponse.json({ error: "Select at least one loader" }, { status: 400 })
+      }
+      if (boptIds.length === 0) {
+        return NextResponse.json({ error: "Select at least one BOPT operator" }, { status: 400 })
+      }
+    }
+
+    const needsTeamOnStart = loaderIds.length === 0 || boptIds.length === 0
 
     const validProducts = productsInput
       .map((p) => ({
@@ -290,13 +314,14 @@ export async function POST(req: NextRequest) {
       .insert([
         {
           do_id: createdDoId,
-          supervisor_id: user.id,
+          supervisor_id: assignedSupervisorId,
           loading_date: now.operationalDate,
           bay_number: bayNumber,
           description,
           task_type: taskType,
           status: "planned",
           is_active: false,
+          handover_pending: needsTeamOnStart,
           planned_start_time: null,
           planned_end_time: null,
           started_at: null,
@@ -332,23 +357,27 @@ export async function POST(req: NextRequest) {
       throw new Error(`Failed to initialize product tracking rows: ${ltpErr.message}`)
     }
 
-    // 5. Create initial team session snapshot & active loader/BOPT assignments
-    const sessionId = await createTeamSessionAndSyncAssignments(adminClient, {
-      taskId: createdTaskId,
-      supervisorId: user.id,
-      bayNumber,
-      sessionType: "initial",
-      loaderIds,
-      boptIds,
-      lockLoaders: false,
-      nowUtcIso: now.utcIso,
-    })
+    // 5. Create initial team session snapshot & active loader/BOPT assignments (if team provided)
+    const sessionId =
+      loaderIds.length > 0 || boptIds.length > 0
+        ? await createTeamSessionAndSyncAssignments(adminClient, {
+            taskId: createdTaskId,
+            supervisorId: assignedSupervisorId,
+            bayNumber,
+            sessionType: "initial",
+            loaderIds,
+            boptIds,
+            lockLoaders: false,
+            nowUtcIso: now.utcIso,
+          })
+        : null
 
     // 6. Log lifecycle creation event
     await recordTaskEvent(adminClient, {
       loadingTaskId: createdTaskId,
       eventType: "created",
       actorId: user.id,
+      toSupervisorId: assignedSupervisorId !== user.id ? assignedSupervisorId : null,
       teamSessionId: sessionId,
       bayNumber,
       metadata: {

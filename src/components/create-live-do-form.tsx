@@ -4,7 +4,7 @@ import type React from "react"
 import { useState, useEffect, useCallback } from "react"
 import {
   ArrowLeft, X, Plus, Users, Truck, Package, Trash2, MapPin, HardHat,
-  ChevronDown, ChevronUp, Search, Play,
+  ChevronDown, ChevronUp, Search, Play, UserCog,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -92,7 +92,7 @@ export default function CreateLiveDoForm({
 }: {
   initialTaskType: "loading" | "unloading"
 }) {
-  const { user, isLoading: authLoading } = useUser()
+  const { user, isAdmin, isLoading: authLoading } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
   const initialBayParam = searchParams.get("bay") ?? ""
@@ -107,6 +107,8 @@ export default function CreateLiveDoForm({
   const [vehicleError, setVehicleError] = useState("")
   const [bayNumber, setBayNumber] = useState(validInitialBay)
   const [busyBays, setBusyBays] = useState<Record<string, string>>({})
+  const [supervisors, setSupervisors] = useState<Array<{ id: number; name: string }>>([])
+  const [assignedSupervisorId, setAssignedSupervisorId] = useState("")
 
   // Products
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
@@ -152,7 +154,7 @@ export default function CreateLiveDoForm({
     setLoadersLoading(true)
     setBoptsLoading(true)
 
-    const [prodRes, loaderRes, boptRes, activeBayRes] = await Promise.all([
+    const [prodRes, loaderRes, boptRes, activeBayRes, optionsRes] = await Promise.all([
       supabase.from("product").select("product_code, name, unit, unit_weight").order("name"),
       supabase
         .from("loaders")
@@ -166,7 +168,17 @@ export default function CreateLiveDoForm({
         .from("loading_tasks")
         .select("bay_number, description, do_master:do_id ( vehicle_no )")
         .eq("status", "in_progress"),
+      fetch("/api/do-tasks/options").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ])
+
+    if (optionsRes?.supervisors) {
+      setSupervisors(
+        (optionsRes.supervisors as Array<{ id: number; name: string }>).map((s) => ({
+          id: Number(s.id),
+          name: String(s.name),
+        })),
+      )
+    }
 
     if (!prodRes.error && prodRes.data) {
       setProductOptions(
@@ -259,12 +271,13 @@ export default function CreateLiveDoForm({
     if (vErr) { setVehicleError(vErr); toast.error(`Invalid vehicle number: ${vErr}`); return }
 
     if (!bayNumber) { toast.error("Please select a bay"); return }
+    if (isAdmin && !assignedSupervisorId) { toast.error("Please assign a supervisor"); return }
 
     const validProducts = products.filter((p) => p.productCode && Number(p.quantity) > 0)
     if (validProducts.length === 0) { toast.error("Add at least one product with quantity"); return }
 
-    if (selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
-    if (selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
+    if (!isAdmin && selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
+    if (!isAdmin && selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
 
     setIsSubmitting(true)
     try {
@@ -280,6 +293,7 @@ export default function CreateLiveDoForm({
           vehicleNo: cleanVehicle,
           bayNumber,
           shiftId,
+          ...(isAdmin && assignedSupervisorId ? { supervisorId: Number(assignedSupervisorId) } : {}),
           products: validProducts.map((p) => ({
             productCode: p.productCode,
             quantity: Number(p.quantity),
@@ -294,10 +308,18 @@ export default function CreateLiveDoForm({
         throw new Error(data.error || "Failed to create DO")
       }
 
-      toast.success("DO created!", {
-        description: "Now start loading each product from the execution screen.",
-      })
-      router.push(`/task-live/${data.taskId}`)
+      if (isAdmin) {
+        const supName = supervisors.find((s) => String(s.id) === assignedSupervisorId)?.name
+        toast.success("DO created & assigned!", {
+          description: supName ? `Assigned to ${supName} on Bay ${bayNumber}.` : "Operation added to dashboard.",
+        })
+        router.push("/dashboard?tab=dos")
+      } else {
+        toast.success("DO created!", {
+          description: "Now start loading each product from the execution screen.",
+        })
+        router.push(`/task-live/${data.taskId}`)
+      }
     } catch (err) {
       toast.error("Failed to create DO", {
         description: err instanceof Error ? err.message : "Unexpected error",
@@ -313,7 +335,7 @@ export default function CreateLiveDoForm({
       <div className="flex-1 flex flex-col min-h-screen bg-gray-50 min-w-0">
         {/* Header */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
-          <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">
+          <Link href={isAdmin ? "/dashboard?tab=dos" : "/dashboard"} className="text-gray-500 hover:text-gray-700">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <Truck className={`h-4 w-4 ${accentText} flex-shrink-0`} />
@@ -398,6 +420,26 @@ export default function CreateLiveDoForm({
                     </Select>
                   </div>
                 </div>
+
+                {isAdmin && (
+                  <div className="pt-1 border-t border-gray-100">
+                    <Label htmlFor="supervisorAssign" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                      <UserCog className="h-3.5 w-3.5 text-purple-600" /> Assign Supervisor *
+                    </Label>
+                    <Select value={assignedSupervisorId} onValueChange={setAssignedSupervisorId} disabled={isSubmitting}>
+                      <SelectTrigger id="supervisorAssign" className="h-9 text-sm">
+                        <SelectValue placeholder="Select loading supervisor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {supervisors.map((sup) => (
+                          <SelectItem key={sup.id} value={String(sup.id)}>
+                            {sup.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
 
               {/* Products */}
@@ -538,7 +580,7 @@ export default function CreateLiveDoForm({
               <div className="space-y-2.5 md:space-y-3 md:col-span-5 md:sticky md:top-20">
               {/* Loaders */}
               <Section
-                title="Loaders *"
+                title={isAdmin ? "Loaders (Optional — supervisor can choose on start)" : "Loaders *"}
                 icon={<Users className="h-3.5 w-3.5" />}
                 badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
                 accentClass="text-gray-500"
@@ -636,7 +678,7 @@ export default function CreateLiveDoForm({
 
               {/* BOPT Operators */}
               <Section
-                title="BOPT Operator *"
+                title={isAdmin ? "BOPT Operator (Optional)" : "BOPT Operator *"}
                 icon={<HardHat className="h-3.5 w-3.5" />}
                 badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
                 accentClass="text-amber-500"
@@ -738,6 +780,14 @@ export default function CreateLiveDoForm({
                 <div className="grid grid-cols-2 gap-y-1.5 text-gray-600">
                   <span>Operation:</span>
                   <span className="font-semibold text-gray-900 text-right">{isUnload ? "Unloading DO" : "Loading DO"}</span>
+                  {isAdmin && (
+                    <>
+                      <span>Supervisor:</span>
+                      <span className="font-semibold text-gray-900 text-right">
+                        {supervisors.find((s) => String(s.id) === assignedSupervisorId)?.name || "Unassigned"}
+                      </span>
+                    </>
+                  )}
                   <span>Bay / Vehicle:</span>
                   <span className="font-semibold text-gray-900 text-right">
                     {bayNumber ? `Bay ${bayNumber}` : "—"} · {vehicleNo || "—"}
@@ -757,7 +807,7 @@ export default function CreateLiveDoForm({
                   type="button"
                   variant="outline"
                   className="flex-1 h-10 text-sm"
-                  onClick={() => router.push("/dashboard")}
+                  onClick={() => router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard")}
                   disabled={isSubmitting}
                 >
                   Cancel
@@ -774,7 +824,8 @@ export default function CreateLiveDoForm({
                     </span>
                   ) : (
                     <span className="flex items-center gap-2">
-                      <Play className="h-4 w-4" /> Create DO &amp; Start {isUnload ? "Unloading" : "Loading"}
+                      <Play className="h-4 w-4" />
+                      {isAdmin ? "Create & Assign DO" : `Create DO & Start ${isUnload ? "Unloading" : "Loading"}`}
                     </span>
                   )}
                 </Button>
@@ -784,7 +835,7 @@ export default function CreateLiveDoForm({
           </div>
         </div>
 
-        <LoadingSupervisorNav activeTab={isUnload ? "unloading" : "loading"} />
+        {!isAdmin && <LoadingSupervisorNav activeTab={isUnload ? "unloading" : "loading"} />}
       </div>
     </div>
   )

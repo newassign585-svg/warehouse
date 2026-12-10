@@ -1432,7 +1432,7 @@ export interface AdminOperation {
   supervisor_name: string
   supervisor_id: number | null
   bay_no: string | null
-  status: 'not-picked' | 'in-progress' | 'completed'
+  status: 'not-picked' | 'in-progress' | 'on-hold' | 'completed'
   loading_task_id: number | null
   do_number: string | null
   weight: number | null
@@ -1475,9 +1475,10 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     return result
   }
 
-  const deriveStatus = (taskStatus: unknown, assignments: unknown, submissions: unknown): 'not-picked' | 'in-progress' | 'completed' => {
+  const deriveStatus = (taskStatus: unknown, assignments: unknown, submissions: unknown): 'not-picked' | 'in-progress' | 'on-hold' | 'completed' => {
     const subs = Array.isArray(submissions) ? submissions : []
     if (subs.length > 0 || taskStatus === 'completed') return 'completed'
+    if (taskStatus === 'on_hold') return 'on-hold'
     if (taskStatus === 'in_progress') return 'in-progress'
     if (taskStatus === 'planned') return 'not-picked'
     const asns = Array.isArray(assignments) ? assignments as { status: string }[] : []
@@ -1485,24 +1486,39 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     return 'not-picked'
   }
 
-  const calcWeight = (submissionProds: unknown): number | null => {
-    const prods = Array.isArray(submissionProds) ? submissionProds as { quantity: number; product: unknown }[] : []
-    if (!prods.length) return null
-    let w = 0
-    prods.forEach(p => {
-      const uw = Array.isArray(p.product)
-        ? (p.product[0] as { unit_weight: number })?.unit_weight
-        : (p.product as { unit_weight: number })?.unit_weight
-      w += (uw || 0) * (p.quantity || 0)
-    })
-    return Math.round(w * 100) / 100
+  const calcWeight = (submissionProds: unknown, taskProds?: unknown): number | null => {
+    const subList = Array.isArray(submissionProds) ? submissionProds as { quantity: number; product: unknown }[] : []
+    if (subList.length > 0) {
+      let w = 0
+      subList.forEach(p => {
+        const uw = Array.isArray(p.product)
+          ? (p.product[0] as { unit_weight: number })?.unit_weight
+          : (p.product as { unit_weight: number })?.unit_weight
+        w += (uw || 0) * (p.quantity || 0)
+      })
+      return Math.round(w * 100) / 100
+    }
+    const tpList = Array.isArray(taskProds) ? taskProds as { actual_quantity: number | null; product: unknown }[] : []
+    const loaded = tpList.filter((tp) => Number(tp.actual_quantity) > 0)
+    if (loaded.length > 0) {
+      let w = 0
+      loaded.forEach(p => {
+        const uw = Array.isArray(p.product)
+          ? (p.product[0] as { unit_weight: number })?.unit_weight
+          : (p.product as { unit_weight: number })?.unit_weight
+        w += (uw || 0) * (Number(p.actual_quantity) || 0)
+      })
+      return Math.round(w * 100) / 100
+    }
+    return null
   }
 
   const baseFields = `
-    id, description, loading_date, planned_start_time, planned_end_time, bay_number, supervisor_id, status, task_type,
+    id, description, loading_date, planned_start_time, planned_end_time, started_at, completed_at, bay_number, supervisor_id, status, task_type,
     users:supervisor_id ( id, name ),
     loading_task_assignments ( status, loader_id, loaders:loader_id ( id, name ) ),
     loading_task_bopt_assignments ( bopt_id, bopts:bopt_id ( id, name ) ),
+    loading_task_products ( actual_quantity, product:product_id ( unit_weight ) ),
     loading_task_submissions (
       id, submit_time, remark,
       loading_task_submission_products ( quantity, product ( unit_weight ) )
@@ -1537,9 +1553,9 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       status,
       loading_task_id: task.id as number,
       do_number: (doMaster?.do_number as string) || null,
-      weight: status === 'completed' ? calcWeight(submissionProds) : null,
-      start_time: task.planned_start_time as string | null,
-      end_time: task.planned_end_time as string | null,
+      weight: calcWeight(submissionProds, task.loading_task_products),
+      start_time: (task.planned_start_time as string | null) || (task.started_at as string | null),
+      end_time: (task.planned_end_time as string | null) || (task.completed_at as string | null),
       loading_date: task.loading_date as string | null,
       loaders: extractLoaders(task.loading_task_assignments),
       bopts: extractBopts(task.loading_task_bopt_assignments),
@@ -1564,9 +1580,9 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       status,
       loading_task_id: task.id as number,
       do_number: null,
-      weight: status === 'completed' ? calcWeight(submissionProds) : null,
-      start_time: task.planned_start_time as string | null,
-      end_time: task.planned_end_time as string | null,
+      weight: calcWeight(submissionProds, task.loading_task_products),
+      start_time: (task.planned_start_time as string | null) || (task.started_at as string | null),
+      end_time: (task.planned_end_time as string | null) || (task.completed_at as string | null),
       loading_date: task.loading_date as string | null,
       loaders: extractLoaders(task.loading_task_assignments),
       bopts: extractBopts(task.loading_task_bopt_assignments),

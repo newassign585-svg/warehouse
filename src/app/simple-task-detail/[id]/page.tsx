@@ -546,7 +546,7 @@ function SimpleTaskDetailInner() {
         alert(err.error || "Delete failed")
         return
       }
-      router.push("/dashboard?tab=completed")
+      router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard?tab=completed")
     } catch {
       alert("Unexpected error during delete")
     } finally {

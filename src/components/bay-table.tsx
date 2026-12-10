@@ -45,8 +45,6 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
   const filteredData = bayData.filter(bay => 
     bay.bay_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
     bay.current_task?.vehicle_no?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    bay.current_task?.do_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    bay.current_task?.client_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     bay.current_task?.supervisor_name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
@@ -189,12 +187,9 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                         </p>
             </div>
 
-                      {/* Row 2: DO Number | Supervisor Name | Loader Names */}
-                      <div className="grid grid-cols-3 gap-2 items-center">
+                      {/* Row 2: Supervisor Name | Loader Names */}
+                      <div className="grid grid-cols-2 gap-2 items-center">
                         <p className="text-xs text-purple-600 truncate">
-                          {task.do_number || "N/A"}
-                        </p>
-                        <p className="text-xs text-purple-600 truncate text-center">
                           {task.supervisor_name || "N/A"}
                         </p>
                         <p className="text-xs text-gray-500 truncate text-right">
@@ -226,12 +221,9 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                   </p>
                 </div>
                     
-                    {/* Row 2: DO Number | Supervisor Name | Loader Names */}
-                    <div className="grid grid-cols-3 gap-2 items-center">
+                    {/* Row 2: Supervisor Name | Loader Names */}
+                    <div className="grid grid-cols-2 gap-2 items-center">
                       <p className="text-xs text-gray-400 truncate">
-                        {primaryTask?.do_number || "No DO"}
-                      </p>
-                      <p className="text-xs text-gray-400 truncate text-center">
                         No supervisor
                       </p>
                       <p className="text-xs text-gray-400 truncate text-right">
@@ -254,9 +246,6 @@ export default function BayTable({ searchQuery = "", dateFilter }: BayTableProps
                         : "Nothing Assigned"
                     }
                 </p>
-                {bay.next_do_number && (
-                    <span className="text-xs text-gray-500">({bay.next_do_number})</span>
-                )}
               </div>
               </div>
             </div>

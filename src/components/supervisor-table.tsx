@@ -45,9 +45,7 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
   const filteredData = supervisorData.filter(supervisor => 
     supervisor.supervisorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     supervisor.bay.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    supervisor.currentVehicle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    supervisor.currentDoNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    supervisor.clientName.toLowerCase().includes(searchQuery.toLowerCase())
+    supervisor.currentVehicle.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   const getStatusColor = (status: string) => {
@@ -169,13 +167,10 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
                     </p>
                   </div>
                   
-                  {/* Row 2: Bay Number | DO Number | Loader count */}
-                  <div className="grid grid-cols-3 gap-2 items-center">
+                  {/* Row 2: Bay Number | Loader count */}
+                  <div className="grid grid-cols-2 gap-2 items-center">
                     <p className="text-xs text-gray-500 truncate">
                       {vehicle.bayNo ? `Bay: ${vehicle.bayNo}` : `Bay: ${supervisor.bay}`}
-                    </p>
-                    <p className="text-xs text-purple-600 truncate text-center">
-                      {vehicle.doNumber || "N/A"}
                     </p>
                     <p className="text-xs text-gray-500 truncate text-right">
                       {vehicle.loaderNames && vehicle.loaderNames.length > 0
@@ -195,9 +190,6 @@ export default function SupervisorTable({ searchQuery = "", dateFilter }: Superv
                   <p className="text-xs text-purple-600 font-medium">
                     Next: {supervisor.nextTruck}
                   </p>
-                  {supervisor.nextDoNumber && (
-                    <span className="text-xs text-gray-500">({supervisor.nextDoNumber})</span>
-                  )}
                 </div>
               </div>
             )}
