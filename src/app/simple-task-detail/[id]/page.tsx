@@ -61,6 +61,7 @@ interface Product {
   unitWeight: number
   quantity: string
   total_weight: number
+  doNumber?: string | null
   startedAt?: string | null
   completedAt?: string | null
   runs?: ProductRunInfo[]
@@ -71,6 +72,7 @@ interface TaskDetail {
   status: string
   holdReason: string | null
   doNumber: string | null
+  doNumbers: string[]
   physicalDoNumber: string | null
   vehicleNo: string
   bayNumber: string
@@ -185,8 +187,13 @@ function SimpleTaskDetailInner() {
               supervisor_id,
               do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
               users:supervisor_id ( id, name ),
+              loading_task_dos (
+                sort_order,
+                do_master:do_id ( id, do_number )
+              ),
               loading_task_products (
                 id,
+                do_id,
                 product_id,
                 planned_quantity,
                 actual_quantity,
@@ -239,7 +246,23 @@ function SimpleTaskDetailInner() {
         const rawRec = raw
         const desc = rawRec.description as string | null
         const doRaw = rawRec.do_master
-        const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; physical_do_number?: string | null; vehicle_no?: string } | null
+        const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { id?: number; do_number?: string; physical_do_number?: string | null; vehicle_no?: string } | null
+        const taskDosRaw = ((rawRec.loading_task_dos as Array<Record<string, unknown>> | null) ?? [])
+          .slice()
+          .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+        const doNumberById = new Map<number, string>()
+        const doNumbers: string[] = []
+        for (const row of taskDosRaw) {
+          const dm = Array.isArray(row.do_master) ? row.do_master[0] : (row.do_master as { id?: number; do_number?: string } | null)
+          if (dm?.do_number) {
+            doNumbers.push(dm.do_number)
+            if (dm.id) doNumberById.set(Number(dm.id), dm.do_number)
+          }
+        }
+        if (doNumbers.length === 0 && doObj?.do_number) {
+          doNumbers.push(doObj.do_number)
+          if (doObj.id) doNumberById.set(Number(doObj.id), doObj.do_number)
+        }
         const isUnloading = rawRec.task_type === "unloading" || (typeof desc === "string" && desc.startsWith("UNLOADING:"))
         const vehicleNo = doObj?.vehicle_no || (isUnloading ? desc!.replace(/^UNLOADING:/, "") : (desc ?? "N/A"))
 
@@ -289,6 +312,7 @@ function SimpleTaskDetailInner() {
               const unit = String((prod as Record<string, unknown> | null)?.unit ?? "")
               const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? tp.product_id ?? "")
               const tpId = Number(tp.id)
+              const tpDoId = tp.do_id !== null && tp.do_id !== undefined ? Number(tp.do_id) : null
               return {
                 id: String(tp.id ?? i),
                 productCode,
@@ -297,6 +321,7 @@ function SimpleTaskDetailInner() {
                 unitWeight,
                 quantity: String(qty),
                 total_weight: unitWeight * qty,
+                doNumber: tpDoId ? doNumberById.get(tpDoId) ?? null : null,
                 startedAt: (tp.started_at as string | null) ?? null,
                 completedAt: (tp.completed_at as string | null) ?? null,
                 runs: parsedRuns.filter((r) => r.taskProductId === tpId),
@@ -400,7 +425,8 @@ function SimpleTaskDetailInner() {
           taskType: isUnloading ? "unloading" : "loading",
           status: String((raw as Record<string, unknown>).status ?? "completed"),
           holdReason: ((raw as Record<string, unknown>).hold_reason as string | null) ?? null,
-          doNumber: doObj?.do_number ?? null,
+          doNumber: doNumbers[0] ?? doObj?.do_number ?? null,
+          doNumbers,
           physicalDoNumber: doObj?.physical_do_number ?? null,
           vehicleNo,
           bayNumber: String((raw as Record<string, unknown>).bay_number ?? "—"),
@@ -573,10 +599,24 @@ function SimpleTaskDetailInner() {
             className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${
               isPartialPersonal
                 ? "text-amber-700 bg-amber-50 border border-amber-200"
-                : "text-green-600 bg-green-50"
+                : displayTask?.status === "on_hold"
+                  ? "text-rose-700 bg-rose-50 border border-rose-200"
+                  : displayTask?.status === "in_progress"
+                    ? "text-orange-700 bg-orange-50 border border-orange-200"
+                    : displayTask?.status === "planned"
+                      ? "text-violet-700 bg-violet-50 border border-violet-200"
+                      : "text-green-600 bg-green-50"
             }`}
           >
-            {isPartialPersonal ? "Partial Contribution" : "Completed"}
+            {isPartialPersonal
+              ? "Partial Contribution"
+              : displayTask?.status === "on_hold"
+                ? "On Hold"
+                : displayTask?.status === "in_progress"
+                  ? "In Progress"
+                  : displayTask?.status === "planned"
+                    ? "Pending"
+                    : "Completed"}
           </span>
         </div>
 
@@ -612,6 +652,18 @@ function SimpleTaskDetailInner() {
                         <p className={`${accentText} text-xs flex items-center gap-1 mt-0.5`}>
                           <MapPin className="h-3 w-3 flex-shrink-0" /> Bay {displayTask.bayNumber}
                         </p>
+                        {displayTask.doNumbers.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {displayTask.doNumbers.map((dn) => (
+                              <span
+                                key={dn}
+                                className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px] font-semibold font-mono"
+                              >
+                                {dn}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="bg-white/20 rounded-lg px-2.5 py-1.5 text-center flex-shrink-0">
@@ -686,6 +738,11 @@ function SimpleTaskDetailInner() {
                                   <span className="text-gray-400 font-normal mr-1">{i + 1}.</span>
                                   {p.productName || p.productCode}
                                 </p>
+                                {displayTask.doNumbers.length > 1 && p.doNumber && (
+                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-mono font-semibold">
+                                    {p.doNumber}
+                                  </span>
+                                )}
                                 {p.productName && p.productCode && (
                                   <p className="text-[9px] text-gray-400 truncate mt-0.5">{p.productCode}</p>
                                 )}

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import {
   getAdminClient,
   getAuthenticatedDbUser,
-  canManageDoTask,
+  canCreateDoTask,
   getNowISTParts,
   generateNextAutoDoNumber,
   DO_TASK_FULL_SELECT,
@@ -16,6 +16,12 @@ interface CreateDoTaskProductInput {
   quantity: number
 }
 
+interface CreateDoBlockInput {
+  doNumber?: string
+  physicalDoNumber?: string
+  products: CreateDoTaskProductInput[]
+}
+
 export async function GET(req: NextRequest) {
   try {
     const adminClient = getAdminClient()
@@ -24,6 +30,8 @@ export async function GET(req: NextRequest) {
 
     const statusParam = req.nextUrl.searchParams.get("status")
     const mineOnly = req.nextUrl.searchParams.get("mine") === "true"
+    const unassignedOnly = req.nextUrl.searchParams.get("unassigned") === "true"
+    const openForVehicleRaw = req.nextUrl.searchParams.get("openForVehicle")
     const contributedByMe = req.nextUrl.searchParams.get("contributedByMe") === "true"
     const targetDate = req.nextUrl.searchParams.get("date")
     const dateFrom = req.nextUrl.searchParams.get("dateFrom")
@@ -35,6 +43,32 @@ export async function GET(req: NextRequest) {
     const recentCutoffIso = recentMinutes > 0
       ? new Date(Date.now() - recentMinutes * 60 * 1000).toISOString()
       : null
+
+    // Lookup existing open dock sessions for a vehicle (used to offer late add-on DO attachment)
+    if (openForVehicleRaw) {
+      const formattedVeh = formatVehicleNumber(openForVehicleRaw.trim())
+      const { data: openData, error: openErr } = await adminClient
+        .from("loading_tasks")
+        .select(DO_TASK_FULL_SELECT)
+        .in("status", ["planned", "in_progress", "on_hold"])
+        .order("created_at", { ascending: false })
+        .limit(40)
+
+      if (openErr) {
+        return NextResponse.json({ error: openErr.message }, { status: 500 })
+      }
+
+      const normTarget = formattedVeh.replace(/\s+/g, "").toUpperCase()
+      const matches = (openData ?? []).filter((t) => {
+        const dm = Array.isArray(t.do_master) ? t.do_master[0] : t.do_master
+        const veh =
+          (dm as { vehicle_no?: string } | null)?.vehicle_no ||
+          String(t.description ?? "").replace(/^UNLOADING:/, "")
+        return veh.replace(/\s+/g, "").toUpperCase() === normTarget
+      })
+
+      return NextResponse.json({ tasks: matches, currentUserId: user.id })
+    }
 
     let contributedTaskIds: number[] | null = null
     let dateMatchedRunTaskIds: number[] = []
@@ -102,7 +136,9 @@ export async function GET(req: NextRequest) {
       query = query.in("status", ["planned", "in_progress"])
     }
 
-    if (contributedTaskIds !== null) {
+    if (unassignedOnly) {
+      query = query.is("supervisor_id", null)
+    } else if (contributedTaskIds !== null) {
       if (contributedTaskIds.length > 0) {
         query = query.or(`supervisor_id.eq.${user.id},held_by.eq.${user.id},id.in.(${contributedTaskIds.join(",")})`)
       } else {
@@ -143,7 +179,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let createdDoId: number | null = null
+  const createdDoIds: number[] = []
   let createdTaskId: number | null = null
 
   try {
@@ -151,32 +187,35 @@ export async function POST(req: NextRequest) {
     const { user, error: authErr } = await getAuthenticatedDbUser(req, adminClient)
     if (authErr || !user) return authErr!
 
-    if (!canManageDoTask(user.role)) {
+    if (!canCreateDoTask(user.role)) {
       return NextResponse.json(
-        { error: "Forbidden — only loading supervisors or admins can create DO tasks" },
+        { error: "Forbidden — only DO Supervisors or Admins can create DOs" },
         { status: 403 },
       )
     }
 
     const body = await req.json()
-    const physicalDoNumber = String(body.physicalDoNumber ?? "").trim() || null
-    const requestedDoNumber = String(body.doNumber ?? "").trim()
-    const doNumber = requestedDoNumber || (await generateNextAutoDoNumber(adminClient))
+    const isDoSupervisor = user.role === "do_supervisor"
+    const isPrivileged = user.role === "admin" || user.role === "warehouse_incharge"
     const taskType: "loading" | "unloading" = body.taskType === "unloading" ? "unloading" : "loading"
     const formattedVehicle = formatVehicleNumber(String(body.vehicleNo ?? "").trim())
-    const bayNumber = String(body.bayNumber ?? "").trim()
-    const clientId = body.clientId ? Number(body.clientId) : null
-    const transporterId = body.transporterId ? Number(body.transporterId) : null
+    const bayNumber = isDoSupervisor ? "" : String(body.bayNumber ?? "").trim()
+    const clientId = isDoSupervisor ? null : body.clientId ? Number(body.clientId) : null
+    const transporterId = isDoSupervisor ? null : body.transporterId ? Number(body.transporterId) : null
     const shiftId = body.shiftId ? Number(body.shiftId) : null
-    const requestedSupervisorId = body.supervisorId ? Number(body.supervisorId) : null
-    const isPrivileged = user.role === "admin" || user.role === "warehouse_incharge"
-    const productsInput: CreateDoTaskProductInput[] = Array.isArray(body.products) ? body.products : []
-    const loaderIds: number[] = Array.isArray(body.loaderIds)
-      ? Array.from(new Set(body.loaderIds.map(Number).filter((n: number) => n > 0)))
-      : []
-    const boptIds: number[] = Array.isArray(body.boptIds)
-      ? Array.from(new Set(body.boptIds.map(Number).filter((n: number) => n > 0)))
-      : []
+    const requestedSupervisorId = isDoSupervisor ? null : body.supervisorId ? Number(body.supervisorId) : null
+    const attachToTaskId = body.attachToTaskId ? Number(body.attachToTaskId) : null
+
+    const loaderIds: number[] = isDoSupervisor
+      ? []
+      : Array.isArray(body.loaderIds)
+        ? Array.from(new Set(body.loaderIds.map(Number).filter((n: number) => n > 0)))
+        : []
+    const boptIds: number[] = isDoSupervisor
+      ? []
+      : Array.isArray(body.boptIds)
+        ? Array.from(new Set(body.boptIds.map(Number).filter((n: number) => n > 0)))
+        : []
 
     if (!formattedVehicle) {
       return NextResponse.json({ error: "Vehicle number is required" }, { status: 400 })
@@ -185,55 +224,49 @@ export async function POST(req: NextRequest) {
     if (vehicleErr) {
       return NextResponse.json({ error: `Invalid vehicle number: ${vehicleErr}` }, { status: 400 })
     }
-    if (!bayNumber) {
-      return NextResponse.json({ error: "Bay number is required" }, { status: 400 })
-    }
 
-    if (user.role === "admin" && !requestedSupervisorId) {
-      return NextResponse.json({ error: "Please select a supervisor to assign this DO" }, { status: 400 })
-    }
+    // Normalize single-DO (`products`) vs multi-DO (`dos: [...]`) input uniformly
+    const rawDosInput: CreateDoBlockInput[] =
+      Array.isArray(body.dos) && body.dos.length > 0
+        ? body.dos
+        : [
+            {
+              doNumber: body.doNumber,
+              physicalDoNumber: body.physicalDoNumber,
+              products: Array.isArray(body.products) ? body.products : [],
+            },
+          ]
 
-    let assignedSupervisorId = user.id
-    if (isPrivileged && requestedSupervisorId) {
-      const { data: supRow, error: supErr } = await adminClient
-        .from("users")
-        .select("id, is_active")
-        .eq("id", requestedSupervisorId)
-        .single()
-      if (supErr || !supRow || supRow.is_active === false) {
-        return NextResponse.json({ error: "Selected supervisor is invalid or inactive" }, { status: 400 })
+    const normalizedDos = rawDosInput.map((d, idx) => {
+      const validItems = (Array.isArray(d.products) ? d.products : [])
+        .map((p) => ({
+          productCode: String(p.productCode ?? "").trim(),
+          quantity: Number(p.quantity),
+        }))
+        .filter((p) => p.productCode && Number.isFinite(p.quantity) && p.quantity > 0)
+
+      return {
+        index: idx,
+        requestedDoNumber: isDoSupervisor ? "" : String(d.doNumber ?? "").trim(),
+        physicalDoNumber: isDoSupervisor ? null : String(d.physicalDoNumber ?? "").trim() || null,
+        items: validItems,
       }
-      assignedSupervisorId = Number(supRow.id)
+    })
+
+    const emptyDo = normalizedDos.find((d) => d.items.length === 0)
+    if (emptyDo) {
+      return NextResponse.json(
+        { error: `DO #${emptyDo.index + 1}: Add at least one product with quantity > 0` },
+        { status: 400 },
+      )
     }
 
-    if (!isPrivileged) {
-      if (loaderIds.length === 0) {
-        return NextResponse.json({ error: "Select at least one loader" }, { status: 400 })
-      }
-      if (boptIds.length === 0) {
-        return NextResponse.json({ error: "Select at least one BOPT operator" }, { status: 400 })
-      }
-    }
-
-    const needsTeamOnStart = loaderIds.length === 0 || boptIds.length === 0
-
-    const validProducts = productsInput
-      .map((p) => ({
-        productCode: String(p.productCode ?? "").trim(),
-        quantity: Number(p.quantity),
-      }))
-      .filter((p) => p.productCode && Number.isFinite(p.quantity) && p.quantity > 0)
-
-    if (validProducts.length === 0) {
-      return NextResponse.json({ error: "Add at least one product with quantity > 0" }, { status: 400 })
-    }
-
-    // Resolve product IDs from product_code
-    const codes = Array.from(new Set(validProducts.map((p) => p.productCode)))
+    // Resolve all unique product codes in a single query
+    const allCodes = Array.from(new Set(normalizedDos.flatMap((d) => d.items.map((p) => p.productCode))))
     const { data: productRows, error: prodLookupErr } = await adminClient
       .from("product")
       .select("id, product_code")
-      .in("product_code", codes)
+      .in("product_code", allCodes)
 
     if (prodLookupErr) {
       return NextResponse.json({ error: prodLookupErr.message }, { status: 500 })
@@ -244,126 +277,223 @@ export async function POST(req: NextRequest) {
       codeToId.set(String(row.product_code), Number(row.id))
     }
 
-    const resolvedProducts = validProducts.map((p, idx) => {
-      const pid = codeToId.get(p.productCode)
-      if (!pid) {
-        throw new Error(`Unknown product code: ${p.productCode}`)
+    const resolvedDos = normalizedDos.map((d) => ({
+      ...d,
+      items: d.items.map((p) => {
+        const pid = codeToId.get(p.productCode)
+        if (!pid) throw new Error(`Unknown product code: ${p.productCode}`)
+        return { product_id: pid, quantity: p.quantity }
+      }),
+    }))
+
+    // Verify attachToTaskId target OR supervisor assignment
+    type AttachTarget = { id: number; status: string; task_type: string | null; bay_number: string | null }
+    let targetAttachTask: AttachTarget | null = null
+    let existingDosCount = 0
+    let existingMaxProductOrder = -1
+
+    if (attachToTaskId) {
+      const { data: tRow, error: tErr } = await adminClient
+        .from("loading_tasks")
+        .select("id, status, task_type, bay_number")
+        .eq("id", attachToTaskId)
+        .single()
+      if (tErr || !tRow) {
+        return NextResponse.json({ error: "Target truck task not found for attaching DO" }, { status: 404 })
       }
-      return { product_id: pid, quantity: p.quantity, sort_order: idx }
-    })
+      if (tRow.status === "completed") {
+        return NextResponse.json(
+          { error: "That truck dispatch is already completed. Queue as a new trip instead." },
+          { status: 409 },
+        )
+      }
+      if (tRow.task_type && tRow.task_type !== taskType) {
+        return NextResponse.json(
+          { error: `Target truck is ${tRow.task_type}, cannot attach ${taskType} DO.` },
+          { status: 409 },
+        )
+      }
+      targetAttachTask = tRow as AttachTarget
+
+      const [{ data: existingDoLinks }, { data: existingProdRows }] = await Promise.all([
+        adminClient.from("loading_task_dos").select("sort_order").eq("loading_task_id", attachToTaskId),
+        adminClient.from("loading_task_products").select("sort_order").eq("loading_task_id", attachToTaskId),
+      ])
+      existingDosCount = (existingDoLinks ?? []).length
+      existingMaxProductOrder = (existingProdRows ?? []).reduce(
+        (m, r) => Math.max(m, Number(r.sort_order ?? 0)),
+        -1,
+      )
+    }
+
+    let assignedSupervisorId: number | null = null
+    if (!targetAttachTask && isPrivileged && requestedSupervisorId) {
+      const { data: supRow, error: supErr } = await adminClient
+        .from("users")
+        .select("id, is_active")
+        .eq("id", requestedSupervisorId)
+        .single()
+      if (supErr || !supRow || supRow.is_active === false) {
+        return NextResponse.json({ error: "Selected supervisor is invalid or inactive" }, { status: 400 })
+      }
+      assignedSupervisorId = Number(supRow.id)
+      if (!bayNumber) {
+        return NextResponse.json({ error: "Bay number is required when assigning a supervisor" }, { status: 400 })
+      }
+    }
 
     const now = getNowISTParts()
 
-    // 1. Insert do_master (regenerate sequence if an auto DO number raced)
-    let finalDoNumber = doNumber
-    if (finalDoNumber.startsWith("DF-")) {
-      const { data: existing } = await adminClient
-        .from("do_master")
-        .select("id")
-        .eq("do_number", finalDoNumber)
-        .limit(1)
-      if (existing && existing.length > 0) {
-        finalDoNumber = await generateNextAutoDoNumber(adminClient)
+    // 1. Create do_master + do_master_products for each DO block
+    const createdDos: Array<{
+      doId: number
+      doNumber: string
+      sortOrder: number
+      items: Array<{ product_id: number; quantity: number }>
+    }> = []
+
+    for (let i = 0; i < resolvedDos.length; i++) {
+      const doBlock = resolvedDos[i]
+      let finalDoNumber = doBlock.requestedDoNumber || (await generateNextAutoDoNumber(adminClient))
+      let doRow: { id: number } | null = null
+      let doErr: { message: string; code?: string } | null = null
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: insDo, error: insErr } = await adminClient
+          .from("do_master")
+          .insert([
+            {
+              do_number: finalDoNumber,
+              physical_do_number: doBlock.physicalDoNumber,
+              do_date: now.istDate,
+              vehicle_no: formattedVehicle,
+              is_assigned: true,
+              ...(clientId ? { client_id: clientId } : {}),
+              ...(transporterId ? { transporter_id: transporterId } : {}),
+            },
+          ])
+          .select("id")
+          .single()
+
+        if (!insErr && insDo) {
+          doRow = { id: Number(insDo.id) }
+          doErr = null
+          break
+        }
+        doErr = insErr
+        if (insErr?.code === "23505" && !doBlock.requestedDoNumber) {
+          finalDoNumber = await generateNextAutoDoNumber(adminClient)
+          continue
+        }
+        break
       }
-    }
 
-    const { data: doRow, error: doErr } = await adminClient
-      .from("do_master")
-      .insert([
-        {
-          do_number: finalDoNumber,
-          physical_do_number: physicalDoNumber,
-          do_date: now.istDate,
-          vehicle_no: formattedVehicle,
-          is_assigned: true,
-          ...(clientId ? { client_id: clientId } : {}),
-          ...(transporterId ? { transporter_id: transporterId } : {}),
-        },
-      ])
-      .select("id")
-      .single()
+      if (doErr || !doRow) {
+        throw new Error(doErr?.message || `Failed to create DO #${i + 1}`)
+      }
 
-    if (doErr || !doRow) {
-      return NextResponse.json(
-        { error: doErr?.message || "Failed to create DO" },
-        { status: 500 },
-      )
-    }
-    createdDoId = Number(doRow.id)
+      const doId = Number(doRow.id)
+      createdDoIds.push(doId)
 
-    // 2. Insert do_master_products
-    const { error: doProdErr } = await adminClient
-      .from("do_master_products")
-      .insert(
-        resolvedProducts.map((p) => ({
-          do_master_id: createdDoId,
+      const { error: doProdErr } = await adminClient.from("do_master_products").insert(
+        doBlock.items.map((p) => ({
+          do_master_id: doId,
           product_id: p.product_id,
           quantity: p.quantity,
         })),
       )
+      if (doProdErr) {
+        throw new Error(`Failed to save DO #${i + 1} products: ${doProdErr.message}`)
+      }
 
-    if (doProdErr) {
-      throw new Error(`Failed to save DO products: ${doProdErr.message}`)
+      createdDos.push({
+        doId,
+        doNumber: finalDoNumber,
+        sortOrder: existingDosCount + i,
+        items: doBlock.items,
+      })
     }
 
-    // 3. Insert loading_tasks in `planned` state (no start/end timestamp yet)
-    const description = taskType === "unloading" ? `UNLOADING:${formattedVehicle}` : formattedVehicle
+    // 2. Attach to existing truck task OR create a new parent truck task
+    let finalTaskId: number
+    if (targetAttachTask) {
+      finalTaskId = targetAttachTask.id
+    } else {
+      const description = taskType === "unloading" ? `UNLOADING:${formattedVehicle}` : formattedVehicle
+      const needsTeamOnStart =
+        assignedSupervisorId !== null && (loaderIds.length === 0 || boptIds.length === 0)
 
-    const { data: taskRow, error: taskErr } = await adminClient
-      .from("loading_tasks")
-      .insert([
-        {
-          do_id: createdDoId,
-          supervisor_id: assignedSupervisorId,
-          loading_date: now.operationalDate,
-          bay_number: bayNumber,
-          description,
-          task_type: taskType,
-          status: "planned",
-          is_active: false,
-          handover_pending: needsTeamOnStart,
-          planned_start_time: null,
-          planned_end_time: null,
-          started_at: null,
-          completed_at: null,
-          ...(shiftId ? { shift_id: shiftId } : {}),
-        },
-      ])
-      .select("id")
-      .single()
+      const { data: taskRow, error: taskErr } = await adminClient
+        .from("loading_tasks")
+        .insert([
+          {
+            do_id: createdDos[0].doId,
+            supervisor_id: assignedSupervisorId,
+            created_by: user.id,
+            loading_date: now.operationalDate,
+            bay_number: bayNumber || null,
+            description,
+            task_type: taskType,
+            status: "planned",
+            is_active: false,
+            handover_pending: needsTeamOnStart,
+            planned_start_time: null,
+            planned_end_time: null,
+            started_at: null,
+            completed_at: null,
+            ...(shiftId ? { shift_id: shiftId } : {}),
+          },
+        ])
+        .select("id")
+        .single()
 
-    if (taskErr || !taskRow) {
-      throw new Error(taskErr?.message || "Failed to create loading task")
+      if (taskErr || !taskRow) {
+        throw new Error(taskErr?.message || "Failed to create loading task")
+      }
+      finalTaskId = Number(taskRow.id)
+      createdTaskId = finalTaskId
     }
-    createdTaskId = Number(taskRow.id)
 
-    // 4. Insert loading_task_products (per-product start/end tracker)
-    const { error: ltpErr } = await adminClient
-      .from("loading_task_products")
-      .insert(
-        resolvedProducts.map((p) => ({
-          loading_task_id: createdTaskId,
-          product_id: p.product_id,
-          planned_quantity: p.quantity,
-          actual_quantity: null,
-          status: "pending",
-          started_at: null,
-          completed_at: null,
-          sort_order: p.sort_order,
-        })),
-      )
+    // 3. Link child DOs in loading_task_dos
+    const { error: linkErr } = await adminClient.from("loading_task_dos").insert(
+      createdDos.map((d) => ({
+        loading_task_id: finalTaskId,
+        do_id: d.doId,
+        sort_order: d.sortOrder,
+      })),
+    )
+    if (linkErr) {
+      throw new Error(`Failed to link DOs to truck task: ${linkErr.message}`)
+    }
 
+    // 4. Insert loading_task_products tagged with their do_id
+    let prodOrder = existingMaxProductOrder + 1
+    const ltpPayload = createdDos.flatMap((d) =>
+      d.items.map((p) => ({
+        loading_task_id: finalTaskId,
+        do_id: d.doId,
+        product_id: p.product_id,
+        planned_quantity: p.quantity,
+        actual_quantity: null,
+        status: "pending",
+        started_at: null,
+        completed_at: null,
+        sort_order: prodOrder++,
+      })),
+    )
+
+    const { error: ltpErr } = await adminClient.from("loading_task_products").insert(ltpPayload)
     if (ltpErr) {
       throw new Error(`Failed to initialize product tracking rows: ${ltpErr.message}`)
     }
 
-    // 5. Create initial team session snapshot & active loader/BOPT assignments (if team provided)
+    // 5. Initial team session when creating a new task with assigned supervisor + team
     const sessionId =
-      loaderIds.length > 0 || boptIds.length > 0
+      !targetAttachTask && assignedSupervisorId !== null && (loaderIds.length > 0 || boptIds.length > 0)
         ? await createTeamSessionAndSyncAssignments(adminClient, {
-            taskId: createdTaskId,
+            taskId: finalTaskId,
             supervisorId: assignedSupervisorId,
-            bayNumber,
+            bayNumber: bayNumber || null,
             sessionType: "initial",
             loaderIds,
             boptIds,
@@ -374,38 +504,43 @@ export async function POST(req: NextRequest) {
 
     // 6. Log lifecycle creation event
     await recordTaskEvent(adminClient, {
-      loadingTaskId: createdTaskId,
+      loadingTaskId: finalTaskId,
       eventType: "created",
       actorId: user.id,
-      toSupervisorId: assignedSupervisorId !== user.id ? assignedSupervisorId : null,
+      toSupervisorId: assignedSupervisorId && assignedSupervisorId !== user.id ? assignedSupervisorId : null,
       teamSessionId: sessionId,
-      bayNumber,
+      bayNumber: (targetAttachTask?.bay_number || bayNumber) || null,
       metadata: {
-        do_number: finalDoNumber,
+        do_numbers: createdDos.map((d) => d.doNumber),
+        do_number: createdDos[0].doNumber,
         vehicle_no: formattedVehicle,
         task_type: taskType,
+        attached: Boolean(targetAttachTask),
       },
       createdAt: now.utcIso,
     })
 
     return NextResponse.json({
       success: true,
-      taskId: createdTaskId,
-      doId: createdDoId,
+      taskId: finalTaskId,
+      doId: createdDos[0].doId,
+      doNumber: createdDos[0].doNumber,
+      doNumbers: createdDos.map((d) => d.doNumber),
+      attached: Boolean(targetAttachTask),
     })
   } catch (err) {
-    // Best-effort rollback on failure
     try {
       const adminClient = getAdminClient()
       if (createdTaskId) {
         await adminClient.from("loading_task_products").delete().eq("loading_task_id", createdTaskId)
+        await adminClient.from("loading_task_dos").delete().eq("loading_task_id", createdTaskId)
         await adminClient.from("loading_task_assignments").delete().eq("loading_task_id", createdTaskId)
         await adminClient.from("loading_task_bopt_assignments").delete().eq("loading_task_id", createdTaskId)
         await adminClient.from("loading_tasks").delete().eq("id", createdTaskId)
       }
-      if (createdDoId) {
-        await adminClient.from("do_master_products").delete().eq("do_master_id", createdDoId)
-        await adminClient.from("do_master").delete().eq("id", createdDoId)
+      if (createdDoIds.length > 0) {
+        await adminClient.from("do_master_products").delete().in("do_master_id", createdDoIds)
+        await adminClient.from("do_master").delete().in("id", createdDoIds)
       }
     } catch (rollbackErr) {
       console.error("Rollback error in POST /api/do-tasks:", rollbackErr)

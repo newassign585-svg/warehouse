@@ -1,190 +1,524 @@
 "use client"
 
-import type React from "react"
-import { useState, useEffect, useCallback, Suspense } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
-import DashboardHeader from "@/components/dashboard-header"
-import EnhancedDOTable from "@/components/do-table"
-import Sidebar from "@/components/sidebar"
+import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
 import Link from "next/link"
-import { Calendar, RotateCcw } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import {
+  RotateCcw, Plus, Search, X, Truck, Package, Clock,
+  CheckCircle, PauseCircle, PlayCircle, Pencil, Trash2, Eye,
+  Loader2, AlertTriangle, Layers, ArrowUpFromLine, ArrowDownToLine,
+} from "lucide-react"
+import DashboardHeader from "@/components/dashboard-header"
+import Sidebar from "@/components/sidebar"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { getCurrentOperationalDate, getISTGreeting } from "@/lib/utils"
+import { useUser } from "@/lib/user-context"
+import {
+  normalizeLiveDoTask,
+  getTaskVehicleNo,
+  getTaskDoNumbers,
+  taskMatchesSearch,
+  getDoLiveStage,
+  getDoStageStyle,
+  computeTaskTonnage,
+  formatShortTimeIST,
+  type LiveDoTask,
+} from "@/types/live-do-types"
+
+type DoPoolFilter = "all" | "unclaimed" | "active" | "on_hold" | "completed"
 
 function DODashboardContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { user } = useUser()
+  const supabase = createClientComponentClient()
 
-  // Simplified date state management
-  const [dateFilter, setDateFilter] = useState<string>("")
-  const [isInitialized, setIsInitialized] = useState(false)
+  const [dateFilter, setDateFilter] = useState<string>(() => searchParams.get("date") ?? getCurrentOperationalDate())
+  const [tasks, setTasks] = useState<LiveDoTask[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<DoPoolFilter>("all")
+  const [deleteTarget, setDeleteTarget] = useState<LiveDoTask | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  // Get today's date in YYYY-MM-DD format
-  const getTodayDate = useCallback(() => {
-    const today = new Date()
-    const yyyy = today.getFullYear()
-    const mm = String(today.getMonth() + 1).padStart(2, "0")
-    const dd = String(today.getDate()).padStart(2, "0")
-    return `${yyyy}-${mm}-${dd}`
-  }, [])
-
-  // Initialize date from URL params only once
-  useEffect(() => {
-    if (!isInitialized) {
-      const dateFromParams = searchParams.get("date")
-      if (dateFromParams) {
-        setDateFilter(dateFromParams)
-      } else {
-        // Set today's date as default
-        const today = getTodayDate()
-        setDateFilter(today)
-        // Update URL with today's date
-        const params = new URLSearchParams(searchParams.toString())
-        params.set("date", today)
-        router.replace(`/dashboard?${params.toString()}`, { scroll: false })
-      }
-      setIsInitialized(true)
-    }
-  }, [searchParams, isInitialized, router, getTodayDate])
-
-  // Handle date changes
-  const handleDateChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const newDate = event.target.value
+  const syncDateParam = useCallback(
+    (newDate: string) => {
       setDateFilter(newDate)
-
-      // Update URL
       const params = new URLSearchParams(searchParams.toString())
-      if (newDate) {
-        params.set("date", newDate)
-      } else {
-        params.delete("date")
-      }
-      router.push(`/dashboard?${params.toString()}`, { scroll: false })
+      if (newDate) params.set("date", newDate)
+      else params.delete("date")
+      router.replace(`/dashboard?${params.toString()}`, { scroll: false })
     },
     [router, searchParams],
   )
 
-  // Show all data (remove date filter)
-  const showAllData = useCallback(() => {
-    setDateFilter("")
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete("date")
-    router.push(`/dashboard?${params.toString()}`, { scroll: false })
-  }, [router, searchParams])
+  const loadTasks = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    try {
+      const qs = dateFilter
+        ? `/api/do-tasks?status=all&date=${encodeURIComponent(dateFilter)}&includeOpen=true`
+        : `/api/do-tasks?status=all`
+      const res = await fetch(qs, { cache: "no-store" })
+      if (!res.ok) return
+      const data = await res.json()
+      setTasks(((data.tasks as Record<string, unknown>[]) ?? []).map(normalizeLiveDoTask))
+    } catch (err) {
+      console.error("Failed to fetch DO Supervisor tasks:", err)
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }, [dateFilter])
 
-  // Go to today's date
-  const goToToday = useCallback(() => {
-    const today = getTodayDate()
-    setDateFilter(today)
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("date", today)
-    router.push(`/dashboard?${params.toString()}`, { scroll: false })
-  }, [router, searchParams, getTodayDate])
+  useEffect(() => {
+    loadTasks(false)
+    const poll = setInterval(() => loadTasks(true), 20000)
+    const channel = supabase
+      .channel("do-supervisor-dashboard-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, () => loadTasks(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_dos" }, () => loadTasks(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, () => loadTasks(true))
+      .subscribe()
+    return () => {
+      clearInterval(poll)
+      supabase.removeChannel(channel)
+    }
+  }, [loadTasks, supabase])
 
-  // Format date for display (DD/MM/YYYY)
-  const formatDateForDisplay = useCallback((dateString: string) => {
-    if (!dateString) return ""
-    const date = new Date(dateString)
-    return date.toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
+  const counts = useMemo(() => {
+    const unclaimed = tasks.filter((t) => t.status === "planned" && t.supervisor_id === null).length
+    const active = tasks.filter(
+      (t) => t.status === "in_progress" || (t.status === "planned" && t.supervisor_id !== null),
+    ).length
+    const onHold = tasks.filter((t) => t.status === "on_hold").length
+    const completed = tasks.filter((t) => t.status === "completed").length
+    const plannedT = tasks.reduce((sum, t) => sum + computeTaskTonnage(t).totalT, 0)
+    return { all: tasks.length, unclaimed, active, onHold, completed, plannedT }
+  }, [tasks])
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (statusFilter === "unclaimed" && !(t.status === "planned" && t.supervisor_id === null)) return false
+      if (
+        statusFilter === "active" &&
+        !(t.status === "in_progress" || (t.status === "planned" && t.supervisor_id !== null))
+      ) {
+        return false
+      }
+      if (statusFilter === "on_hold" && t.status !== "on_hold") return false
+      if (statusFilter === "completed" && t.status !== "completed") return false
+      return taskMatchesSearch(t, searchQuery)
     })
-  }, [])
+  }, [tasks, statusFilter, searchQuery])
 
-  // Don't render until initialized to prevent hydration issues
-  if (!isInitialized) {
-    return (
-      <div className="flex min-h-screen bg-gray-50">
-        <Sidebar />
-        <main className="flex-1 min-w-0 flex items-center justify-center">
-          <div className="text-gray-500">Loading...</div>
-        </main>
-      </div>
-    )
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const res = await fetch(`/api/tickets/${deleteTarget.id}`, { method: "DELETE" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setDeleteError(data.error || "Failed to delete DO")
+        return
+      }
+      setTasks((prev) => prev.filter((t) => t.id !== deleteTarget.id))
+      setDeleteTarget(null)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete DO")
+    } finally {
+      setDeleting(false)
+    }
   }
+
+  const greeting = getISTGreeting()
 
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <main className="flex-1 min-w-0">
-        <div className="w-full max-w-7xl mx-auto p-2 sm:p-4">
-          <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-            <DashboardHeader title="DO Dashboard" />
-            <div className="p-4 sm:p-6">
-              <div className="flex flex-col space-y-6">
-                {/* Enhanced Header Actions */}
-                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                  <Link href="/create-do" className="w-full sm:w-auto">
-                    <button className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white px-6 py-3 rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-sm sm:text-base">
-                      + Create New DO
-                    </button>
-                  </Link>
+      <main className="flex-1 min-w-0 pb-24 md:pb-8">
+        <div className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
+          <DashboardHeader title="DO Dashboard" />
+        </div>
 
-                  {/* Enhanced Date Filter */}
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <div className="relative">
-                      <input
-                        type="date"
-                        value={dateFilter}
-                        onChange={handleDateChange}
-                        className="border border-gray-300 rounded-lg px-3 py-2 w-40 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white shadow-sm"
-                        style={{
-                          colorScheme: "light",
-                          direction: "ltr",
-                        }}
-                      />
-                      <Calendar className="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-                    </div>
+        <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-4 sm:space-y-5">
+          {/* Greeting + Create CTA */}
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-gray-900 leading-tight">
+                {greeting}, {user?.name || "DO Supervisor"}
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                DO Supervisor · Create single or multi-DO dispatches per vehicle
+              </p>
+            </div>
 
-                    {/* Filter Status and Actions */}
-                    <div className="flex items-center gap-2">
-                      {dateFilter ? (
-                        <>
-                          {/* <span className="text-sm text-blue-600 font-medium bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
-                            📅 {formatDateForDisplay(dateFilter)}
-                          </span> */}
-                          <button
-                            onClick={showAllData}
-                            className="text-gray-600 hover:text-gray-800 text-sm font-medium px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors flex items-center gap-1"
-                            title="Show all data"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Show All</span>
-                          </button>
-                          {dateFilter !== getTodayDate() && (
-                            <button
-                              onClick={goToToday}
-                              className="text-blue-600 hover:text-blue-800 text-sm font-medium px-3 py-2 rounded-lg hover:bg-blue-50 transition-colors"
-                            >
-                              Today
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {/* <span className="text-sm text-green-600 font-medium bg-green-50 px-3 py-1 rounded-full border border-green-200">
-                            📊 All Data
-                          </span> */}
-                          <button
-                            onClick={goToToday}
-                            className="text-blue-600 hover:text-blue-800 text-sm font-medium px-3 py-2 rounded-lg hover:bg-blue-50 transition-colors"
-                          >
-                            Today
-                          </button>
-                        </>
-                      )}
-                    </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => syncDateParam(e.target.value)}
+                className="border border-gray-300 rounded-xl px-3 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                style={{ colorScheme: "light" }}
+              />
+              {dateFilter ? (
+                <button
+                  type="button"
+                  onClick={() => syncDateParam("")}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900 px-2.5 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> All Dates
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => syncDateParam(getCurrentOperationalDate())}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 px-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50"
+                >
+                  Today
+                </button>
+              )}
+
+              <Link href="/supervisor-create-do" className="hidden sm:inline-block">
+                <Button className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-semibold rounded-xl text-xs h-9 px-4 shadow-sm">
+                  <Plus className="h-4 w-4 mr-1" /> Create New DO
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          {/* Mobile Create Primary CTA */}
+          <div className="sm:hidden">
+            <Link href="/supervisor-create-do" className="block">
+              <div className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-2xl px-4 py-3.5 shadow-md flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center">
+                    <Plus className="h-5 w-5 text-white" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-purple-100 font-medium">Single or Multi-DO Vehicle</p>
+                    <p className="text-base font-bold leading-tight">Create DO</p>
                   </div>
                 </div>
+                <span className="text-xs font-semibold bg-white/20 px-2.5 py-1 rounded-full">Auto DO #</span>
+              </div>
+            </Link>
+          </div>
 
-                {/* Enhanced Table Container */}
-                <div className="w-full min-w-0 overflow-hidden">
-                  <EnhancedDOTable key={`${dateFilter}-${Date.now()}`} dateFilter={dateFilter} />
-                </div>
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
+              <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
+                <Package className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xl font-black text-gray-900 leading-none">{counts.unclaimed}</p>
+                <p className="text-[11px] text-gray-500 mt-1">Waiting LS Claim</p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
+              <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                <PlayCircle className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xl font-black text-gray-900 leading-none">{counts.active}</p>
+                <p className="text-[11px] text-gray-500 mt-1">In Progress</p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
+              <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+                <CheckCircle className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xl font-black text-gray-900 leading-none">{counts.completed}</p>
+                <p className="text-[11px] text-gray-500 mt-1">Completed</p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
+              <div className="h-10 w-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xl font-black text-gray-900 leading-none">{counts.plannedT.toFixed(1)} T</p>
+                <p className="text-[11px] text-gray-500 mt-1">Planned Tonnage</p>
               </div>
             </div>
           </div>
+
+          {/* Search + Status Filters */}
+          <div className="bg-white border border-gray-200 rounded-2xl p-3.5 shadow-sm space-y-3">
+            <div className="relative">
+              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by DO Number (DF-...) or Vehicle Number..."
+                className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { key: "all", label: `All (${counts.all})` },
+                  { key: "unclaimed", label: `Unclaimed Pool (${counts.unclaimed})` },
+                  { key: "active", label: `In Progress (${counts.active})` },
+                  { key: "on_hold", label: `On Hold (${counts.onHold})` },
+                  { key: "completed", label: `Completed (${counts.completed})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                    statusFilter === tab.key
+                      ? tab.key === "unclaimed"
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : tab.key === "on_hold"
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : tab.key === "completed"
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-gray-900 text-white border-gray-900"
+                      : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* DO List */}
+          {loading ? (
+            <div className="py-16 flex flex-col items-center justify-center text-gray-400 gap-2">
+              <Loader2 className="h-7 w-7 animate-spin" />
+              <p className="text-xs">Loading Dispatch Orders…</p>
+            </div>
+          ) : filteredTasks.length === 0 ? (
+            <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center space-y-2">
+              <Truck className="h-8 w-8 text-gray-300 mx-auto" />
+              <p className="text-sm font-bold text-gray-700">No Dispatch Orders found</p>
+              <p className="text-xs text-gray-500">Create a new DO or adjust your search / date filters.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              {filteredTasks.map((task) => {
+                const isUnclaimed = task.status === "planned" && task.supervisor_id === null
+                const stage = getDoLiveStage(task)
+                const style = getDoStageStyle(stage, task.task_type)
+                const { totalT, loadedT, pct } = computeTaskTonnage(task)
+                const doNumbers = getTaskDoNumbers(task)
+                const vehicle = getTaskVehicleNo(task)
+                const isUnload = task.task_type === "unloading"
+
+                return (
+                  <div
+                    key={task.id}
+                    className={`bg-white border-2 ${isUnclaimed ? "border-blue-200" : style.borderClass} rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {doNumbers.map((num) => (
+                              <span
+                                key={num}
+                                className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
+                              >
+                                {num}
+                              </span>
+                            ))}
+                            <Badge
+                              className={`text-[10px] px-1.5 py-0 border ${
+                                isUnload
+                                  ? "bg-orange-50 text-orange-700 border-orange-200"
+                                  : "bg-purple-50 text-purple-700 border-purple-200"
+                              }`}
+                            >
+                              {isUnload ? (
+                                <><ArrowDownToLine className="h-2.5 w-2.5 mr-0.5" /> Unloading</>
+                              ) : (
+                                <><ArrowUpFromLine className="h-2.5 w-2.5 mr-0.5" /> Loading</>
+                              )}
+                            </Badge>
+                          </div>
+                          <p className="text-base font-black text-gray-900 mt-1.5 truncate">{vehicle}</p>
+                        </div>
+
+                        {isUnclaimed ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 flex-shrink-0">
+                            <Clock className="h-3 w-3" /> Unclaimed
+                          </span>
+                        ) : task.status === "on_hold" ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-600 text-white flex-shrink-0">
+                            <PauseCircle className="h-3 w-3" /> On Hold
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full flex-shrink-0 ${style.pillClass}`}>
+                            {style.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="bg-gray-50 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
+                        {isUnclaimed ? (
+                          <span className="text-blue-700 font-medium">
+                            Waiting for Loading Supervisor to claim &amp; pick Bay
+                          </span>
+                        ) : (
+                          <>
+                            <span className="text-gray-700 truncate">
+                              LS: <strong>{task.users?.name || "Assigned"}</strong>
+                            </span>
+                            <span className="font-bold text-gray-900 flex-shrink-0">
+                              {task.bay_number ? `Bay ${task.bay_number}` : "Bay pending"}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="space-y-1 text-xs">
+                        {task.loading_task_products.slice(0, 3).map((item) => (
+                          <div key={item.id} className="flex items-center justify-between gap-2 text-gray-700">
+                            <span className="truncate font-medium">
+                              {item.product?.name || item.product?.product_code || `Product #${item.product_id}`}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold flex-shrink-0">
+                              {item.actual_quantity !== null && item.actual_quantity > 0
+                                ? `${item.actual_quantity}/${item.planned_quantity}`
+                                : item.planned_quantity}{" "}
+                              {item.product?.unit || ""}
+                            </span>
+                          </div>
+                        ))}
+                        {task.loading_task_products.length > 3 && (
+                          <p className="text-[11px] text-gray-400">
+                            +{task.loading_task_products.length - 3} more item(s) across {doNumbers.length} DO(s)
+                          </p>
+                        )}
+                      </div>
+
+                      {!isUnclaimed && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] text-gray-600">
+                            <span>Progress</span>
+                            <span className="font-mono font-semibold">
+                              {loadedT.toFixed(2)} T / {totalT.toFixed(2)} T ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${style.progressBarClass}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-gray-400">
+                        {task.created_at ? `Created ${formatShortTimeIST(task.created_at)}` : `${totalT.toFixed(2)} T`}
+                      </span>
+
+                      {isUnclaimed ? (
+                        <div className="flex items-center gap-1.5">
+                          <Link href={`/edit-task/${task.id}`}>
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-violet-50 text-violet-700 hover:bg-violet-100"
+                            >
+                              <Pencil className="h-3 w-3" /> Edit
+                            </button>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null)
+                              setDeleteTarget(task)
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </div>
+                      ) : (
+                        <Link href={`/simple-task-detail/${task.id}?view=overview`}>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> View Details
+                          </button>
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
+
+        {/* Delete Confirmation Modal */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-md w-full p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Delete Unclaimed Dispatch?</h3>
+                  <p className="text-xs text-gray-600 mt-1">
+                    This permanently deletes{" "}
+                    <span className="font-semibold text-gray-900">
+                      {getTaskDoNumbers(deleteTarget).join(", ") || `#${deleteTarget.id}`}
+                    </span>{" "}
+                    ({getTaskVehicleNo(deleteTarget)}).
+                  </p>
+                </div>
+              </div>
+              {deleteError && (
+                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  {deleteError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-3.5 py-2 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl"
+                >
+                  {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                  {deleting ? "Deleting..." : "Confirm Delete"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   )
@@ -192,7 +526,7 @@ function DODashboardContent() {
 
 export default function DODashboard() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div className="p-8 text-center text-gray-500">Loading DO Dashboard...</div>}>
       <DODashboardContent />
     </Suspense>
   )

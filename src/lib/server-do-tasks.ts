@@ -120,6 +120,10 @@ export function canManageDoTask(role: string): boolean {
   return role === "loading_supervisor" || role === "admin" || role === "warehouse_incharge"
 }
 
+export function canCreateDoTask(role: string): boolean {
+  return role === "do_supervisor" || role === "admin" || role === "warehouse_incharge"
+}
+
 /**
  * Generates the next sequential Auto DO Number in `DF-YYYYMMDD-NNN` format
  * for the current IST date (e.g. `DF-20261204-001`).
@@ -182,6 +186,7 @@ export const DO_TASK_FULL_SELECT = `
   id,
   do_id,
   supervisor_id,
+  created_by,
   loading_date,
   description,
   bay_number,
@@ -210,6 +215,7 @@ export const DO_TASK_FULL_SELECT = `
     transporter:transporter_id ( id, name )
   ),
   users:supervisor_id ( id, name ),
+  created_by_user:created_by ( id, name ),
   held_by_user:held_by ( id, name ),
   transferred_from_user:transferred_from_id ( id, name ),
   loading_task_assignments (
@@ -222,8 +228,21 @@ export const DO_TASK_FULL_SELECT = `
     bopt_id,
     bopts:bopt_id ( id, name )
   ),
+  loading_task_dos (
+    id,
+    do_id,
+    sort_order,
+    do_master:do_id (
+      id,
+      do_number,
+      physical_do_number,
+      do_date,
+      vehicle_no
+    )
+  ),
   loading_task_products (
     id,
+    do_id,
     product_id,
     planned_quantity,
     actual_quantity,

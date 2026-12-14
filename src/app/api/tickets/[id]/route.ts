@@ -52,12 +52,18 @@ export async function GET(
 
     const isAdmin = user.role === "admin"
     const isOwner = task.supervisor_id === user.id
+    const isUnclaimedDoCreator =
+      user.role === "do_supervisor" &&
+      task.supervisor_id === null &&
+      task.status === "planned" &&
+      (!(task as { created_by?: number | null }).created_by ||
+        (task as { created_by?: number | null }).created_by === user.id)
 
-    if (!isAdmin && !isOwner) {
+    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
       return NextResponse.json({ error: "Forbidden — not the ticket owner" }, { status: 403 })
     }
 
-    const canEdit = isAdmin || withinEditWindow(task.created_at as string | null)
+    const canEdit = isAdmin || isUnclaimedDoCreator || withinEditWindow(task.created_at as string | null)
 
     // Load master lists alongside task so Edit page has clients, transporters & supervisors reliably
     const [supervisorsRes, clientsRes, transportersRes] = await Promise.all([
@@ -100,6 +106,7 @@ interface EditProductRunPayload {
 
 interface EditProductPayload {
   id?: number | null
+  do_id?: number | null
   product_id: number
   planned_quantity?: number
   quantity: number
@@ -127,7 +134,7 @@ export async function PATCH(
 
     const { data: task, error: fetchErr } = await adminClient
       .from("loading_tasks")
-      .select("id, do_id, supervisor_id, status, bay_number, created_at, started_at, completed_at")
+      .select("id, do_id, supervisor_id, created_by, status, bay_number, created_at, started_at, completed_at")
       .eq("id", taskId)
       .single()
 
@@ -137,11 +144,16 @@ export async function PATCH(
 
     const isAdmin = user.role === "admin"
     const isOwner = task.supervisor_id === user.id
+    const isUnclaimedDoCreator =
+      user.role === "do_supervisor" &&
+      task.supervisor_id === null &&
+      task.status === "planned" &&
+      (!task.created_by || task.created_by === user.id)
 
-    if (!isAdmin && !isOwner) {
+    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-    if (!isAdmin && !withinEditWindow(task.created_at as string | null)) {
+    if (!isAdmin && !isUnclaimedDoCreator && !withinEditWindow(task.created_at as string | null)) {
       return NextResponse.json({ error: "Edit window expired (24 hours)" }, { status: 403 })
     }
 
@@ -209,7 +221,8 @@ export async function PATCH(
         ? requestedStatus
         : ((task.status as "planned" | "in_progress" | "on_hold" | "completed") || "completed")
 
-    const requireCrew = finalStatus === "in_progress" || finalStatus === "completed" || !isAdmin
+    const requireCrew =
+      !isUnclaimedDoCreator && (finalStatus === "in_progress" || finalStatus === "completed" || !isAdmin)
     if (requireCrew && (!Array.isArray(loader_ids) || loader_ids.length === 0)) {
       return NextResponse.json({ error: "At least one loader is required" }, { status: 422 })
     }
@@ -224,9 +237,21 @@ export async function PATCH(
       return NextResponse.json({ error: "At least one valid product is required" }, { status: 422 })
     }
 
-    const finalBay = bay_number !== undefined ? (bay_number ? String(bay_number) : null) : task.bay_number
-    const finalSupervisorId =
-      isAdmin && supervisor_id ? Number(supervisor_id) : Number(task.supervisor_id)
+    const finalBay = isUnclaimedDoCreator
+      ? null
+      : bay_number !== undefined
+        ? bay_number
+          ? String(bay_number)
+          : null
+        : task.bay_number
+    const finalSupervisorId: number | null =
+      isAdmin && supervisor_id !== undefined
+        ? supervisor_id
+          ? Number(supervisor_id)
+          : null
+        : task.supervisor_id
+          ? Number(task.supervisor_id)
+          : null
 
     // Enforce bay uniqueness when task is or transitions to in_progress
     if (finalStatus === "in_progress" && finalBay) {
@@ -305,7 +330,22 @@ export async function PATCH(
       return NextResponse.json({ error: taskErr.message }, { status: 500 })
     }
 
-    // 2. Update do_master & do_master_products if linked to a DO
+    // 2. Sync vehicle_no & DO products across linked child DOs
+    const { data: taskDoLinks } = await adminClient
+      .from("loading_task_dos")
+      .select("do_id")
+      .eq("loading_task_id", taskId)
+    const linkedDoIds = Array.from(
+      new Set([
+        ...(task.do_id ? [Number(task.do_id)] : []),
+        ...((taskDoLinks ?? []).map((r) => Number(r.do_id))),
+      ]),
+    )
+
+    if (cleanVehicle && (isAdmin || isUnclaimedDoCreator) && linkedDoIds.length > 0) {
+      await adminClient.from("do_master").update({ vehicle_no: cleanVehicle }).in("id", linkedDoIds)
+    }
+
     if (task.do_id && isAdmin) {
       const doMasterUpdate: Record<string, unknown> = {
         ...(cleanVehicle ? { vehicle_no: cleanVehicle } : {}),
@@ -325,14 +365,16 @@ export async function PATCH(
         if (dmErr) return NextResponse.json({ error: dmErr.message }, { status: 500 })
       }
 
-      await adminClient.from("do_master_products").delete().eq("do_master_id", task.do_id)
-      await adminClient.from("do_master_products").insert(
-        validProducts.map((p) => ({
-          do_master_id: task.do_id,
-          product_id: Number(p.product_id),
-          quantity: Number(p.planned_quantity ?? p.quantity) || 0,
-        })),
-      )
+      if (linkedDoIds.length <= 1) {
+        await adminClient.from("do_master_products").delete().eq("do_master_id", task.do_id)
+        await adminClient.from("do_master_products").insert(
+          validProducts.map((p) => ({
+            do_master_id: task.do_id,
+            product_id: Number(p.product_id),
+            quantity: Number(p.planned_quantity ?? p.quantity) || 0,
+          })),
+        )
+      }
     }
 
     // 3. Sync loading_task_products (preserves existing IDs so child runs aren't orphaned when possible)
@@ -439,6 +481,7 @@ export async function PATCH(
           .insert([
             {
               loading_task_id: taskId,
+              do_id: p.do_id ?? task.do_id ?? null,
               product_id: Number(p.product_id),
               planned_quantity: plannedQty,
               actual_quantity: pStatus === "completed" || pStatus === "partial" || actualQty > 0 ? actualQty : null,
@@ -581,7 +624,7 @@ export async function PATCH(
       .order("id", { ascending: false })
       .limit(1)
 
-    if (activeSess && activeSess.length > 0) {
+    if (activeSess && activeSess.length > 0 && finalSupervisorId) {
       const [{ data: lRows }, { data: bRows }] = await Promise.all([
         uniqueLoaderIds.length > 0
           ? adminClient.from("loaders").select("id, name").in("id", uniqueLoaderIds)
@@ -634,7 +677,7 @@ export async function DELETE(
 
     const { data: task, error: fetchErr } = await adminClient
       .from("loading_tasks")
-      .select("id, do_id, supervisor_id, created_at")
+      .select("id, do_id, supervisor_id, created_by, status, created_at")
       .eq("id", taskId)
       .single()
 
@@ -644,13 +687,30 @@ export async function DELETE(
 
     const isAdmin = user.role === "admin"
     const isOwner = task.supervisor_id === user.id
+    const isUnclaimedDoCreator =
+      user.role === "do_supervisor" &&
+      task.supervisor_id === null &&
+      task.status === "planned" &&
+      (!task.created_by || task.created_by === user.id)
 
-    if (!isAdmin && !isOwner) {
+    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-    if (!isAdmin && !withinEditWindow(task.created_at as string | null)) {
+    if (!isAdmin && !isUnclaimedDoCreator && !withinEditWindow(task.created_at as string | null)) {
       return NextResponse.json({ error: "Delete window expired (24 hours)" }, { status: 403 })
     }
+
+    // Collect all linked DO IDs before deleting
+    const { data: linkedDos } = await adminClient
+      .from("loading_task_dos")
+      .select("do_id")
+      .eq("loading_task_id", taskId)
+    const allDoIds = Array.from(
+      new Set([
+        ...(task.do_id ? [Number(task.do_id)] : []),
+        ...((linkedDos ?? []).map((r) => Number(r.do_id))),
+      ]),
+    )
 
     // Release any locked loaders first
     await adminClient
@@ -681,6 +741,7 @@ export async function DELETE(
 
     await adminClient.from("loading_task_team_sessions").delete().eq("loading_task_id", taskId)
     await adminClient.from("loading_task_products").delete().eq("loading_task_id", taskId)
+    await adminClient.from("loading_task_dos").delete().eq("loading_task_id", taskId)
     await adminClient.from("loading_task_submissions").delete().eq("loading_task_id", taskId)
     await adminClient.from("loading_task_assignments").delete().eq("loading_task_id", taskId)
     await adminClient.from("loading_task_bopt_assignments").delete().eq("loading_task_id", taskId)
@@ -690,18 +751,17 @@ export async function DELETE(
       return NextResponse.json({ error: delTaskErr.message }, { status: 500 })
     }
 
-    // Clean up auto-created DF-* DO master or unmark DO as unassigned if no other task uses it
-    if (task.do_id) {
-      const { data: siblings } = await adminClient
-        .from("loading_tasks")
-        .select("id")
-        .eq("do_id", task.do_id)
-        .limit(1)
-      if (!siblings || siblings.length === 0) {
+    // Clean up all orphaned auto-created DF-* DO masters or unmark manual DOs as unassigned
+    for (const did of allDoIds) {
+      const [{ data: siblingsA }, { data: siblingsB }] = await Promise.all([
+        adminClient.from("loading_tasks").select("id").eq("do_id", did).limit(1),
+        adminClient.from("loading_task_dos").select("id").eq("do_id", did).limit(1),
+      ])
+      if ((!siblingsA || siblingsA.length === 0) && (!siblingsB || siblingsB.length === 0)) {
         const { data: dm } = await adminClient
           .from("do_master")
           .select("id, do_number")
-          .eq("id", task.do_id)
+          .eq("id", did)
           .single()
         if (dm && String(dm.do_number ?? "").startsWith("DF-")) {
           await adminClient.from("do_master_products").delete().eq("do_master_id", dm.id)

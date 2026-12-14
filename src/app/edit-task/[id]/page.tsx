@@ -45,6 +45,7 @@ interface ProductRunRow {
 interface ProductRow {
   rowKey: number
   id?: number | null
+  doId?: number | null
   productId: number
   productCode: string
   productName: string
@@ -138,7 +139,7 @@ function EditTaskInner() {
   const params = useParams()
   const taskId = params?.id as string
   const supabase = createClientComponentClient()
-  const { user, isAdmin: ctxIsAdmin } = useUser()
+  const { user, isAdmin: ctxIsAdmin, isDOSupervisor } = useUser()
 
   const [initialLoading, setInitialLoading] = useState(true)
   const [canEdit, setCanEdit] = useState(false)
@@ -298,6 +299,7 @@ function EditTaskInner() {
         // Build product rows across any lifecycle stage
         const ltpRows = ((task.loading_task_products as Array<{
           id: number
+          do_id?: number | null
           product_id: number
           planned_quantity: number | null
           actual_quantity: number | null
@@ -360,6 +362,7 @@ function EditTaskInner() {
               return {
                 rowKey: idx + 1,
                 id: Number(row.id),
+                doId: row.do_id !== null && row.do_id !== undefined ? Number(row.do_id) : null,
                 productId: pid,
                 productCode: String(prod?.product_code ?? ""),
                 productName: String(prod?.name ?? ""),
@@ -633,7 +636,7 @@ function EditTaskInner() {
       return
     }
 
-    const requireCrew = status === "in_progress" || status === "completed" || !isAdmin
+    const requireCrew = status === "in_progress" || status === "completed" || (!isAdmin && !isDOSupervisor)
     if (requireCrew && selectedLoaders.length === 0) {
       toast.error("Please select at least one loader")
       return
@@ -682,6 +685,7 @@ function EditTaskInner() {
         const loaded = Number(p.quantity)
         return {
           ...(p.id ? { id: p.id } : {}),
+          ...(p.doId ? { do_id: p.doId } : {}),
           product_id: pid,
           planned_quantity: Number.isFinite(planned) && planned > 0 ? planned : Math.max(0, loaded || 0),
           quantity: Number.isFinite(loaded) && loaded >= 0 ? loaded : 0,
@@ -744,6 +748,8 @@ function EditTaskInner() {
       setTimeout(() => {
         if (isAdmin) {
           router.push("/dashboard?tab=dos")
+        } else if (isDOSupervisor) {
+          router.push("/dashboard")
         } else {
           router.push(`/simple-task-detail/${taskId}`)
         }
@@ -849,6 +855,10 @@ function EditTaskInner() {
             <span className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
               Admin Full Edit
             </span>
+          ) : isDOSupervisor ? (
+            <span className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
+              DO Edit (Unclaimed)
+            </span>
           ) : (
             <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
               Editable for 24h only
@@ -927,9 +937,34 @@ function EditTaskInner() {
               </div>
             )}
 
+            {/* DO Supervisor Operation Type switcher */}
+            {isDOSupervisor && !isAdmin && (
+              <div className="bg-white border border-gray-200 rounded-lg p-3">
+                <Label className="text-xs font-medium text-gray-600 mb-1.5 block">Operation Type</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["loading", "unloading"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTaskType(t)}
+                      className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
+                        taskType === t
+                          ? t === "unloading"
+                            ? "bg-orange-600 text-white border-orange-600"
+                            : "bg-purple-600 text-white border-purple-600"
+                          : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                      }`}
+                    >
+                      {t === "loading" ? "Loading" : "Unloading"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Vehicle + Bay */}
             <div className="bg-white border border-gray-200 rounded-lg p-3">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className={`grid ${isDOSupervisor && !isAdmin ? "grid-cols-1" : "grid-cols-2"} gap-2.5`}>
                 <div>
                   <Label className="text-xs font-medium text-gray-600 mb-1 block">Vehicle No *</Label>
                   <Input
@@ -945,25 +980,28 @@ function EditTaskInner() {
                   />
                   {vehicleError && <p className="text-red-500 text-[10px] mt-0.5">{vehicleError}</p>}
                 </div>
-                <div>
-                  <Label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
-                    <MapPin className="h-3 w-3 text-gray-400" />
-                    Bay {status === "in_progress" || status === "completed" ? "*" : "(Optional)"}
-                  </Label>
-                  <Select value={bayNumber || "__none__"} onValueChange={(v) => setBayNumber(v === "__none__" ? "" : v)}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select bay" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">No Bay</SelectItem>
-                      {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
-                        <SelectItem key={bay} value={String(bay)}>Bay {bay}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {(!isDOSupervisor || isAdmin) && (
+                  <div>
+                    <Label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                      <MapPin className="h-3 w-3 text-gray-400" />
+                      Bay {status === "in_progress" || status === "completed" ? "*" : "(Optional)"}
+                    </Label>
+                    <Select value={bayNumber || "__none__"} onValueChange={(v) => setBayNumber(v === "__none__" ? "" : v)}>
+                      <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select bay" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">No Bay</SelectItem>
+                        {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
+                          <SelectItem key={bay} value={String(bay)}>Bay {bay}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Date & Time */}
+            {(!isDOSupervisor || isAdmin) && (
             <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
               <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
@@ -1004,6 +1042,7 @@ function EditTaskInner() {
                 )}
               </div>
             </div>
+            )}
 
             {/* Products */}
             <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
@@ -1072,7 +1111,7 @@ function EditTaskInner() {
                           </Select>
                         </div>
 
-                        {isAdmin && (
+                        {(isAdmin || isDOSupervisor) && (
                           <div>
                             <p className="text-[10px] text-gray-500 mb-0.5 font-medium">
                               Planned {p.unit ? `(${p.unit})` : ""}
@@ -1088,6 +1127,7 @@ function EditTaskInner() {
                           </div>
                         )}
 
+                        {(!isDOSupervisor || isAdmin) && (
                         <div>
                           <p className="text-[10px] text-gray-500 mb-0.5 font-medium">
                             {isAdmin ? "Loaded" : "Qty"} {p.unit ? `(${p.unit})` : ""}
@@ -1101,6 +1141,7 @@ function EditTaskInner() {
                             className="h-8 text-xs px-2 bg-white"
                           />
                         </div>
+                        )}
 
                         {isAdmin && status !== "completed" && (
                           <div>
@@ -1128,6 +1169,7 @@ function EditTaskInner() {
                       </div>
 
                       {/* Individual Product Timing (matches Supervisor Start / End IST + Duration view) */}
+                      {(!isDOSupervisor || isAdmin) && (
                       <div className="bg-white border border-gray-100 rounded-md px-2.5 py-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-1">
@@ -1224,6 +1266,7 @@ function EditTaskInner() {
                           </div>
                         )}
                       </div>
+                      )}
                     </div>
                   )
                 })}
@@ -1238,6 +1281,7 @@ function EditTaskInner() {
             </div>
 
             {/* Loaders */}
+            {(!isDOSupervisor || isAdmin) && (
             <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
               <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
@@ -1321,8 +1365,10 @@ function EditTaskInner() {
                 )}
               </div>
             </div>
+            )}
 
             {/* BOPTs */}
+            {(!isDOSupervisor || isAdmin) && (
             <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
               <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-100">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
@@ -1406,6 +1452,7 @@ function EditTaskInner() {
                 )}
               </div>
             </div>
+            )}
 
           </div>
         </div>

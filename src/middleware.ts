@@ -6,6 +6,9 @@ const protectedRoutes: { [key: string]: string[] } = {
   "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
   "/spectator": ["ReadOnly", "viewer"],  // viewer = legacy pre-rename cookie
   "/create-do": ["do_supervisor", "admin"],
+  "/supervisor-create-do": ["do_supervisor", "admin"],
+  "/simple-loading-task": ["do_supervisor", "admin"],
+  "/simple-unloading-task": ["do_supervisor", "admin"],
   "/do-management": ["do_supervisor", "admin"],
   "/loading-form": ["loading_supervisor", "admin"],
   "/loading-timer": ["loading_supervisor", "admin","warehouse_incharge"],

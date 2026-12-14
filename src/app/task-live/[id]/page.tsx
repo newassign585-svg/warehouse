@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation"
 import {
   ArrowLeft, ArrowRight, ArrowRightLeft, Truck, MapPin, Package, Users, HardHat, Play, Square,
   CheckCircle, Clock, Loader2, AlertTriangle, RefreshCw, Info, Pencil, Pause, PauseCircle,
-  Zap, Plus, Lock,
+  Zap, Plus, Lock, ChevronDown, ChevronUp, Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,12 +20,14 @@ import { useUser } from "@/lib/user-context"
 import {
   normalizeLiveDoTask,
   getTaskVehicleNo,
+  getTaskDoNumbers,
   formatShortTimeIST,
   formatElapsedSince,
   getDoLiveStage,
   getDoStageStyle,
   getProductProgress,
   getProductRunBreakdownForOwner,
+  type LiveDoProductItem,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
@@ -68,6 +70,8 @@ function TaskLiveContent() {
   const [qtyInputs, setQtyInputs] = useState<Record<number, string>>({})
   const [holdModalOpen, setHoldModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
+  const [collapsedDos, setCollapsedDos] = useState<Record<number, boolean>>({})
+  const initializedCollapseTaskIdRef = useRef<number | null>(null)
   const firstQtyInputRef = useRef<HTMLInputElement | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -102,6 +106,22 @@ function TaskLiveContent() {
 
       const normalized = normalizeLiveDoTask(data.task)
       setTask(normalized)
+      if (normalized.dos.length > 1 && initializedCollapseTaskIdRef.current !== normalized.id) {
+        initializedCollapseTaskIdRef.current = normalized.id
+        const activeDoId =
+          normalized.dos.find((d) =>
+            normalized.loading_task_products.some((p) => p.do_id === d.do_id && p.status === "in_progress"),
+          )?.do_id ??
+          normalized.dos.find((d) =>
+            normalized.loading_task_products.some((p) => p.do_id === d.do_id && p.status !== "completed"),
+          )?.do_id ??
+          normalized.dos[0]?.do_id
+        const initialCollapsed: Record<number, boolean> = {}
+        for (const d of normalized.dos) {
+          initialCollapsed[d.do_id] = d.do_id !== activeDoId
+        }
+        setCollapsedDos(initialCollapsed)
+      }
       setBayOccupiedBy(data.bayOccupiedBy ?? null)
       setQtyInputs((prev) => {
         const next = { ...prev }
@@ -168,6 +188,11 @@ function TaskLiveContent() {
         { event: "*", schema: "public", table: "loading_task_team_sessions" },
         () => fetchAllData(activeTaskId, true),
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "loading_task_dos" },
+        () => fetchAllData(activeTaskId, true),
+      )
       .subscribe()
 
     return () => {
@@ -219,6 +244,23 @@ function TaskLiveContent() {
       await fetchAllData(String(task.id), true)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to stop product")
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleDropChildDo = async (doId: number, doNumber: string) => {
+    if (!task) return
+    if (!window.confirm(`Remove unstarted DO ${doNumber} from ${getTaskVehicleNo(task)}?`)) return
+    setBusyAction(`drop-do-${doId}`)
+    try {
+      const res = await fetch(`/api/do-tasks/${task.id}/dos/${doId}`, { method: "DELETE" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not remove DO")
+      toast.success(`Removed ${doNumber} from truck`)
+      await fetchAllData(String(task.id), true)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove DO")
     } finally {
       setBusyAction(null)
     }
@@ -291,7 +333,10 @@ function TaskLiveContent() {
     return s + ((b.lockedPriorQty + editableVal) * (Number(p.product?.unit_weight) || 0)) / 1000
   }, 0)
 
-  const isHeldOrHandover = Boolean(task && (task.status === "on_hold" || task.handover_pending))
+  const isUnclaimedPool = Boolean(task && task.status === "planned" && task.supervisor_id === null)
+  const isHeldOrHandover = Boolean(
+    task && (task.status === "on_hold" || task.handover_pending || isUnclaimedPool),
+  )
 
   const renderBottomActionsCard = () => {
     if (!task) return null
@@ -338,7 +383,7 @@ function TaskLiveContent() {
               className="flex-1 h-9 text-xs font-semibold border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl"
             >
               <PauseCircle className="h-3.5 w-3.5 mr-1.5" />
-              Put on Hold
+              {(task.dos?.length ?? 0) > 1 ? `Hold Truck (${task.dos.length} DOs)` : "Put on Hold"}
             </Button>
           )}
           <Button
@@ -349,7 +394,7 @@ function TaskLiveContent() {
             className="flex-1 h-9 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl"
           >
             <ArrowRightLeft className="h-3.5 w-3.5 mr-1.5" />
-            Transfer DO
+            {(task.dos?.length ?? 0) > 1 ? `Transfer Truck (${task.dos.length} DOs)` : "Transfer DO"}
           </Button>
         </div>
       </div>
@@ -420,12 +465,14 @@ function TaskLiveContent() {
                     <Zap className="h-3.5 w-3.5 text-purple-600" />
                     Active Jobs ({tabJobs.length})
                   </span>
-                  <Link
-                    href="/simple-loading-task"
-                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-purple-600 hover:text-purple-700"
-                  >
-                    <Plus className="h-3 w-3" /> New DO
-                  </Link>
+                  {(isAdmin || isWareHouseIncharge) && (
+                    <Link
+                      href="/supervisor-create-do"
+                      className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-purple-600 hover:text-purple-700"
+                    >
+                      <Plus className="h-3 w-3" /> New DO
+                    </Link>
+                  )}
                 </div>
 
                 <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -494,16 +541,24 @@ function TaskLiveContent() {
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
                   <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 space-y-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <Truck className="h-4 w-4 text-purple-600" />
                         <span className="text-sm font-bold text-gray-900">
                           {getTaskVehicleNo(task)}
                         </span>
+                        {getTaskDoNumbers(task).map((num) => (
+                          <span
+                            key={num}
+                            className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded"
+                          >
+                            {num}
+                          </span>
+                        ))}
                       </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span className="flex items-center gap-1 font-semibold text-purple-800 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
                           <MapPin className="h-3 w-3 text-purple-600" />
-                          Bay {String(task.bay_number ?? "—").padStart(2, "0")}
+                          {task.bay_number ? `Bay ${String(task.bay_number).padStart(2, "0")}` : "Bay Unassigned"}
                         </span>
                         {task.started_at && (
                           <span className="font-mono font-bold text-purple-700">
@@ -533,7 +588,14 @@ function TaskLiveContent() {
                   </div>
                 </div>
 
-                {/* Unhold OR Handover Team Setup Card */}
+                {/* Claim Unassigned DO OR Unhold OR Handover Team Setup Card */}
+                {isUnclaimedPool && (
+                  <DoResumeTeamCard
+                    task={task}
+                    mode="claim"
+                    onSuccess={() => fetchAllData(String(task.id), true)}
+                  />
+                )}
                 {task.status === "on_hold" && (
                   <DoResumeTeamCard
                     task={task}
@@ -541,7 +603,7 @@ function TaskLiveContent() {
                     onSuccess={() => fetchAllData(String(task.id), true)}
                   />
                 )}
-                {task.status !== "on_hold" && task.status !== "completed" && task.handover_pending && (
+                {task.status !== "on_hold" && task.status !== "completed" && task.handover_pending && !isUnclaimedPool && (
                   <DoResumeTeamCard
                     task={task}
                     mode="handover"
@@ -550,7 +612,7 @@ function TaskLiveContent() {
                 )}
 
                 {/* Bay Conflict Alert */}
-                {task.status === "planned" && !task.handover_pending && bayOccupiedBy && (
+                {task.status === "planned" && !task.handover_pending && !isUnclaimedPool && bayOccupiedBy && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5">
                     <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
                     <div className="text-xs text-amber-900">
@@ -563,7 +625,7 @@ function TaskLiveContent() {
                 )}
 
                 {/* Stage Status Banner (Pending / Paused) */}
-                {liveStage === "pending" && !bayOccupiedBy && (
+                {liveStage === "pending" && !bayOccupiedBy && !isUnclaimedPool && (
                   <div className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs text-blue-900">
                     <span className="font-semibold flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-blue-500" />
@@ -609,190 +671,277 @@ function TaskLiveContent() {
                   </div>
                 </div>
 
-                {/* Product Cards (Per-Product Start / Stop / Partial Resume) */}
+                {/* Product Cards (Grouped by DO when multi-DO vehicle, flat list for single DO) */}
                 <div className="space-y-2.5">
-                  {task.loading_task_products.map((item) => {
-                    const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
-                    const unit = item.product?.unit || "Units"
-                    const unitWt = Number(item.product?.unit_weight) || 0
-                    const plannedWtT = ((item.planned_quantity * unitWt) / 1000).toFixed(2)
-                    const { loadedQty, remainingQty, closedRuns } = getProductProgress(item, task.product_runs)
-                    const isItemActive = item.status === "in_progress"
-                    const isItemDone = item.status === "completed"
-                    const isItemPartial = item.status === "partial"
-                    const anotherActive = !!activeProduct && activeProduct.id !== item.id
-                    const disableStart =
-                      busyAction !== null ||
-                      task.status === "completed" ||
-                      isHeldOrHandover ||
-                      anotherActive ||
-                      (task.status === "planned" && !!bayOccupiedBy)
+                  {(() => {
+                    const renderProductCard = (item: LiveDoProductItem) => {
+                      const pName = item.product?.name || item.product?.product_code || `Product #${item.product_id}`
+                      const unit = item.product?.unit || "Units"
+                      const unitWt = Number(item.product?.unit_weight) || 0
+                      const plannedWtT = ((item.planned_quantity * unitWt) / 1000).toFixed(2)
+                      const { loadedQty, remainingQty, closedRuns } = getProductProgress(item, task.product_runs)
+                      const isItemActive = item.status === "in_progress"
+                      const isItemDone = item.status === "completed"
+                      const isItemPartial = item.status === "partial"
+                      const anotherActive = !!activeProduct && activeProduct.id !== item.id
+                      const disableStart =
+                        busyAction !== null ||
+                        task.status === "completed" ||
+                        isHeldOrHandover ||
+                        anotherActive ||
+                        (task.status === "planned" && !!bayOccupiedBy)
 
-                    return (
-                      <div
-                        key={item.id}
-                        className={`bg-white rounded-xl border p-3.5 shadow-sm transition-all ${
-                          isItemActive
-                            ? "border-purple-500 ring-2 ring-purple-100"
-                            : isItemDone
-                              ? "border-green-200"
-                              : isItemPartial
-                                ? "border-amber-300 bg-amber-50/20"
-                                : "border-gray-200"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            {isItemDone ? (
-                              <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
-                                <CheckCircle className="h-4 w-4 text-green-600" />
-                              </div>
-                            ) : isItemActive ? (
-                              <div className="h-8 w-8 rounded-full bg-purple-600 flex items-center justify-center flex-shrink-0">
-                                <Play className="h-4 w-4 text-white fill-current ml-0.5" />
-                              </div>
-                            ) : isItemPartial ? (
-                              <div className="h-8 w-8 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
-                                <PauseCircle className="h-4 w-4 text-amber-600" />
-                              </div>
-                            ) : (
-                              <div className="h-8 w-8 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
-                                <Pause className="h-4 w-4 text-gray-500" />
-                              </div>
-                            )}
-
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold text-gray-900 truncate">{pName}</p>
-                              <p className="text-xs text-gray-500 mt-0.5">
-                                {isItemPartial || (isItemActive && loadedQty > 0) ? (
-                                  <>
-                                    <span className="font-semibold text-amber-800">
-                                      Loaded {loadedQty}/{item.planned_quantity} {unit}
-                                    </span>
-                                    {" · "}
-                                    <span className="font-semibold text-purple-700">
-                                      {remainingQty} left
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    {item.planned_quantity} {unit}
-                                    {unitWt > 0 ? ` | ${plannedWtT} T` : ""}
-                                  </>
-                                )}
-                              </p>
-                            </div>
-                          </div>
-
-                          <Badge
-                            className={
-                              isItemDone
-                                ? "bg-green-100 text-green-700 border-0 flex-shrink-0"
-                                : isItemActive
-                                  ? "bg-purple-600 text-white border-0 flex-shrink-0"
-                                  : isItemPartial
-                                    ? "bg-amber-100 text-amber-800 border-0 flex-shrink-0"
-                                    : "bg-gray-100 text-gray-600 border-0 flex-shrink-0"
-                            }
-                          >
-                            {isItemDone
-                              ? "Completed"
-                              : isItemActive
-                                ? "In Progress"
+                      return (
+                        <div
+                          key={item.id}
+                          className={`bg-white rounded-xl border p-3.5 shadow-sm transition-all ${
+                            isItemActive
+                              ? "border-purple-500 ring-2 ring-purple-100"
+                              : isItemDone
+                                ? "border-green-200"
                                 : isItemPartial
-                                  ? `Partial (${loadedQty}/${item.planned_quantity})`
-                                  : "Pending"}
-                          </Badge>
-                        </div>
+                                  ? "border-amber-300 bg-amber-50/20"
+                                  : "border-gray-200"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {isItemDone ? (
+                                <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
+                                  <CheckCircle className="h-4 w-4 text-green-600" />
+                                </div>
+                              ) : isItemActive ? (
+                                <div className="h-8 w-8 rounded-full bg-purple-600 flex items-center justify-center flex-shrink-0">
+                                  <Play className="h-4 w-4 text-white fill-current ml-0.5" />
+                                </div>
+                              ) : isItemPartial ? (
+                                <div className="h-8 w-8 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
+                                  <PauseCircle className="h-4 w-4 text-amber-600" />
+                                </div>
+                              ) : (
+                                <div className="h-8 w-8 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
+                                  <Pause className="h-4 w-4 text-gray-500" />
+                                </div>
+                              )}
 
-                        {/* Shift Contribution Chips */}
-                        {closedRuns.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {closedRuns.map((run) => (
-                              <span
-                                key={run.id}
-                                className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full"
-                              >
-                                {run.supervisor_name || "Supervisor"}: {run.quantity_loaded} {unit}
-                              </span>
-                            ))}
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-gray-900 truncate">{pName}</p>
+                                <p className="text-xs text-gray-500 mt-0.5">
+                                  {isItemPartial || (isItemActive && loadedQty > 0) ? (
+                                    <>
+                                      <span className="font-semibold text-amber-800">
+                                        Loaded {loadedQty}/{item.planned_quantity} {unit}
+                                      </span>
+                                      {" · "}
+                                      <span className="font-semibold text-purple-700">
+                                        {remainingQty} left
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {item.planned_quantity} {unit}
+                                      {unitWt > 0 ? ` | ${plannedWtT} T` : ""}
+                                    </>
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+
+                            <Badge
+                              className={
+                                isItemDone
+                                  ? "bg-green-100 text-green-700 border-0 flex-shrink-0"
+                                  : isItemActive
+                                    ? "bg-purple-600 text-white border-0 flex-shrink-0"
+                                    : isItemPartial
+                                      ? "bg-amber-100 text-amber-800 border-0 flex-shrink-0"
+                                      : "bg-gray-100 text-gray-600 border-0 flex-shrink-0"
+                              }
+                            >
+                              {isItemDone
+                                ? "Completed"
+                                : isItemActive
+                                  ? "In Progress"
+                                  : isItemPartial
+                                    ? `Partial (${loadedQty}/${item.planned_quantity})`
+                                    : "Pending"}
+                            </Badge>
                           </div>
-                        )}
 
-                        {/* Completed Row Footer */}
-                        {isItemDone && (
-                          <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
-                            <span>
-                              Start: <strong>{formatShortTimeIST(item.started_at)}</strong>
-                              {" · "}
-                              Stop: <strong>{formatShortTimeIST(item.completed_at)}</strong>
-                            </span>
-                            <span className="flex items-center gap-1 font-semibold text-gray-700">
-                              <Clock className="h-3 w-3 text-gray-400" />
-                              {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
-                            </span>
-                          </div>
-                        )}
+                          {closedRuns.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {closedRuns.map((run) => (
+                                <span
+                                  key={run.id}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full"
+                                >
+                                  {run.supervisor_name || "Supervisor"}: {run.quantity_loaded} {unit}
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
-                        {/* In Progress Row Footer + Stop Button */}
-                        {isItemActive && (
-                          <div className="mt-2.5 pt-2 border-t border-purple-100 space-y-2.5">
-                            <div className="flex items-center justify-between text-xs text-gray-700">
+                          {isItemDone && (
+                            <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
                               <span>
-                                Started: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                                Start: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                                {" · "}
+                                Stop: <strong>{formatShortTimeIST(item.completed_at)}</strong>
                               </span>
-                              <span className="flex items-center gap-1 font-bold font-mono text-purple-700">
-                                <Clock className="h-3.5 w-3.5" />
-                                {formatDurationMinutes(item.started_at, null, nowMs)}
+                              <span className="flex items-center gap-1 font-semibold text-gray-700">
+                                <Clock className="h-3 w-3 text-gray-400" />
+                                {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
                               </span>
                             </div>
-                            <Button
-                              type="button"
-                              onClick={() => handleStopProduct(item.id, pName)}
-                              disabled={busyAction !== null}
-                              className="w-full h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
-                            >
-                              {busyAction === `end-${item.id}` ? (
-                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Stopping…</>
-                              ) : (
-                                <><Square className="h-4 w-4 mr-2 fill-current" /> Stop {opVerb}</>
-                              )}
-                            </Button>
-                          </div>
-                        )}
+                          )}
 
-                        {/* Pending OR Partial Row Footer + Start / Resume Button */}
-                        {(item.status === "pending" || isItemPartial) && task.status !== "completed" && (
-                          <div className="mt-2.5 pt-2 border-t border-gray-100">
-                            <Button
+                          {isItemActive && (
+                            <div className="mt-2.5 pt-2 border-t border-purple-100 space-y-2.5">
+                              <div className="flex items-center justify-between text-xs text-gray-700">
+                                <span>
+                                  Started: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                                </span>
+                                <span className="flex items-center gap-1 font-bold font-mono text-purple-700">
+                                  <Clock className="h-3.5 w-3.5" />
+                                  {formatDurationMinutes(item.started_at, null, nowMs)}
+                                </span>
+                              </div>
+                              <Button
+                                type="button"
+                                onClick={() => handleStopProduct(item.id, pName)}
+                                disabled={busyAction !== null}
+                                className="w-full h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
+                              >
+                                {busyAction === `end-${item.id}` ? (
+                                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Stopping…</>
+                                ) : (
+                                  <><Square className="h-4 w-4 mr-2 fill-current" /> Stop {opVerb}</>
+                                )}
+                              </Button>
+                            </div>
+                          )}
+
+                          {(item.status === "pending" || isItemPartial) && task.status !== "completed" && (
+                            <div className="mt-2.5 pt-2 border-t border-gray-100">
+                              <Button
+                                type="button"
+                                onClick={() => handleStartProduct(item.id, pName)}
+                                disabled={disableStart}
+                                className={`w-full h-9 text-xs font-semibold rounded-xl ${
+                                  disableStart
+                                    ? "bg-gray-100 text-gray-400 hover:bg-gray-100"
+                                    : isItemPartial
+                                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                                      : isUnload
+                                        ? "bg-orange-600 hover:bg-orange-700 text-white"
+                                        : "bg-purple-600 hover:bg-purple-700 text-white"
+                                }`}
+                              >
+                                {busyAction === `start-${item.id}` ? (
+                                  <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Starting…</>
+                                ) : isHeldOrHandover ? (
+                                  <><Lock className="h-3.5 w-3.5 mr-1.5" /> {task.status === "on_hold" ? "Unhold DO First" : isUnclaimedPool ? "Claim DO First" : "Confirm Team First"}</>
+                                ) : isItemPartial ? (
+                                  <><Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Resume Remaining ({remainingQty} {unit})</>
+                                ) : (
+                                  <><Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Start {opVerb}</>
+                                )}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    }
+
+                    if ((task.dos?.length ?? 0) <= 1) {
+                      return task.loading_task_products.map((item) => renderProductCard(item))
+                    }
+
+                    return task.dos.map((childDo, doIdx) => {
+                      const items = task.loading_task_products.filter((p) => p.do_id === childDo.do_id)
+                      const doDone = items.filter((p) => p.status === "completed").length
+                      const doActive = items.some((p) => p.status === "in_progress")
+                      const doPartial = items.some((p) => p.status === "partial") || (doDone > 0 && doDone < items.length)
+                      const doAllDone = items.length > 0 && doDone === items.length
+                      const doWtT =
+                        items.reduce((s, p) => s + ((Number(p.planned_quantity) || 0) * (Number(p.product?.unit_weight) || 0)) / 1000, 0)
+                      const isCollapsed = Boolean(collapsedDos[childDo.do_id])
+                      const canDropDo =
+                        task.status !== "completed" &&
+                        items.every((p) => p.status === "pending" && (Number(p.actual_quantity) || 0) === 0)
+
+                      return (
+                        <div
+                          key={childDo.do_id}
+                          className={`border rounded-2xl overflow-hidden transition-colors ${
+                            doActive
+                              ? "border-purple-400 bg-purple-50/25 shadow-sm"
+                              : doAllDone
+                                ? "border-emerald-200 bg-emerald-50/20"
+                                : "border-purple-200/80 bg-purple-50/15"
+                          }`}
+                        >
+                          <div className="px-3.5 py-2.5 bg-white border-b border-purple-100 flex items-center justify-between gap-2">
+                            <button
                               type="button"
-                              onClick={() => handleStartProduct(item.id, pName)}
-                              disabled={disableStart}
-                              className={`w-full h-9 text-xs font-semibold rounded-xl ${
-                                disableStart
-                                  ? "bg-gray-100 text-gray-400 hover:bg-gray-100"
-                                  : isItemPartial
-                                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                    : isUnload
-                                      ? "bg-orange-600 hover:bg-orange-700 text-white"
-                                      : "bg-purple-600 hover:bg-purple-700 text-white"
-                              }`}
+                              onClick={() =>
+                                setCollapsedDos((prev) => ({ ...prev, [childDo.do_id]: !prev[childDo.do_id] }))
+                              }
+                              className="flex items-center gap-2 text-left min-w-0 flex-1"
                             >
-                              {busyAction === `start-${item.id}` ? (
-                                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Starting…</>
-                              ) : isHeldOrHandover ? (
-                                <><Lock className="h-3.5 w-3.5 mr-1.5" /> {task.status === "on_hold" ? "Unhold DO First" : "Confirm Team First"}</>
-                              ) : isItemPartial ? (
-                                <><Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Resume Remaining ({remainingQty} {unit})</>
+                              {isCollapsed ? (
+                                <ChevronDown className="h-4 w-4 text-gray-400 flex-shrink-0" />
                               ) : (
-                                <><Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Start {opVerb}</>
+                                <ChevronUp className="h-4 w-4 text-gray-400 flex-shrink-0" />
                               )}
-                            </Button>
+                              <span className="text-xs font-extrabold text-gray-900">
+                                DO {doIdx + 1}
+                              </span>
+                              <span className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">
+                                {childDo.do_number}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                  doAllDone
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : doActive
+                                      ? isUnload
+                                        ? "bg-orange-100 text-orange-700"
+                                        : "bg-purple-100 text-purple-700"
+                                      : doPartial
+                                        ? "bg-amber-100 text-amber-700"
+                                        : "bg-gray-100 text-gray-600"
+                                }`}
+                              >
+                                {doAllDone ? "✓ Done" : doActive ? `${opVerb}ing` : doPartial ? "Partial" : "Pending"}
+                              </span>
+                              <span className="text-[11px] text-gray-500 font-semibold truncate">
+                                {doDone}/{items.length} · {doWtT.toFixed(2)} T
+                              </span>
+                            </button>
+
+                            {canDropDo && (
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => handleDropChildDo(childDo.do_id, childDo.do_number)}
+                                title="Drop unstarted DO from this truck"
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 px-2 py-1 rounded-lg flex-shrink-0"
+                              >
+                                <Trash2 className="h-3 w-3" /> Drop DO
+                              </button>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
+
+                          {!isCollapsed && (
+                            <div className="p-2.5 space-y-2">
+                              {items.map((item) => renderProductCard(item))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })
+                  })()}
                 </div>
 
                 {/* Mobile Bottom Total Weight, Next Step & Hold/Transfer CTA */}
@@ -823,6 +972,14 @@ function TaskLiveContent() {
                       <span className="text-gray-500 flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 text-gray-400" /> Vehicle</span>
                       <span className="font-semibold text-gray-900">{getTaskVehicleNo(task)}</span>
                     </div>
+                    {getTaskDoNumbers(task).length > 0 && (
+                      <div className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-gray-500 flex items-center gap-1.5">DO Number{getTaskDoNumbers(task).length > 1 ? "s" : ""}</span>
+                        <span className="font-mono text-[11px] font-bold text-blue-700 text-right">
+                          {getTaskDoNumbers(task).join(", ")}
+                        </span>
+                      </div>
+                    )}
                     <div className="py-1.5 flex items-center justify-between">
                       <span className="text-gray-500 flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-gray-400" /> Bay</span>
                       <span className="font-semibold text-gray-900">Bay {String(task.bay_number ?? "—").padStart(2, "0")}</span>
@@ -910,11 +1067,22 @@ function TaskLiveContent() {
                       const ownQtyNum = Number(ownValStr) || 0
                       const totalQtyNum = breakdown.lockedPriorQty + ownQtyNum
                       const wtT = ((totalQtyNum * unitWt) / 1000).toFixed(2)
+                      const prodDoNumber =
+                        (task.dos?.length ?? 0) > 1
+                          ? task.dos.find((d) => d.do_id === item.do_id)?.do_number
+                          : null
                       return (
                         <div key={item.id} className="px-3.5 py-2.5 space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold text-gray-900 break-words leading-snug">{pName}</p>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {prodDoNumber && (
+                                  <span className="font-mono text-[9px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                                    {prodDoNumber}
+                                  </span>
+                                )}
+                                <p className="text-xs font-semibold text-gray-900 break-words leading-snug">{pName}</p>
+                              </div>
                               {(item.started_at || item.completed_at) && (
                                 <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
                                   {formatShortTimeIST(item.started_at)} – {formatShortTimeIST(item.completed_at)} IST

@@ -4,43 +4,24 @@ import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import {
   MapPin, Truck, Users, Clock, CheckCircle, PlayCircle,
-  RefreshCw, HardHat, Eye, EyeOff, ChevronRight, Pause, PauseCircle, ArrowRightLeft, Warehouse, Plus,
+  RefreshCw, HardHat, Eye, EyeOff, ChevronRight, Pause, PauseCircle, ArrowRightLeft, Warehouse, Plus, Layers,
 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   normalizeLiveDoTask,
   getTaskVehicleNo,
+  getTaskDoNumbers,
+  getChildDoSummaries,
+  taskMatchesSearch,
+  computeTaskTonnage,
   formatShortTimeIST,
   formatElapsedSince,
   getDoLiveStage,
   getDoStageStyle,
-  getProductProgress,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
 const ALL_BAYS = Array.from({ length: 12 }, (_, i) => String(i + 1))
-
-function computeTaskTonnage(task: LiveDoTask) {
-  let totalT = 0
-  let loadedT = 0
-  for (const p of task.loading_task_products) {
-    const uw = Number(p.product?.unit_weight) || 0
-    const plannedKg = (Number(p.planned_quantity) || 0) * uw
-    totalT += plannedKg / 1000
-    const { loadedQty } = getProductProgress(p, task.product_runs)
-    loadedT += (loadedQty * uw) / 1000
-  }
-  const pct = totalT > 0
-    ? Math.min(100, Math.round((loadedT / totalT) * 100))
-    : task.loading_task_products.length > 0
-      ? Math.round(
-          (task.loading_task_products.filter((p) => p.status === "completed").length /
-            task.loading_task_products.length) *
-            100,
-        )
-      : 0
-  return { totalT, loadedT, pct }
-}
 
 export default function LiveBaysBoard({
   compact = false,
@@ -93,6 +74,7 @@ export default function LiveBaysBoard({
     const channel = supabase
       .channel("live-bays-board")
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, () => fetchLive(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_dos" }, () => fetchLive(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, () => fetchLive(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_product_runs" }, () => fetchLive(true))
       .subscribe()
@@ -103,16 +85,8 @@ export default function LiveBaysBoard({
     }
   }, [supabase, fetchLive])
 
-  const q = searchQuery.trim().toLowerCase()
-  const filteredTasks = q
-    ? tasks.filter(
-        (t) =>
-          getTaskVehicleNo(t).toLowerCase().includes(q) ||
-          (t.do_master?.do_number ?? "").toLowerCase().includes(q) ||
-          (t.do_master?.physical_do_number ?? "").toLowerCase().includes(q) ||
-          (t.bay_number ?? "").toLowerCase().includes(q) ||
-          (t.users?.name ?? "").toLowerCase().includes(q),
-      )
+  const filteredTasks = searchQuery.trim()
+    ? tasks.filter((t) => taskMatchesSearch(t, searchQuery))
     : tasks
 
   const COMPLETED_BAY_WINDOW_MS = 15 * 60 * 1000
@@ -205,20 +179,34 @@ export default function LiveBaysBoard({
     const doneProds = primaryTask.loading_task_products.filter((p) => p.status === "completed").length
     const totalProds = primaryTask.loading_task_products.length
     const { totalT, loadedT, pct } = computeTaskTonnage(primaryTask)
+    const childDos = getChildDoSummaries(primaryTask)
+    const doIndexById = new Map(childDos.map((d) => [d.do_id, d.index]))
 
     const loaderNames = primaryTask.loading_task_assignments.map((a) => a.loaders?.name).filter(Boolean)
     const boptNames = primaryTask.loading_task_bopt_assignments.map((b) => b.bopts?.name).filter(Boolean)
 
+    const isMultiDo = childDos.length > 1
+
     const cardBody = (
       <div
-        className={`bg-white border-2 ${style.borderClass} rounded-2xl shadow-sm overflow-hidden flex flex-col ${
+        className={`${
+          isMultiDo
+            ? "bg-gradient-to-b from-indigo-50/70 via-white to-white border-2 border-indigo-400 ring-1 ring-indigo-100"
+            : `bg-white border-2 ${style.borderClass}`
+        } rounded-2xl shadow-sm overflow-hidden flex flex-col ${
           linkToExecution ? "hover:shadow-md transition-all cursor-pointer" : ""
         }`}
       >
         {/* Bay Top Bar */}
-        <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2 border-b border-gray-100">
+        <div className={`px-3.5 pt-3 pb-2 flex items-center justify-between gap-2 border-b ${isMultiDo ? "border-indigo-100 bg-indigo-50/40" : "border-gray-100"}`}>
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-sm font-black text-gray-900 tracking-tight">{bayCode}</span>
+            {isMultiDo && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold">
+                <Layers className="h-2.5 w-2.5" />
+                {childDos.length} DOs
+              </span>
+            )}
           </div>
 
           {/* Color-coded Stage Pill */}
@@ -239,11 +227,18 @@ export default function LiveBaysBoard({
             <div className="flex items-center gap-2 min-w-0">
               <Truck className="h-4 w-4 text-gray-400 flex-shrink-0" />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-gray-900 truncate leading-tight">
-                  {getTaskVehicleNo(primaryTask)}
-                </p>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <p className="text-sm font-bold text-gray-900 truncate leading-tight">
+                    {getTaskVehicleNo(primaryTask)}
+                  </p>
+                  {getTaskDoNumbers(primaryTask).map((num) => (
+                    <span key={num} className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                      {num}
+                    </span>
+                  ))}
+                </div>
                 <p className="text-[11px] text-gray-500 truncate mt-0.5">
-                  Supervisor: <strong className="text-gray-700">{primaryTask.users?.name || "—"}</strong>
+                  Supervisor: <strong className="text-gray-700">{primaryTask.users?.name || "Unclaimed"}</strong>
                 </p>
               </div>
             </div>
@@ -258,6 +253,49 @@ export default function LiveBaysBoard({
               </span>
             )}
           </div>
+
+          {/* Multi-DO Per-DO Live Status Strip */}
+          {childDos.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {childDos.map((d) => (
+                <span
+                  key={d.do_id}
+                  title={`${d.do_number}: ${d.doneCount}/${d.totalCount} products`}
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    d.stage === "completed"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : d.stage === "active"
+                        ? isUnload
+                          ? "bg-orange-50 text-orange-700 border-orange-200"
+                          : "bg-purple-50 text-purple-700 border-purple-200"
+                        : d.stage === "partial"
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : "bg-gray-50 text-gray-500 border-gray-200"
+                  }`}
+                >
+                  {d.stage === "completed" ? (
+                    <CheckCircle className="h-2.5 w-2.5" />
+                  ) : d.stage === "active" ? (
+                    <span className={`h-1.5 w-1.5 rounded-full animate-pulse ${isUnload ? "bg-orange-600" : "bg-purple-600"}`} />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-gray-300" />
+                  )}
+                  DO {d.index}
+                  <span className="font-normal opacity-85">
+                    {d.stage === "completed"
+                      ? "Done"
+                      : d.stage === "active"
+                        ? isUnload
+                          ? "Unloading"
+                          : "Loading"
+                        : d.stage === "partial"
+                          ? "Partial"
+                          : "Pending"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Current / Paused / Pending / Completed Material Box */}
           <div className={`rounded-xl border px-3 py-2 ${style.cardBgClass} ${style.borderClass}`}>
@@ -362,6 +400,11 @@ export default function LiveBaysBoard({
                       <span className={`h-2.5 w-2.5 rounded-full flex-shrink-0 mx-0.5 ${style.dotClass}`} />
                     ) : (
                       <span className="h-2.5 w-2.5 rounded-full border border-gray-300 flex-shrink-0 mx-0.5" />
+                    )}
+                    {childDos.length > 1 && item.do_id && doIndexById.has(item.do_id) && (
+                      <span className="text-[9px] font-extrabold bg-slate-100 text-slate-600 px-1 py-0.5 rounded flex-shrink-0">
+                        DO{doIndexById.get(item.do_id)}
+                      </span>
                     )}
                     <span className="truncate">{pName}</span>
                     <span className="text-[10px] text-gray-400 flex-shrink-0">

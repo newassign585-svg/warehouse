@@ -28,6 +28,7 @@ import { toast } from "sonner"
 import {
   formatShortTimeIST,
   getProductProgress,
+  getTaskDoNumbers,
   type LiveDoProductItem,
   type LiveDoTask,
 } from "@/types/live-do-types"
@@ -112,7 +113,7 @@ export function DoHoldModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900">
             <PauseCircle className="h-5 w-5 text-rose-600" />
-            Put DO on Hold
+            {(task.dos?.length ?? 0) > 1 ? `Put Whole Truck on Hold (${task.dos.length} DOs)` : "Put DO on Hold"}
           </DialogTitle>
         </DialogHeader>
 
@@ -284,7 +285,7 @@ export function DoTransferModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900">
             <ArrowRightLeft className="h-5 w-5 text-indigo-600" />
-            Transfer DO / Handover
+            {(task.dos?.length ?? 0) > 1 ? `Transfer Whole Truck (${task.dos.length} DOs)` : "Transfer DO / Handover"}
           </DialogTitle>
         </DialogHeader>
 
@@ -410,7 +411,7 @@ export function DoResumeTeamCard({
   onSuccess,
 }: {
   task: LiveDoTask
-  mode: "unhold" | "handover"
+  mode: "unhold" | "handover" | "claim"
   onSuccess: () => Promise<void>
 }) {
   const [opts, setOpts] = useState<OptionsResponse | null>(null)
@@ -462,9 +463,11 @@ export function DoResumeTeamCard({
     setSubmitting(true)
     try {
       const endpoint =
-        mode === "unhold"
-          ? `/api/do-tasks/${task.id}/unhold`
-          : `/api/do-tasks/${task.id}/resume-handover`
+        mode === "claim"
+          ? `/api/do-tasks/${task.id}/claim`
+          : mode === "unhold"
+            ? `/api/do-tasks/${task.id}/unhold`
+            : `/api/do-tasks/${task.id}/resume-handover`
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -477,9 +480,11 @@ export function DoResumeTeamCard({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to resume DO")
       toast.success(
-        mode === "unhold"
-          ? `DO resumed on Bay ${bayNumber}!`
-          : "Your team is confirmed — you can now start loading.",
+        mode === "claim"
+          ? `Claimed & started on Bay ${bayNumber}!`
+          : mode === "unhold"
+            ? `DO resumed on Bay ${bayNumber}!`
+            : "Your team is confirmed — you can now start loading.",
       )
       await onSuccess()
     } catch (err) {
@@ -515,13 +520,27 @@ export function DoResumeTeamCard({
     <div className="bg-white border-2 border-indigo-200 rounded-2xl p-4 space-y-4 shadow-sm">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <Badge className={mode === "unhold" ? "bg-rose-600 text-white" : "bg-indigo-600 text-white"}>
-            {mode === "unhold" ? "On Hold — Ready to Resume" : "DO Handover — Setup Team"}
+          <Badge
+            className={
+              mode === "claim"
+                ? "bg-emerald-600 text-white"
+                : mode === "unhold"
+                  ? "bg-rose-600 text-white"
+                  : "bg-indigo-600 text-white"
+            }
+          >
+            {mode === "claim"
+              ? "Available DO — Pick Bay & Team"
+              : mode === "unhold"
+                ? "On Hold — Ready to Resume"
+                : "DO Handover — Setup Team"}
           </Badge>
           <h3 className="text-sm font-bold text-gray-900 mt-1.5">
-            {mode === "unhold"
-              ? "Unhold Truck & Confirm Bay / Team"
-              : `Transferred from ${task.transferred_from_user?.name || "Previous Supervisor"}`}
+            {mode === "claim"
+              ? `Select Bay, Loaders & BOPT to Start${getTaskDoNumbers(task).length > 0 ? ` (${getTaskDoNumbers(task).join(", ")})` : ""}`
+              : mode === "unhold"
+                ? "Unhold Truck & Confirm Bay / Team"
+                : `Transferred from ${task.transferred_from_user?.name || "Previous Supervisor"}`}
           </h3>
           {mode === "unhold" && task.hold_reason && (
             <p className="text-xs text-rose-700 mt-0.5">Hold Reason: {task.hold_reason}</p>
@@ -583,7 +602,7 @@ export function DoResumeTeamCard({
           <div className="space-y-1.5">
             <label className="font-semibold text-gray-700 flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5 text-purple-600" />
-              {mode === "unhold" ? "Select Available Bay *" : "Confirm Bay"}
+              {mode === "unhold" || mode === "claim" ? "Select Available Bay *" : "Confirm Bay"}
             </label>
             <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
               {Array.from({ length: 12 }, (_, idx) => String(idx + 1)).map((b) => {
@@ -728,10 +747,14 @@ export function DoResumeTeamCard({
             type="button"
             onClick={handleSubmit}
             disabled={submitting || !bayNumber || selectedLoaderIds.length === 0 || selectedBoptIds.length === 0}
-            className="w-full h-11 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl"
+            className={`w-full h-11 text-white font-semibold text-sm rounded-xl ${
+              mode === "claim" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"
+            }`}
           >
             {submitting ? (
               <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Confirming…</>
+            ) : mode === "claim" ? (
+              <><Play className="h-4 w-4 mr-2 fill-current" /> Claim &amp; Start Loading on Bay {bayNumber || "—"}</>
             ) : mode === "unhold" ? (
               <><Play className="h-4 w-4 mr-2 fill-current" /> Unhold &amp; Resume on Bay {bayNumber || "—"}</>
             ) : (

@@ -42,6 +42,7 @@ export async function POST(
         started_at,
         planned_start_time,
         do_master:do_id ( id, do_number, physical_do_number, vehicle_no ),
+        loading_task_dos ( sort_order, do_master:do_id ( id, do_number ) ),
         loading_task_assignments ( loader_id, loaders:loader_id ( id, name ) ),
         loading_task_bopt_assignments ( bopt_id, bopts:bopt_id ( id, name ) ),
         loading_task_team_sessions (
@@ -234,6 +235,17 @@ export async function POST(
       "N/A"
     const doNumber = (doObj as { do_number?: string } | null)?.do_number
     const physicalDoNumber = (doObj as { physical_do_number?: string | null } | null)?.physical_do_number
+    const childDoNumbers = Array.from(
+      new Set(
+        ((task as { loading_task_dos?: Array<{ do_master?: { do_number?: string } | Array<{ do_number?: string }> | null }> }).loading_task_dos ?? [])
+          .map((d) => {
+            const dm = Array.isArray(d.do_master) ? d.do_master[0] : d.do_master
+            return dm?.do_number ? String(dm.do_number) : null
+          })
+          .filter((n): n is string => Boolean(n)),
+      ),
+    )
+    const doSummaryText = childDoNumbers.length > 0 ? childDoNumbers.join(", ") : (doNumber ?? "")
 
     const loaderNames: string[] = []
     const loaderIds: number[] = []
@@ -293,7 +305,7 @@ export async function POST(
     )
 
     const totalWtT = totalWeightKg / 1000
-    const remark = `${doNumber ? `DO: ${doNumber} | ` : ""}${physicalDoNumber ? `Physical DO: ${physicalDoNumber} | ` : ""}Vehicle: ${vehicleNo} | Bay: ${task.bay_number ?? ""} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | ${allSessionSupervisors.length > 1 ? `Supervisors: ${allSessionSupervisors.join(" → ")} | ` : ""}Loaders: ${allSessionLoaders.join(", ") || "None"} | BOPT: ${allSessionBopts.join(", ") || "None"} | Products: ${productSummaries.join(", ")}`
+    const remark = `${doSummaryText ? `DO: ${doSummaryText} | ` : ""}${physicalDoNumber ? `Physical DO: ${physicalDoNumber} | ` : ""}Vehicle: ${vehicleNo} | Bay: ${task.bay_number ?? ""} | Qty: ${totalQty} | Weight: ${totalWtT.toFixed(2)} T | ${allSessionSupervisors.length > 1 ? `Supervisors: ${allSessionSupervisors.join(" → ")} | ` : ""}Loaders: ${allSessionLoaders.join(", ") || "None"} | BOPT: ${allSessionBopts.join(", ") || "None"} | Products: ${productSummaries.join(", ")}`
 
     // 1. Ensure submission does not already exist
     const { data: existingSubs } = await adminClient

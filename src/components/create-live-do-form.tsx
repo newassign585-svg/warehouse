@@ -3,8 +3,8 @@
 import type React from "react"
 import { useState, useEffect, useCallback } from "react"
 import {
-  ArrowLeft, X, Plus, Users, Truck, Package, Trash2, MapPin, HardHat,
-  ChevronDown, ChevronUp, Search, Play, UserCog,
+  ArrowLeft, X, Plus, Minus, Users, Truck, Package, Trash2, MapPin, HardHat,
+  ChevronDown, ChevronUp, Search, Play, UserCog, Layers, Link2,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -17,7 +17,7 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 import Sidebar from "@/components/sidebar"
-import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
+import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
 interface ProductOption {
   value: string
@@ -37,6 +37,12 @@ interface ProductRow {
   total_weight: number
 }
 
+interface DoBlock {
+  key: number
+  open: boolean
+  products: ProductRow[]
+}
+
 interface LoaderItem {
   id: number
   name: string
@@ -49,6 +55,10 @@ interface BoptItem {
   id: number
   name: string
   is_active: boolean
+}
+
+function emptyProductRow(id: number): ProductRow {
+  return { id, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 }
 }
 
 function Section({
@@ -78,9 +88,7 @@ function Section({
             </span>
           )}
         </span>
-        {open
-          ? <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
-          : <ChevronDown className="h-3.5 w-3.5 text-gray-400" />}
+        {open ? <ChevronUp className="h-3.5 w-3.5 text-gray-400" /> : <ChevronDown className="h-3.5 w-3.5 text-gray-400" />}
       </button>
       {open && <div className="px-3 pb-3 pt-1 border-t border-gray-100">{children}</div>}
     </div>
@@ -92,7 +100,7 @@ export default function CreateLiveDoForm({
 }: {
   initialTaskType: "loading" | "unloading"
 }) {
-  const { user, isAdmin, isLoading: authLoading } = useUser()
+  const { user, isAdmin, isDOSupervisor, isLoadingSupervisor, isLoading: authLoading } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
   const initialBayParam = searchParams.get("bay") ?? ""
@@ -108,16 +116,20 @@ export default function CreateLiveDoForm({
   const [bayNumber, setBayNumber] = useState(validInitialBay)
   const [busyBays, setBusyBays] = useState<Record<string, string>>({})
   const [supervisors, setSupervisors] = useState<Array<{ id: number; name: string }>>([])
-  const [assignedSupervisorId, setAssignedSupervisorId] = useState("")
+  const [assignedSupervisorId, setAssignedSupervisorId] = useState("__unassigned__")
 
-  // Products
-  const [productOptions, setProductOptions] = useState<ProductOption[]>([])
-  const [products, setProducts] = useState<ProductRow[]>([
-    { id: 1, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 },
+  // Late add-on detection: existing open truck tasks for the same vehicle
+  const [openVehicleTasks, setOpenVehicleTasks] = useState<LiveDoTask[]>([])
+  const [attachToTaskId, setAttachToTaskId] = useState<number | null>(null)
+
+  // Multi-DO support: 1..10 DOs on the same vehicle dispatch
+  const [doBlocks, setDoBlocks] = useState<DoBlock[]>([
+    { key: 1, open: true, products: [emptyProductRow(1)] },
   ])
-  const [productSearch, setProductSearch] = useState<Record<number, string>>({})
+  const [productOptions, setProductOptions] = useState<ProductOption[]>([])
+  const [productSearch, setProductSearch] = useState<Record<string, string>>({})
 
-  // Loaders & BOPTs
+  // Admin-only optional crew
   const [loaders, setLoaders] = useState<LoaderItem[]>([])
   const [selectedLoaders, setSelectedLoaders] = useState<LoaderItem[]>([])
   const [loadersLoading, setLoadersLoading] = useState(false)
@@ -133,15 +145,17 @@ export default function CreateLiveDoForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const isUnload = taskType === "unloading"
-  const accentBtn = isUnload
-    ? "bg-orange-600 hover:bg-orange-700"
-    : "bg-purple-600 hover:bg-purple-700"
+  const accentBtn = isUnload ? "bg-orange-600 hover:bg-orange-700" : "bg-purple-600 hover:bg-purple-700"
   const accentText = isUnload ? "text-orange-600" : "text-purple-600"
   const accentChip = isUnload
     ? "bg-orange-50 border-orange-200 text-orange-800"
     : "bg-purple-50 border-purple-200 text-purple-800"
 
-  const totalWeightTonnes = products.reduce((sum, p) => sum + (p.total_weight || 0), 0) / 1000
+  const totalWeightTonnes =
+    doBlocks.reduce(
+      (sum, d) => sum + d.products.reduce((s, p) => s + (p.total_weight || 0), 0),
+      0,
+    ) / 1000
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -216,47 +230,110 @@ export default function CreateLiveDoForm({
     fetchReferenceData()
   }, [fetchReferenceData])
 
+  // Check if entered valid vehicle already has an open/active dock session
+  useEffect(() => {
+    const clean = vehicleNo.trim()
+    if (!clean || getVehicleValidationError(clean)) {
+      setOpenVehicleTasks([])
+      setAttachToTaskId(null)
+      return
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/do-tasks?openForVehicle=${encodeURIComponent(clean)}`,
+          { cache: "no-store" },
+        )
+        if (!res.ok) return
+        const data = await res.json()
+        const normalized = ((data.tasks as Record<string, unknown>[]) ?? [])
+          .map(normalizeLiveDoTask)
+          .filter((t) => t.task_type === taskType)
+        setOpenVehicleTasks(normalized)
+        if (normalized.length === 0) setAttachToTaskId(null)
+      } catch {
+        // Ignore non-critical check errors
+      }
+    }, 280)
+    return () => clearTimeout(timer)
+  }, [vehicleNo, taskType])
+
   const handleVehicleChange = (raw: string) => {
     const formatted = formatVehicleNumber(raw)
     setVehicleError(getVehicleValidationError(formatted))
     setVehicleNo(formatted)
   }
 
-  const addProductRow = () => {
-    const newId = Math.max(...products.map((p) => p.id)) + 1
-    setProducts((prev) => [
-      ...prev,
-      { id: newId, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 },
-    ])
+  // ── Multi-DO & Product State Mutators ───────────────────────────────────────
+  const setDoCount = (nextCount: number) => {
+    const clamped = Math.max(1, Math.min(10, nextCount))
+    setDoBlocks((prev) => {
+      if (clamped === prev.length) return prev
+      if (clamped < prev.length) return prev.slice(0, clamped)
+      const added: DoBlock[] = []
+      let maxKey = Math.max(0, ...prev.map((d) => d.key))
+      for (let i = prev.length; i < clamped; i++) {
+        maxKey += 1
+        added.push({ key: maxKey, open: true, products: [emptyProductRow(1)] })
+      }
+      return [...prev, ...added]
+    })
   }
 
-  const removeProductRow = (id: number) => {
-    if (products.length > 1) setProducts((prev) => prev.filter((p) => p.id !== id))
+  const toggleDoOpen = (doKey: number) => {
+    setDoBlocks((prev) => prev.map((d) => (d.key === doKey ? { ...d, open: !d.open } : d)))
   }
 
-  const updateProduct = (id: number, field: keyof ProductRow, value: string) => {
+  const addProductRow = (doKey: number) => {
+    setDoBlocks((prev) =>
+      prev.map((d) => {
+        if (d.key !== doKey) return d
+        const nextId = Math.max(0, ...d.products.map((p) => p.id)) + 1
+        return { ...d, products: [...d.products, emptyProductRow(nextId)] }
+      }),
+    )
+  }
+
+  const removeProductRow = (doKey: number, prodId: number) => {
+    setDoBlocks((prev) =>
+      prev.map((d) => {
+        if (d.key !== doKey || d.products.length <= 1) return d
+        return { ...d, products: d.products.filter((p) => p.id !== prodId) }
+      }),
+    )
+  }
+
+  const updateProduct = (doKey: number, prodId: number, field: "productCode" | "quantity", value: string) => {
+    const searchKey = `${doKey}-${prodId}`
     if (field === "productCode") {
-      const selected = productOptions.find((p) => p.value === value)
-      const productName = selected ? selected.name : ""
-      const unit = selected ? selected.unit : ""
-      const unit_weight = selected ? selected.unit_weight : 0
-      setProductSearch((prev) => ({ ...prev, [id]: "" }))
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id !== id) return p
-          const qty = Number(p.quantity) || 0
-          return { ...p, productCode: value, productName, unit, unit_weight, total_weight: qty * unit_weight }
-        }),
-      )
-    } else if (field === "quantity") {
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id !== id) return p
-          const qty = Number(value) || 0
-          return { ...p, quantity: value, total_weight: qty * p.unit_weight }
-        }),
-      )
+      setProductSearch((prev) => ({ ...prev, [searchKey]: "" }))
     }
+    setDoBlocks((prev) =>
+      prev.map((d) => {
+        if (d.key !== doKey) return d
+        return {
+          ...d,
+          products: d.products.map((p) => {
+            if (p.id !== prodId) return p
+            if (field === "productCode") {
+              const sel = productOptions.find((o) => o.value === value)
+              const qty = Number(p.quantity) || 0
+              const uw = sel?.unit_weight ?? 0
+              return {
+                ...p,
+                productCode: value,
+                productName: sel?.name ?? "",
+                unit: sel?.unit ?? "",
+                unit_weight: uw,
+                total_weight: qty * uw,
+              }
+            }
+            const qty = Number(value) || 0
+            return { ...p, quantity: value, total_weight: qty * p.unit_weight }
+          }),
+        }
+      }),
+    )
   }
 
   const getInitials = (name: string) =>
@@ -266,24 +343,44 @@ export default function CreateLiveDoForm({
     e.preventDefault()
 
     const cleanVehicle = vehicleNo.trim()
-    if (!cleanVehicle) { toast.error("Vehicle number is required"); return }
+    if (!cleanVehicle) {
+      toast.error("Vehicle number is required")
+      return
+    }
     const vErr = getVehicleValidationError(cleanVehicle)
-    if (vErr) { setVehicleError(vErr); toast.error(`Invalid vehicle number: ${vErr}`); return }
+    if (vErr) {
+      setVehicleError(vErr)
+      toast.error(`Invalid vehicle number: ${vErr}`)
+      return
+    }
 
-    if (!bayNumber) { toast.error("Please select a bay"); return }
-    if (isAdmin && !assignedSupervisorId) { toast.error("Please assign a supervisor"); return }
+    const isDirectAssign =
+      !attachToTaskId && isAdmin && assignedSupervisorId && assignedSupervisorId !== "__unassigned__"
+    if (!isDOSupervisor && isDirectAssign && !bayNumber) {
+      toast.error("Please select a bay when assigning a supervisor")
+      return
+    }
 
-    const validProducts = products.filter((p) => p.productCode && Number(p.quantity) > 0)
-    if (validProducts.length === 0) { toast.error("Add at least one product with quantity"); return }
-
-    if (!isAdmin && selectedLoaders.length === 0) { toast.error("Please select at least one loader"); return }
-    if (!isAdmin && selectedBopts.length === 0) { toast.error("Please select at least one BOPT operator"); return }
+    const dosPayload: Array<{ products: Array<{ productCode: string; quantity: number }> }> = []
+    for (let i = 0; i < doBlocks.length; i++) {
+      const valid = doBlocks[i].products.filter((p) => p.productCode && Number(p.quantity) > 0)
+      if (valid.length === 0) {
+        toast.error(`DO ${i + 1}: Add at least one product with quantity > 0`)
+        return
+      }
+      dosPayload.push({
+        products: valid.map((p) => ({ productCode: p.productCode, quantity: Number(p.quantity) })),
+      })
+    }
 
     setIsSubmitting(true)
     try {
-      const shiftId = typeof window !== "undefined"
-        ? (localStorage.getItem("current_shift_id") ? Number(localStorage.getItem("current_shift_id")) : null)
-        : null
+      const shiftId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("current_shift_id")
+            ? Number(localStorage.getItem("current_shift_id"))
+            : null
+          : null
 
       const res = await fetch("/api/do-tasks", {
         method: "POST",
@@ -291,15 +388,17 @@ export default function CreateLiveDoForm({
         body: JSON.stringify({
           taskType,
           vehicleNo: cleanVehicle,
-          bayNumber,
+          ...(!isDOSupervisor && !attachToTaskId && bayNumber ? { bayNumber } : {}),
           shiftId,
-          ...(isAdmin && assignedSupervisorId ? { supervisorId: Number(assignedSupervisorId) } : {}),
-          products: validProducts.map((p) => ({
-            productCode: p.productCode,
-            quantity: Number(p.quantity),
-          })),
-          loaderIds: selectedLoaders.map((l) => l.id),
-          boptIds: selectedBopts.map((b) => b.id),
+          ...(isDirectAssign ? { supervisorId: Number(assignedSupervisorId) } : {}),
+          ...(attachToTaskId ? { attachToTaskId } : {}),
+          dos: dosPayload,
+          ...(!isDOSupervisor && !attachToTaskId
+            ? {
+                loaderIds: selectedLoaders.map((l) => l.id),
+                boptIds: selectedBopts.map((b) => b.id),
+              }
+            : {}),
         }),
       })
 
@@ -308,18 +407,24 @@ export default function CreateLiveDoForm({
         throw new Error(data.error || "Failed to create DO")
       }
 
-      if (isAdmin) {
-        const supName = supervisors.find((s) => String(s.id) === assignedSupervisorId)?.name
-        toast.success("DO created & assigned!", {
-          description: supName ? `Assigned to ${supName} on Bay ${bayNumber}.` : "Operation added to dashboard.",
+      const doNums: string[] = Array.isArray(data.doNumbers)
+        ? data.doNumbers
+        : data.doNumber
+          ? [data.doNumber]
+          : []
+      const numsLabel = doNums.join(", ")
+
+      if (data.attached) {
+        toast.success(`Attached ${numsLabel || "DO(s)"} to ${cleanVehicle}!`)
+      } else if (isDOSupervisor) {
+        toast.success(`${doBlocks.length > 1 ? `${doBlocks.length} DOs` : `DO ${numsLabel}`} created!`, {
+          description: doBlocks.length > 1 ? numsLabel : "Ready for Loading Supervisors to claim and start.",
         })
-        router.push("/dashboard?tab=dos")
-      } else {
-        toast.success("DO created!", {
-          description: "Now start loading each product from the execution screen.",
-        })
-        router.push(`/task-live/${data.taskId}`)
+      } else if (isAdmin) {
+        toast.success(`${doBlocks.length > 1 ? `${doBlocks.length} DOs` : `DO ${numsLabel}`} created!`)
       }
+
+      router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard")
     } catch (err) {
       toast.error("Failed to create DO", {
         description: err instanceof Error ? err.message : "Unexpected error",
@@ -327,6 +432,28 @@ export default function CreateLiveDoForm({
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  if (isLoadingSupervisor) {
+    return (
+      <div className="flex min-h-screen bg-gray-50">
+        <Sidebar />
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
+            <Truck className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-gray-900">DO Creation Moved to DO Supervisor</h2>
+          <p className="text-xs text-gray-500 max-w-sm">
+            Loading Supervisors no longer create DOs. Search by DO Number or Vehicle Number on your dashboard to claim and start loading an available DO.
+          </p>
+          <Link href="/dashboard">
+            <Button className="bg-purple-600 hover:bg-purple-700 text-white text-xs">
+              <ArrowLeft className="h-3.5 w-3.5 mr-1.5" /> Back to Dashboard
+            </Button>
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -340,502 +467,599 @@ export default function CreateLiveDoForm({
           </Link>
           <Truck className={`h-4 w-4 ${accentText} flex-shrink-0`} />
           <h1 className="text-base font-semibold text-gray-900">
-            Create Dispatch Order
+            Create Dispatch Order{doBlocks.length > 1 ? "s" : ""}
           </h1>
-          <div className="ml-auto flex flex-col items-end flex-shrink-0">
-            <span className="text-[11px] text-gray-400">{isUnload ? "Unloading DO" : "Loading DO"}</span>
-            {user?.name && (
-              <span className="text-xs font-semibold text-gray-700">{user.name}</span>
+          <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+            {doBlocks.length > 1 && (
+              <span className="text-[10px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">
+                {doBlocks.length} DOs
+              </span>
             )}
+            <div className="flex flex-col items-end">
+              <span className="text-[11px] text-gray-400">{isUnload ? "Unloading" : "Loading"}</span>
+              {user?.name && <span className="text-xs font-semibold text-gray-700">{user.name}</span>}
+            </div>
           </div>
         </div>
 
         {/* Form */}
         <div className="flex-1 overflow-y-auto pb-24 md:pb-8">
-          <div className="w-full max-w-lg md:max-w-5xl mx-auto px-3 md:px-6 py-3 md:py-6">
-            <form onSubmit={handleSubmit} className="space-y-2.5 md:space-y-0 md:grid md:grid-cols-12 md:gap-5 md:items-start">
-              {/* Left Column (Desktop): Operation Type + DO Details + Client + Products */}
-              <div className="space-y-2.5 md:space-y-3 md:col-span-7">
-              {/* Operation Type Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setTaskType("loading")}
-                  className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                    taskType === "loading"
-                      ? "bg-purple-600 text-white shadow-sm"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  Loading
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTaskType("unloading")}
-                  className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                    taskType === "unloading"
-                      ? "bg-orange-600 text-white shadow-sm"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  Unloading
-                </button>
-              </div>
-
-              {/* Row 1: Vehicle + Bay */}
-              <div className="bg-white border border-gray-200 rounded-lg p-3 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
-                      Vehicle No *
-                    </Label>
-                    <Input
-                      id="vehicleNo"
-                      value={vehicleNo}
-                      onChange={(e) => handleVehicleChange(e.target.value)}
-                      placeholder="MH 12 AB 1234"
-                      required
-                      disabled={isSubmitting}
-                      className={`h-9 text-sm ${vehicleError ? "border-red-500 focus-visible:ring-red-400" : ""}`}
-                      maxLength={13}
-                    />
-                    {vehicleError && <p className="text-red-500 text-[10px] mt-0.5 leading-tight">{vehicleError}</p>}
-                  </div>
-
-                  <div>
-                    <Label htmlFor="bayNumber" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
-                      <MapPin className="h-3 w-3 text-gray-400" /> Bay *
-                    </Label>
-                    <Select value={bayNumber} onValueChange={setBayNumber} disabled={isSubmitting}>
-                      <SelectTrigger id="bayNumber" className="h-9 text-sm">
-                        <SelectValue placeholder="Select bay" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((bay) => (
-                          <SelectItem key={bay} value={bay}>
-                            Bay {bay} {busyBays[bay] ? `(Busy: ${busyBays[bay]})` : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+          <div className={`w-full mx-auto px-3 md:px-6 py-3 md:py-6 ${isDOSupervisor ? "max-w-2xl" : "max-w-lg md:max-w-5xl"}`}>
+            <form
+              onSubmit={handleSubmit}
+              className={
+                isDOSupervisor
+                  ? "space-y-3"
+                  : "space-y-2.5 md:space-y-0 md:grid md:grid-cols-12 md:gap-5 md:items-start"
+              }
+            >
+              <div className={isDOSupervisor ? "space-y-3" : "space-y-2.5 md:space-y-3 md:col-span-7"}>
+                {/* Operation Type Switcher */}
+                <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setTaskType("loading")}
+                    className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
+                      taskType === "loading" ? "bg-purple-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    Loading
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskType("unloading")}
+                    className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
+                      taskType === "unloading" ? "bg-orange-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    Unloading
+                  </button>
                 </div>
 
-                {isAdmin && (
-                  <div className="pt-1 border-t border-gray-100">
-                    <Label htmlFor="supervisorAssign" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
-                      <UserCog className="h-3.5 w-3.5 text-purple-600" /> Assign Supervisor *
-                    </Label>
-                    <Select value={assignedSupervisorId} onValueChange={setAssignedSupervisorId} disabled={isSubmitting}>
-                      <SelectTrigger id="supervisorAssign" className="h-9 text-sm">
-                        <SelectValue placeholder="Select loading supervisor" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {supervisors.map((sup) => (
-                          <SelectItem key={sup.id} value={String(sup.id)}>
-                            {sup.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                {/* Vehicle + Number of DOs Stepper (Common for all DOs on this truck) */}
+                <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2.5">
+                  <div className={isDOSupervisor || attachToTaskId ? "grid grid-cols-1" : "grid grid-cols-2 gap-2"}>
+                    <div>
+                      <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
+                        Vehicle No * (Common for all DOs)
+                      </Label>
+                      <Input
+                        id="vehicleNo"
+                        value={vehicleNo}
+                        onChange={(e) => handleVehicleChange(e.target.value)}
+                        placeholder="MH 12 AB 1234"
+                        required
+                        disabled={isSubmitting}
+                        className={`h-9 text-sm ${vehicleError ? "border-red-500 focus-visible:ring-red-400" : ""}`}
+                        maxLength={13}
+                      />
+                      {vehicleError && <p className="text-red-500 text-[10px] mt-0.5 leading-tight">{vehicleError}</p>}
+                    </div>
+
+                    {!isDOSupervisor && !attachToTaskId && (
+                      <div>
+                        <Label htmlFor="bayNumber" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                          <MapPin className="h-3 w-3 text-gray-400" />
+                          Bay {assignedSupervisorId && assignedSupervisorId !== "__unassigned__" ? "*" : "(Optional)"}
+                        </Label>
+                        <Select value={bayNumber} onValueChange={setBayNumber} disabled={isSubmitting}>
+                          <SelectTrigger id="bayNumber" className="h-9 text-sm">
+                            <SelectValue placeholder="Select bay" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((bay) => (
+                              <SelectItem key={bay} value={bay}>
+                                Bay {bay} {busyBays[bay] ? `(Busy: ${busyBays[bay]})` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
-                )}
+
+                  {/* Number of DOs Stepper matching mockup */}
+                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                      <Layers className={`h-3.5 w-3.5 ${accentText}`} />
+                      Number of DOs for this Vehicle
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={doBlocks.length <= 1 || isSubmitting}
+                        onClick={() => setDoCount(doBlocks.length - 1)}
+                        className="h-7 w-7 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 disabled:opacity-40 flex items-center justify-center text-gray-700"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-sm font-black text-gray-900">{doBlocks.length}</span>
+                      <button
+                        type="button"
+                        disabled={doBlocks.length >= 10 || isSubmitting}
+                        onClick={() => setDoCount(doBlocks.length + 1)}
+                        className="h-7 w-7 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 disabled:opacity-40 flex items-center justify-center text-purple-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Existing open truck banner (Late DO attachment) */}
+                  {openVehicleTasks.length > 0 && (
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-1.5 text-blue-900">
+                          <Link2 className="h-3.5 w-3.5 text-blue-600 flex-shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-bold">
+                              {vehicleNo} already has an open dispatch
+                              {openVehicleTasks[0].bay_number ? ` on Bay ${openVehicleTasks[0].bay_number}` : ""}
+                            </p>
+                            <p className="text-[11px] text-blue-700 mt-0.5">
+                              DO(s): {getTaskDoNumbers(openVehicleTasks[0]).join(", ") || `#${openVehicleTasks[0].id}`}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachToTaskId((prev) =>
+                              prev === openVehicleTasks[0].id ? null : openVehicleTasks[0].id,
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex-shrink-0 transition-colors ${
+                            attachToTaskId === openVehicleTasks[0].id
+                              ? "bg-blue-600 text-white"
+                              : "bg-white text-blue-700 border border-blue-300 hover:bg-blue-100"
+                          }`}
+                        >
+                          {attachToTaskId === openVehicleTasks[0].id ? "Attached ✓" : "Attach to Same Truck"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isDOSupervisor && (
+                    <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2.5 py-1.5">
+                      Unique DO Number(s) (<span className="font-mono font-semibold">DF-YYYYMMDD-NNN</span>) are generated automatically. Loading Supervisors select Bay, Loaders, and BOPT when starting.
+                    </p>
+                  )}
+
+                  {isAdmin && !attachToTaskId && (
+                    <div className="pt-1 border-t border-gray-100">
+                      <Label htmlFor="supervisorAssign" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                        <UserCog className="h-3.5 w-3.5 text-purple-600" /> Assign Supervisor (Optional)
+                      </Label>
+                      <Select value={assignedSupervisorId} onValueChange={setAssignedSupervisorId} disabled={isSubmitting}>
+                        <SelectTrigger id="supervisorAssign" className="h-9 text-sm">
+                          <SelectValue placeholder="Unassigned Pool (Any Loading Supervisor)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__unassigned__">Unassigned Pool (Any Loading Supervisor)</SelectItem>
+                          {supervisors.map((sup) => (
+                            <SelectItem key={sup.id} value={String(sup.id)}>
+                              {sup.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
+
+                {/* Per-DO Product Accordions (DO 1, DO 2, DO 3, ...) */}
+                {doBlocks.map((doBlock, doIdx) => {
+                  const doWtT =
+                    doBlock.products.reduce((s, p) => s + (p.total_weight || 0), 0) / 1000
+                  return (
+                    <div key={doBlock.key} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => toggleDoOpen(doBlock.key)}
+                        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-bold text-gray-800">
+                          <Package className={`h-3.5 w-3.5 ${accentText}`} />
+                          DO {doIdx + 1} – Products *
+                          <span className="text-[10px] font-medium text-gray-400">
+                            ({doIdx + 1} of {doBlocks.length})
+                          </span>
+                          {doWtT > 0 && (
+                            <span className="ml-1 bg-purple-100 text-purple-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                              {doWtT.toFixed(2)} T
+                            </span>
+                          )}
+                        </span>
+                        {doBlock.open ? (
+                          <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
+                        )}
+                      </button>
+
+                      {doBlock.open && (
+                        <div className="px-3 pb-3 pt-1.5 border-t border-gray-100">
+                          <table className="w-full text-xs table-fixed">
+                            <colgroup>
+                              <col className="w-5" />
+                              <col />
+                              <col className="w-10" />
+                              <col className="w-14" />
+                              <col className="w-12" />
+                              <col className="w-6" />
+                            </colgroup>
+                            <thead>
+                              <tr className="text-[10px] text-gray-400 font-medium border-b border-gray-100">
+                                <th className="py-1 text-left">#</th>
+                                <th className="py-1 text-left">Product</th>
+                                <th className="py-1 text-center">Unit</th>
+                                <th className="py-1 text-center">Qty</th>
+                                <th className="py-1 text-right pr-1">Wt(T)</th>
+                                <th className="py-1" />
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {doBlock.products.map((product, index) => {
+                                const searchKey = `${doBlock.key}-${product.id}`
+                                return (
+                                  <tr key={product.id}>
+                                    <td className="py-1.5 text-[11px] font-semibold text-gray-400">{index + 1}</td>
+                                    <td className="py-1.5 pr-1">
+                                      <Select
+                                        value={product.productCode}
+                                        onValueChange={(value) => updateProduct(doBlock.key, product.id, "productCode", value)}
+                                        disabled={isSubmitting}
+                                      >
+                                        <SelectTrigger className="h-7 text-xs px-2 border-gray-200">
+                                          <SelectValue placeholder="Select…" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          <div
+                                            className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
+                                            onPointerDown={(e) => e.stopPropagation()}
+                                          >
+                                            <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                                            <input
+                                              autoFocus
+                                              value={productSearch[searchKey] ?? ""}
+                                              onChange={(e) =>
+                                                setProductSearch((prev) => ({
+                                                  ...prev,
+                                                  [searchKey]: e.target.value,
+                                                }))
+                                              }
+                                              onKeyDown={(e) => e.stopPropagation()}
+                                              placeholder="Search products…"
+                                              className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
+                                            />
+                                          </div>
+                                          {productOptions
+                                            .filter((opt) => {
+                                              const q = (productSearch[searchKey] ?? "").toLowerCase()
+                                              return (
+                                                !q ||
+                                                opt.name.toLowerCase().includes(q) ||
+                                                opt.value.toLowerCase().includes(q)
+                                              )
+                                            })
+                                            .map((opt) => (
+                                              <SelectItem key={opt.value} value={opt.value}>
+                                                <span className="font-semibold">{opt.name}</span>
+                                                <span className="text-gray-400 text-[10px] ml-1">{opt.value}</span>
+                                              </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </td>
+                                    <td className="py-1.5 text-center text-[10px] text-gray-500">
+                                      {product.unit || "—"}
+                                    </td>
+                                    <td className="py-1.5 px-0.5">
+                                      <Input
+                                        type="number"
+                                        min="1"
+                                        value={product.quantity}
+                                        onChange={(e) => updateProduct(doBlock.key, product.id, "quantity", e.target.value)}
+                                        placeholder="0"
+                                        disabled={isSubmitting}
+                                        className="h-7 text-xs px-1 text-center border-gray-200"
+                                      />
+                                    </td>
+                                    <td className="py-1.5 pr-1 text-right text-[11px] font-semibold text-gray-700">
+                                      {(product.total_weight / 1000).toFixed(2)}
+                                    </td>
+                                    <td className="py-1.5 text-center">
+                                      {doBlock.products.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removeProductRow(doBlock.key, product.id)}
+                                          disabled={isSubmitting}
+                                          className="text-red-400 hover:text-red-600 p-0.5"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => addProductRow(doBlock.key)}
+                            disabled={isSubmitting}
+                            className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs"
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" /> Add Product to DO {doIdx + 1}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
 
-              {/* Products */}
-              <Section
-                title="Products *"
-                icon={<Package className="h-3.5 w-3.5" />}
-                badge={totalWeightTonnes > 0 ? `${totalWeightTonnes.toFixed(2)} T` : undefined}
-                accentClass="text-gray-500"
-                defaultOpen={true}
-              >
-                <div className="mt-1">
-                  <table className="w-full text-xs table-fixed">
-                    <colgroup>
-                      <col className="w-5" />
-                      <col />
-                      <col className="w-10" />
-                      <col className="w-14" />
-                      <col className="w-12" />
-                      <col className="w-6" />
-                    </colgroup>
-                    <thead>
-                      <tr className="border-b border-gray-200">
-                        <th className="text-left py-1.5 pr-1 text-[10px] text-gray-400 font-semibold">#</th>
-                        <th className="text-left py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Product</th>
-                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Unit</th>
-                        <th className="text-center py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Qty</th>
-                        <th className="text-right py-1.5 px-1 text-[10px] text-gray-400 font-semibold">Wt(T)</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {products.map((product, index) => (
-                        <tr key={product.id} className="border-b border-gray-100 last:border-0">
-                          <td className="py-1 pr-1 text-gray-400 text-[10px] tabular-nums">{index + 1}</td>
-                          <td className="py-1 px-1">
-                            <Select
-                              value={product.productCode}
-                              onValueChange={(v) => updateProduct(product.id, "productCode", v)}
-                              disabled={isSubmitting}
-                            >
-                              <SelectTrigger className="h-auto min-h-8 text-xs bg-white w-full py-1">
-                                {product.productCode ? (
-                                  <div className="flex flex-col items-start text-left">
-                                    <span className="font-medium text-gray-800 text-xs leading-tight truncate max-w-full">{product.productName}</span>
-                                    <span className="text-[9px] text-gray-400 leading-tight">{product.productCode}</span>
-                                  </div>
-                                ) : (
-                                  <span className="text-gray-400 text-xs">Select</span>
-                                )}
-                              </SelectTrigger>
-                              <SelectContent>
-                                <div
-                                  className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                >
-                                  <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                                  <input
-                                    autoFocus
-                                    value={productSearch[product.id] ?? ""}
-                                    onChange={(e) => setProductSearch((prev) => ({ ...prev, [product.id]: e.target.value }))}
-                                    onKeyDown={(e) => e.stopPropagation()}
-                                    placeholder="Search product…"
-                                    className="w-full text-xs outline-none bg-transparent placeholder:text-gray-400"
-                                  />
-                                  {productSearch[product.id] && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setProductSearch((prev) => ({ ...prev, [product.id]: "" }))}
-                                      className="text-gray-400 hover:text-gray-600"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="max-h-52 overflow-y-auto">
-                                  {productOptions
-                                    .filter((opt) => {
-                                      const q = (productSearch[product.id] ?? "").toLowerCase()
-                                      return !q || opt.label.toLowerCase().includes(q)
-                                    })
-                                    .map((opt) => (
-                                      <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                                        {opt.label}
-                                      </SelectItem>
-                                    ))}
-                                </div>
-                              </SelectContent>
-                            </Select>
-                          </td>
-                          <td className="py-1 px-1 text-center text-[10px] text-gray-500">
-                            {product.unit || "—"}
-                          </td>
-                          <td className="py-1 px-1">
-                            <Input
-                              type="number"
-                              min="1"
-                              value={product.quantity}
-                              onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                              placeholder="0"
-                              disabled={isSubmitting}
-                              className="h-8 text-xs text-center px-1"
-                            />
-                          </td>
-                          <td className="py-1 px-1 text-right font-mono text-[11px] text-gray-700">
-                            {(product.total_weight / 1000).toFixed(2)}
-                          </td>
-                          <td className="py-1 pl-1 text-center">
-                            {products.length > 1 && (
+              {/* Right Column: Optional Admin Crew + Summary & Submit */}
+              <div className={isDOSupervisor ? "space-y-3" : "space-y-2.5 md:space-y-3 md:col-span-5 md:sticky md:top-20"}>
+                {!isDOSupervisor && !attachToTaskId && (
+                  <>
+                    <Section
+                      title="Loaders (Optional — supervisor can choose on start)"
+                      icon={<Users className="h-3.5 w-3.5" />}
+                      badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
+                      accentClass="text-gray-500"
+                      defaultOpen={false}
+                    >
+                      {selectedLoaders.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mb-2 pt-1">
+                          {selectedLoaders.map((loader) => (
+                            <span key={loader.id} className={`inline-flex items-center gap-1 border text-[10px] font-medium px-2 py-0.5 rounded-full ${accentChip}`}>
+                              {loader.name}
                               <button
                                 type="button"
-                                onClick={() => removeProductRow(product.id)}
+                                onClick={() => setSelectedLoaders((prev) => prev.filter((l) => l.id !== loader.id))}
                                 disabled={isSubmitting}
-                                className="text-red-400 hover:text-red-600 rounded-full p-0.5"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <X className="h-2.5 w-2.5" />
                               </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addProductRow}
-                  disabled={isSubmitting}
-                  className="mt-2 w-full h-8 border-dashed border-gray-300 text-gray-500 text-xs"
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Product
-                </Button>
-              </Section>
-              </div>
-
-              {/* Right Column (Desktop): Loaders + BOPT + Summary & Submit */}
-              <div className="space-y-2.5 md:space-y-3 md:col-span-5 md:sticky md:top-20">
-              {/* Loaders */}
-              <Section
-                title={isAdmin ? "Loaders (Optional — supervisor can choose on start)" : "Loaders *"}
-                icon={<Users className="h-3.5 w-3.5" />}
-                badge={selectedLoaders.length > 0 ? String(selectedLoaders.length) : undefined}
-                accentClass="text-gray-500"
-                defaultOpen={true}
-              >
-                {selectedLoaders.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mb-2 pt-1">
-                    {selectedLoaders.map((loader) => (
-                      <span key={loader.id} className={`inline-flex items-center gap-1 border text-[10px] font-medium px-2 py-0.5 rounded-full ${accentChip}`}>
-                        {loader.name}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLoaders((prev) => prev.filter((l) => l.id !== loader.id))}
-                          disabled={isSubmitting}
-                        >
-                          <X className="h-2.5 w-2.5" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-1.5">
-                  {showLoaderSelector ? (
-                    <>
-                      <div className="relative flex-1">
-                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
-                        <Input
-                          type="text"
-                          placeholder="Search loaders…"
-                          value={loaderSearch}
-                          onChange={(e) => setLoaderSearch(e.target.value)}
-                          className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
-                          autoFocus
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => { setShowLoaderSelector(false); setLoaderSearch("") }}
-                        className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => { setShowLoaderSelector(true); setShowBoptSelector(false) }}
-                      disabled={isSubmitting || loadersLoading}
-                      className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500"
-                    >
-                      <Plus className="h-3 w-3 mr-1" />
-                      {selectedLoaders.length === 0 ? "Add Loader" : "Add More"}
-                    </Button>
-                  )}
-                </div>
-
-                {showLoaderSelector && (
-                  <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
-                    {loadersLoading ? (
-                      <p className="text-[10px] text-gray-400 text-center py-2">Loading…</p>
-                    ) : loaders
-                      .filter((l) => !selectedLoaders.find((sl) => sl.id === l.id))
-                      .filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase())).length === 0 ? (
-                      <p className="text-[10px] text-gray-400 text-center py-2">No available loaders found</p>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-1">
-                        {loaders
-                          .filter((l) => !selectedLoaders.find((sl) => sl.id === l.id))
-                          .filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase()))
-                          .map((loader) => (
-                            <button
-                              key={loader.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedLoaders((prev) => [...prev, loader])
-                                setShowLoaderSelector(false)
-                                setLoaderSearch("")
-                              }}
-                              className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-gray-100 border border-gray-100 rounded-lg text-left"
-                            >
-                              <span className="h-5 w-5 rounded-full bg-gray-100 text-gray-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
-                                {getInitials(loader.name)}
-                              </span>
-                              <span className="text-[11px] font-medium text-gray-700 truncate">{loader.name}</span>
-                            </button>
+                            </span>
                           ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </Section>
+                        </div>
+                      )}
 
-              {/* BOPT Operators */}
-              <Section
-                title={isAdmin ? "BOPT Operator (Optional)" : "BOPT Operator *"}
-                icon={<HardHat className="h-3.5 w-3.5" />}
-                badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
-                accentClass="text-amber-500"
-                defaultOpen={true}
-              >
-                {selectedBopts.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mb-2 pt-1">
-                    {selectedBopts.map((bopt) => (
-                      <span key={bopt.id} className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-medium px-2 py-0.5 rounded-full">
-                        {bopt.name}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBopts((prev) => prev.filter((b) => b.id !== bopt.id))}
-                          disabled={isSubmitting}
-                        >
-                          <X className="h-2.5 w-2.5" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-1.5">
-                  {showBoptSelector ? (
-                    <>
-                      <div className="relative flex-1">
-                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
-                        <Input
-                          type="text"
-                          placeholder="Search BOPT operators…"
-                          value={boptSearch}
-                          onChange={(e) => setBoptSearch(e.target.value)}
-                          className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
-                          autoFocus
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => { setShowBoptSelector(false); setBoptSearch("") }}
-                        className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => { setShowBoptSelector(true); setShowLoaderSelector(false) }}
-                      disabled={isSubmitting || boptsLoading}
-                      className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500"
-                    >
-                      <Plus className="h-3 w-3 mr-1" />
-                      {selectedBopts.length === 0 ? "Add BOPT Operator" : "Add More"}
-                    </Button>
-                  )}
-                </div>
-
-                {showBoptSelector && (
-                  <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
-                    {boptsLoading ? (
-                      <p className="text-[10px] text-gray-400 text-center py-2">Loading…</p>
-                    ) : bopts
-                      .filter((b) => !selectedBopts.find((sb) => sb.id === b.id))
-                      .filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase())).length === 0 ? (
-                      <p className="text-[10px] text-gray-400 text-center py-2">No BOPT operators found</p>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-1">
-                        {bopts
-                          .filter((b) => !selectedBopts.find((sb) => sb.id === b.id))
-                          .filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase()))
-                          .map((bopt) => (
+                      <div className="flex items-center gap-1.5">
+                        {showLoaderSelector ? (
+                          <>
+                            <div className="relative flex-1">
+                              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
+                              <Input
+                                type="text"
+                                placeholder="Search loaders…"
+                                value={loaderSearch}
+                                onChange={(e) => setLoaderSearch(e.target.value)}
+                                className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
+                                autoFocus
+                              />
+                            </div>
                             <button
-                              key={bopt.id}
                               type="button"
-                              onClick={() => {
-                                setSelectedBopts((prev) => [...prev, bopt])
-                                setShowBoptSelector(false)
-                                setBoptSearch("")
-                              }}
-                              className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-amber-50 border border-gray-100 rounded-lg text-left"
+                              onClick={() => { setShowLoaderSelector(false); setLoaderSearch("") }}
+                              className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400"
                             >
-                              <span className="h-5 w-5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
-                                {getInitials(bopt.name)}
-                              </span>
-                              <span className="text-[11px] font-medium text-gray-700 truncate">{bopt.name}</span>
+                              <X className="h-3 w-3" />
                             </button>
-                          ))}
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => { setShowLoaderSelector(true); setShowBoptSelector(false) }}
+                            disabled={isSubmitting || loadersLoading}
+                            className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500"
+                          >
+                            <Plus className="h-3 w-3 mr-1" />
+                            {selectedLoaders.length === 0 ? "Add Loader" : "Add More"}
+                          </Button>
+                        )}
                       </div>
-                    )}
-                  </div>
+
+                      {showLoaderSelector && (
+                        <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
+                          {loadersLoading ? (
+                            <p className="text-[10px] text-gray-400 text-center py-2">Loading…</p>
+                          ) : loaders
+                            .filter((l) => !selectedLoaders.find((sl) => sl.id === l.id))
+                            .filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase())).length === 0 ? (
+                            <p className="text-[10px] text-gray-400 text-center py-2">No available loaders found</p>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-1">
+                              {loaders
+                                .filter((l) => !selectedLoaders.find((sl) => sl.id === l.id))
+                                .filter((l) => l.name.toLowerCase().includes(loaderSearch.toLowerCase()))
+                                .map((loader) => (
+                                  <button
+                                    key={loader.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedLoaders((prev) => [...prev, loader])
+                                      setShowLoaderSelector(false)
+                                      setLoaderSearch("")
+                                    }}
+                                    className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-gray-100 border border-gray-100 rounded-lg text-left"
+                                  >
+                                    <span className="h-5 w-5 rounded-full bg-gray-100 text-gray-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                                      {getInitials(loader.name)}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-gray-700 truncate">{loader.name}</span>
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </Section>
+
+                    <Section
+                      title="BOPT Operator (Optional)"
+                      icon={<HardHat className="h-3.5 w-3.5" />}
+                      badge={selectedBopts.length > 0 ? String(selectedBopts.length) : undefined}
+                      accentClass="text-amber-500"
+                      defaultOpen={false}
+                    >
+                      {selectedBopts.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mb-2 pt-1">
+                          {selectedBopts.map((bopt) => (
+                            <span key={bopt.id} className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-medium px-2 py-0.5 rounded-full">
+                              {bopt.name}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedBopts((prev) => prev.filter((b) => b.id !== bopt.id))}
+                                disabled={isSubmitting}
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        {showBoptSelector ? (
+                          <>
+                            <div className="relative flex-1">
+                              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
+                              <Input
+                                type="text"
+                                placeholder="Search BOPT…"
+                                value={boptSearch}
+                                onChange={(e) => setBoptSearch(e.target.value)}
+                                className="h-7 pl-6 pr-2 text-xs bg-gray-50 border-gray-200"
+                                autoFocus
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => { setShowBoptSelector(false); setBoptSearch("") }}
+                              className="h-7 w-7 flex items-center justify-center rounded border border-gray-200 text-gray-400"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => { setShowBoptSelector(true); setShowLoaderSelector(false) }}
+                            disabled={isSubmitting || boptsLoading}
+                            className="w-full h-7 border-dashed text-[10px] border-gray-300 text-gray-500"
+                          >
+                            <Plus className="h-3 w-3 mr-1" />
+                            {selectedBopts.length === 0 ? "Add BOPT" : "Add More"}
+                          </Button>
+                        )}
+                      </div>
+
+                      {showBoptSelector && (
+                        <div className="mt-1.5 border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
+                          {boptsLoading ? (
+                            <p className="text-[10px] text-gray-400 text-center py-2">Loading…</p>
+                          ) : bopts
+                            .filter((b) => !selectedBopts.find((sb) => sb.id === b.id))
+                            .filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase())).length === 0 ? (
+                            <p className="text-[10px] text-gray-400 text-center py-2">No BOPT operators found</p>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-1">
+                              {bopts
+                                .filter((b) => !selectedBopts.find((sb) => sb.id === b.id))
+                                .filter((b) => b.name.toLowerCase().includes(boptSearch.toLowerCase()))
+                                .map((bopt) => (
+                                  <button
+                                    key={bopt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedBopts((prev) => [...prev, bopt])
+                                      setShowBoptSelector(false)
+                                      setBoptSearch("")
+                                    }}
+                                    className="flex items-center gap-1.5 px-2 py-1.5 bg-white hover:bg-amber-50 border border-gray-100 rounded-lg text-left"
+                                  >
+                                    <span className="h-5 w-5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold flex items-center justify-center flex-shrink-0">
+                                      {getInitials(bopt.name)}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-gray-700 truncate">{bopt.name}</span>
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </Section>
+                  </>
                 )}
-              </Section>
 
-              {/* Desktop Live DO Summary */}
-              <div className="hidden md:block bg-white border border-gray-200 rounded-lg p-3.5 space-y-2 text-xs">
-                <p className="font-bold text-gray-800">Dispatch Summary</p>
-                <div className="grid grid-cols-2 gap-y-1.5 text-gray-600">
-                  <span>Operation:</span>
-                  <span className="font-semibold text-gray-900 text-right">{isUnload ? "Unloading DO" : "Loading DO"}</span>
-                  {isAdmin && (
-                    <>
-                      <span>Supervisor:</span>
-                      <span className="font-semibold text-gray-900 text-right">
-                        {supervisors.find((s) => String(s.id) === assignedSupervisorId)?.name || "Unassigned"}
-                      </span>
-                    </>
-                  )}
-                  <span>Bay / Vehicle:</span>
-                  <span className="font-semibold text-gray-900 text-right">
-                    {bayNumber ? `Bay ${bayNumber}` : "—"} · {vehicleNo || "—"}
-                  </span>
-                  <span>Total Weight:</span>
-                  <span className="font-bold text-purple-700 text-right">{totalWeightTonnes.toFixed(2)} T</span>
-                  <span>Team:</span>
-                  <span className="font-semibold text-gray-900 text-right">
-                    {selectedLoaders.length} Loaders · {selectedBopts.length} BOPT
-                  </span>
+                {/* Live Summary Card */}
+                <div className="bg-white border border-gray-200 rounded-xl p-3.5 space-y-2 text-xs">
+                  <p className="font-bold text-gray-800">Dispatch Summary</p>
+                  <div className="grid grid-cols-2 gap-y-1.5 text-gray-600">
+                    <span>Operation:</span>
+                    <span className="font-semibold text-gray-900 text-right">{isUnload ? "Unloading" : "Loading"}</span>
+                    <span>Vehicle:</span>
+                    <span className="font-semibold text-gray-900 text-right">{vehicleNo || "—"}</span>
+                    <span>DOs:</span>
+                    <span className="font-semibold text-gray-900 text-right">
+                      {doBlocks.length} DO{doBlocks.length > 1 ? "s" : ""}
+                      {attachToTaskId ? " (Attach)" : ""}
+                    </span>
+                    <span>Total Weight:</span>
+                    <span className="font-bold text-purple-700 text-right">{totalWeightTonnes.toFixed(2)} T</span>
+                  </div>
                 </div>
-              </div>
 
-              {/* Actions */}
-              <div className="flex gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1 h-10 text-sm"
-                  onClick={() => router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard")}
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className={`flex-[2] h-10 text-sm text-white font-semibold ${accentBtn}`}
-                  disabled={isSubmitting || !!vehicleError}
-                >
-                  {isSubmitting ? (
-                    <span className="flex items-center gap-2">
-                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
-                      Creating DO…
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Play className="h-4 w-4" />
-                      {isAdmin ? "Create & Assign DO" : `Create DO & Start ${isUnload ? "Unloading" : "Loading"}`}
-                    </span>
-                  )}
-                </Button>
-              </div>
+                {/* Actions */}
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1 h-10 text-sm"
+                    onClick={() => router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard")}
+                    disabled={isSubmitting}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    className={`flex-[2] h-10 text-sm text-white font-semibold ${accentBtn}`}
+                    disabled={isSubmitting || !!vehicleError}
+                  >
+                    {isSubmitting ? (
+                      <span className="flex items-center gap-2">
+                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                        Creating…
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <Play className="h-4 w-4" />
+                        {attachToTaskId
+                          ? `Attach ${doBlocks.length} DO${doBlocks.length > 1 ? "s" : ""}`
+                          : doBlocks.length > 1
+                            ? `Create ${doBlocks.length} DOs`
+                            : isAdmin && assignedSupervisorId !== "__unassigned__"
+                              ? "Create & Assign DO"
+                              : "Create DO"}
+                      </span>
+                    )}
+                  </Button>
+                </div>
               </div>
             </form>
           </div>
         </div>
-
-        {!isAdmin && <LoadingSupervisorNav activeTab={isUnload ? "unloading" : "loading"} />}
       </div>
     </div>
   )

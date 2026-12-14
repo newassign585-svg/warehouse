@@ -92,9 +92,9 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
   ]
 
   const doSupervisorItems = [
-    { id: "dashboard",  label: "DO Dashboard",   icon: LayoutDashboard, href: getDashboardUrl(), isLink: true },
-    { id: "create-do",  label: "Create DO",      icon: Plus,            href: "/create-do",      isLink: true },
-    { id: "performance",label: "My Performance", icon: TrendingUp,      href: "/performance",    isLink: true },
+    { id: "dashboard",  label: "DO Dashboard",   icon: LayoutDashboard, href: getDashboardUrl(),       isLink: true },
+    { id: "create-do",  label: "Create DO",      icon: Plus,            href: "/supervisor-create-do", isLink: true },
+    { id: "performance",label: "My Performance", icon: TrendingUp,      href: "/performance",          isLink: true },
     profileItem,
   ]
 

@@ -1163,6 +1163,13 @@ export const fetchSimpleLoadingTasks = async (
     const tRec = task as unknown as Record<string, unknown>
     const doRaw = tRec.do_master
     const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; vehicle_no?: string } | null
+    const taskDosRaw = ((tRec.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string } | Array<{ do_number?: string }> | null }> | null) ?? [])
+      .slice()
+      .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    const allDoNums = taskDosRaw
+      .map((r) => (Array.isArray(r.do_master) ? r.do_master[0]?.do_number : r.do_master?.do_number))
+      .filter((v): v is string => Boolean(v))
+    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(", ") : (doObj?.do_number ?? null)
 
     const submission = (tRec.loading_task_submissions as unknown as {
       id: number
@@ -1389,7 +1396,7 @@ export const fetchSimpleLoadingTasks = async (
 
     return {
       id: Number(tRec.id),
-      do_number: doObj?.do_number ?? null,
+      do_number: joinedDoNumber,
       bay_number: (tRec.bay_number as string | null) ?? null,
       status,
       live_stage,
@@ -1525,7 +1532,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     )
   `
 
-  let doQ = supabase.from('loading_tasks').select(baseFields + ', do_master:do_id ( id, do_number, vehicle_no )').not('do_id', 'is', null)
+  let doQ = supabase.from('loading_tasks').select(baseFields + ', do_master:do_id ( id, do_number, vehicle_no ), loading_task_dos ( sort_order, do_master:do_id ( do_number ) )').not('do_id', 'is', null)
   if (targetDate) doQ = doQ.eq('loading_date', targetDate)
   const { data: doTasks } = await doQ.order('created_at', { ascending: false })
 
@@ -1538,6 +1545,13 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
   for (const task of ((doTasks || []) as unknown as Record<string, unknown>[]) ) {
     const sup = extractSup(task.users)
     const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : (task.do_master as Record<string, unknown> | null)
+    const taskDosRaw = ((task.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string } | Array<{ do_number?: string }> | null }> | null) ?? [])
+      .slice()
+      .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    const allDoNums = taskDosRaw
+      .map((r) => (Array.isArray(r.do_master) ? r.do_master[0]?.do_number : r.do_master?.do_number))
+      .filter((v): v is string => Boolean(v))
+    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(', ') : ((doMaster?.do_number as string) || null)
     const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
     const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
     const status = deriveStatus(task.status, task.loading_task_assignments, task.loading_task_submissions)
@@ -1552,7 +1566,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
       bay_no: task.bay_number as string | null,
       status,
       loading_task_id: task.id as number,
-      do_number: (doMaster?.do_number as string) || null,
+      do_number: joinedDoNumber,
       weight: calcWeight(submissionProds, task.loading_task_products),
       start_time: (task.planned_start_time as string | null) || (task.started_at as string | null),
       end_time: (task.planned_end_time as string | null) || (task.completed_at as string | null),

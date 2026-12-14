@@ -11,14 +11,15 @@ import {
   HardHat,
   Layers,
   MapPin,
+  Package,
   Pause,
   PlayCircle,
-  Plus,
   Search,
   Truck,
   Users,
   Zap,
 } from "lucide-react"
+import { AvailableDoCard } from "@/components/available-do-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
@@ -32,7 +33,9 @@ import {
   formatElapsedSince,
   getDoLiveStage,
   getDoStageStyle,
+  getTaskDoNumbers,
   getTaskVehicleNo,
+  taskMatchesSearch,
   type LiveDoTask,
 } from "@/types/live-do-types"
 
@@ -79,6 +82,7 @@ export default function LoadingSupervisorDesktop({
   selectedDate,
   onDateChange,
   myLiveJobs,
+  availablePoolDos,
   simpleTasks,
   nowMs,
 }: {
@@ -90,6 +94,7 @@ export default function LoadingSupervisorDesktop({
   selectedDate: string
   onDateChange: (dateStr: string) => void
   myLiveJobs: LiveDoTask[]
+  availablePoolDos: LiveDoTask[]
   simpleTasks: SimpleLoadingTaskSummary[]
   nowMs: number
 }) {
@@ -97,15 +102,8 @@ export default function LoadingSupervisorDesktop({
   const [historyFilter, setHistoryFilter] = useState<"all" | "completed" | "partial" | "on_hold">("all")
   const q = searchQuery.trim().toLowerCase()
 
-  const filteredLiveJobs = q
-    ? myLiveJobs.filter(
-        (j) =>
-          getTaskVehicleNo(j).toLowerCase().includes(q) ||
-          (j.do_master?.do_number ?? "").toLowerCase().includes(q) ||
-          (j.do_master?.physical_do_number ?? "").toLowerCase().includes(q) ||
-          (j.bay_number ?? "").toLowerCase().includes(q),
-      )
-    : myLiveJobs
+  const filteredPoolDos = availablePoolDos.filter((j) => taskMatchesSearch(j, searchQuery))
+  const filteredLiveJobs = myLiveJobs.filter((j) => taskMatchesSearch(j, searchQuery))
 
   const allCompleted = simpleTasks.filter(
     (t) => t.hasLoadedContribution || (t.status === "completed" && !t.isHandedOver),
@@ -175,9 +173,9 @@ export default function LoadingSupervisorDesktop({
               }`}
             >
               DOs
-              {myLiveJobs.length > 0 && (
+              {(myLiveJobs.length + availablePoolDos.length) > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-purple-100 text-purple-700 text-[10px] font-bold">
-                  {myLiveJobs.length}
+                  {myLiveJobs.length + availablePoolDos.length}
                 </span>
               )}
             </button>
@@ -207,10 +205,10 @@ export default function LoadingSupervisorDesktop({
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
             <Input
-              placeholder="Search vehicle, DO, bay..."
+              placeholder="Search DO number or vehicle..."
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="pl-8 h-9 w-48 lg:w-56 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
+              className="pl-8 h-9 w-56 lg:w-64 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
             />
           </div>
 
@@ -242,22 +240,6 @@ export default function LoadingSupervisorDesktop({
               />
             </PopoverContent>
           </Popover>
-
-          <Link href="/simple-loading-task">
-            <Button className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold shadow-sm">
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              New Loading DO
-            </Button>
-          </Link>
-          <Link href="/simple-unloading-task">
-            <Button
-              variant="outline"
-              className="h-9 px-3.5 rounded-xl border-purple-200 bg-purple-50/60 hover:bg-purple-100/70 text-purple-800 text-xs font-bold"
-            >
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              New Unloading DO
-            </Button>
-          </Link>
         </div>
       </div>
 
@@ -315,11 +297,34 @@ export default function LoadingSupervisorDesktop({
                   <FileText className="h-5 w-5 text-blue-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-black text-gray-900 leading-none">{readyCount}</p>
-                  <p className="text-xs font-medium text-gray-500 mt-1">DOs Ready</p>
+                  <p className="text-2xl font-black text-gray-900 leading-none">{readyCount + availablePoolDos.length}</p>
+                  <p className="text-xs font-medium text-gray-500 mt-1">Available / Ready DOs</p>
                 </div>
               </button>
             </div>
+          </div>
+
+          {/* Available DOs Created by DO Supervisor (Ready to Claim & Start) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                <Package className="h-4 w-4 text-blue-600" />
+                Available Pending DOs ({filteredPoolDos.length})
+              </span>
+              <span className="text-xs text-gray-400">Pick any DO below or search by DO # / Vehicle #</span>
+            </div>
+
+            {filteredPoolDos.length === 0 ? (
+              <div className="bg-white border border-gray-200 rounded-2xl p-6 text-center text-xs text-gray-500">
+                {q ? "No available DOs match your search." : "No unclaimed DOs waiting right now."}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {filteredPoolDos.map((job) => (
+                  <AvailableDoCard key={job.id} task={job} />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Active Jobs Quick Switcher (1-Click to Execution) */}
@@ -336,9 +341,9 @@ export default function LoadingSupervisorDesktop({
               <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center space-y-3 shadow-sm">
                 <Truck className="h-8 w-8 text-purple-500 mx-auto" />
                 <div>
-                  <p className="text-sm font-bold text-gray-800">No active DOs right now</p>
+                  <p className="text-sm font-bold text-gray-800">No active DOs claimed yet</p>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Start a New Loading DO or New Unloading DO above, or open DOs to pick an available bay.
+                    Pick an available DO above (or search by DO number or vehicle number) to choose your Bay &amp; Team and start loading.
                   </p>
                 </div>
               </div>
@@ -371,9 +376,16 @@ export default function LoadingSupervisorDesktop({
                                 BAY {String(job.bay_number ?? "—").padStart(2, "0")}
                               </span>
                               <div className="min-w-0">
-                                <p className="text-base font-black text-gray-900 truncate leading-tight">
-                                  {getTaskVehicleNo(job)}
-                                </p>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-base font-black text-gray-900 truncate leading-tight">
+                                    {getTaskVehicleNo(job)}
+                                  </p>
+                                  {getTaskDoNumbers(job).map((num) => (
+                                    <span key={num} className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                                      {num}
+                                    </span>
+                                  ))}
+                                </div>
                                 <p className="text-[11px] text-gray-500 truncate mt-0.5">
                                   {job.task_type === "unloading" ? "Unloading DO" : "Loading DO"}
                                 </p>
@@ -483,18 +495,38 @@ export default function LoadingSupervisorDesktop({
         </div>
       )}
 
-      {/* ══ DOs TAB (ONLY THIS SUPERVISOR'S TASK CARDS) ═══════════════════ */}
+      {/* ══ DOs TAB (AVAILABLE POOL + THIS SUPERVISOR'S TASK CARDS) ═════ */}
       {normalizedTab === "dos" && (
-        <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <div>
-              <h3 className="text-base font-bold text-gray-900">My Active &amp; Queued DOs</h3>
-              <p className="text-xs text-gray-500">
-                Your live, paused, and pending DO task cards — click any card to load or resume
-              </p>
+        <div className="space-y-5">
+          {filteredPoolDos.length > 0 && (
+            <div className="bg-white border border-blue-200/80 rounded-2xl shadow-sm p-5 space-y-3">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">
+                  Available Pending DOs ({filteredPoolDos.length})
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Created by DO Supervisor — claim any DO to pick Bay, Loaders &amp; BOPT and start
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {filteredPoolDos.map((job) => (
+                  <AvailableDoCard key={job.id} task={job} />
+                ))}
+              </div>
             </div>
+          )}
+
+          <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">My Active &amp; Held DOs</h3>
+                <p className="text-xs text-gray-500">
+                  Your live, paused, and held DO task cards — click any card to load or resume
+                </p>
+              </div>
+            </div>
+            <LiveBaysBoard linkToExecution mineOnly tasksOnly searchQuery={searchQuery} />
           </div>
-          <LiveBaysBoard linkToExecution mineOnly tasksOnly searchQuery={searchQuery} />
         </div>
       )}
 
@@ -623,6 +655,11 @@ function CompletedTaskCard({ task }: { task: SimpleLoadingTaskSummary }) {
                       <p className="font-bold text-gray-900 text-sm truncate">
                         {task.vehicle_no || "N/A"}
                       </p>
+                      {task.do_number && (
+                        <span className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                          {task.do_number}
+                        </span>
+                      )}
                       {task.isHandedOver && (
                         <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
                           Transferred

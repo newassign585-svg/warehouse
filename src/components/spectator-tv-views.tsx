@@ -12,6 +12,7 @@ import {
 import {
   normalizeLiveDoTask,
   getTaskVehicleNo,
+  getChildDoSummaries,
   formatShortTimeIST,
   formatElapsedSince,
   getDoLiveStage,
@@ -149,6 +150,7 @@ export function SpectatorLiveOperationsView({
     const channel = supabase
       .channel("spectator-tv-live-bays")
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_tasks" }, fetchLive)
+      .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_dos" }, fetchLive)
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_products" }, fetchLive)
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_product_runs" }, fetchLive)
       .on("postgres_changes", { event: "*", schema: "public", table: "loading_task_team_sessions" }, fetchLive)
@@ -385,6 +387,9 @@ export function SpectatorLiveOperationsView({
             const currentProd = primary.loading_task_products.find((p) => p.status === "in_progress")
             const nextProd = primary.loading_task_products.find((p) => p.status === "pending")
             const { totalT, loadedT, pct, doneCount, totalCount } = computeBayTonnage(primary)
+            const childDos = getChildDoSummaries(primary)
+            const isMultiDo = childDos.length > 1
+            const isUnload = primary.task_type === "unloading"
             const displayIndex = currentProd ? Math.min(doneCount + 1, totalCount) : doneCount
 
             const materialTitle = stage === "completed"
@@ -402,13 +407,25 @@ export function SpectatorLiveOperationsView({
                 key={bay}
                 type="button"
                 onClick={() => setSelectedBayTask(primary)}
-                className={`bg-white border-2 ${style.borderClass} rounded-2xl p-4 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between gap-2.5 min-h-[220px]`}
+                className={`${
+                  isMultiDo
+                    ? "bg-gradient-to-b from-indigo-50/80 via-white to-white border-2 border-indigo-500 ring-2 ring-indigo-100"
+                    : `bg-white border-2 ${style.borderClass}`
+                } rounded-2xl p-4 shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between gap-2.5 min-h-[220px]`}
               >
-                {/* 1. Centered Header: BAY XX + Wide Stage Pill */}
+                {/* 1. Centered Header: BAY XX + Multi-DO tag + Wide Stage Pill */}
                 <div className="flex flex-col items-center text-center gap-1.5 w-full">
-                  <p className="text-base xl:text-lg font-black text-gray-900 tracking-wide leading-none">
-                    {bayTitle}
-                  </p>
+                  <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                    <p className="text-base xl:text-lg font-black text-gray-900 tracking-wide leading-none">
+                      {bayTitle}
+                    </p>
+                    {isMultiDo && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold tracking-wide shadow-sm">
+                        <Layers className="h-2.5 w-2.5" />
+                        {childDos.length} DOs
+                      </span>
+                    )}
+                  </div>
                   <span className={`inline-flex items-center justify-center gap-1.5 px-5 py-1 rounded-full text-xs font-extrabold tracking-wide shadow-sm ${style.pillClass}`}>
                     {stage === "active" && <PlayCircle className="h-3.5 w-3.5" />}
                     {stage === "paused" && <Pause className="h-3.5 w-3.5" />}
@@ -434,6 +451,46 @@ export function SpectatorLiveOperationsView({
                     </p>
                   </div>
                 </div>
+
+                {/* Multi-DO Progress Strip */}
+                {isMultiDo && (
+                  <div className="flex flex-wrap gap-1 w-full">
+                    {childDos.map((d) => (
+                      <span
+                        key={d.do_id}
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
+                          d.stage === "completed"
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                            : d.stage === "active"
+                              ? "bg-indigo-600 text-white border-indigo-600"
+                              : d.stage === "partial"
+                                ? "bg-amber-100 text-amber-800 border-amber-300"
+                                : "bg-slate-100 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        {d.stage === "completed" ? (
+                          <CheckCircle className="h-2.5 w-2.5" />
+                        ) : d.stage === "active" ? (
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                        ) : (
+                          <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                        )}
+                        DO {d.index}{" "}
+                        <span className="font-semibold">
+                          {d.stage === "completed"
+                            ? "Done"
+                            : d.stage === "active"
+                              ? isUnload
+                                ? "Unloading"
+                                : "Loading"
+                              : d.stage === "partial"
+                                ? "Partial"
+                                : "Pend"}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {/* 3. Current Material + Progress Index */}
                 <div className="flex items-start gap-2.5 w-full">
@@ -503,15 +560,62 @@ export function SpectatorLiveOperationsView({
             const stStyle = getDoStageStyle(st, selectedBayTask.task_type)
             const loaders = selectedBayTask.loading_task_assignments.map((a) => a.loaders?.name).filter(Boolean)
             const bopts = selectedBayTask.loading_task_bopt_assignments.map((b) => b.bopts?.name).filter(Boolean)
+            const modalChildDos = getChildDoSummaries(selectedBayTask)
+            const modalIsMultiDo = modalChildDos.length > 1
+            const modalIsUnload = selectedBayTask.task_type === "unloading"
+
+            const renderModalProductRow = (item: LiveDoTask["loading_task_products"][number]) => {
+              const pName = item.product?.name || item.product?.product_code || `#${item.product_id}`
+              const { loadedQty } = getProductProgress(item, selectedBayTask.product_runs)
+              return (
+                <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {item.status === "completed" ? (
+                      <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
+                    ) : item.status === "in_progress" ? (
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0 mx-0.5" />
+                    ) : item.status === "partial" ? (
+                      <PauseCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
+                    ) : (
+                      <span className="h-2.5 w-2.5 rounded-full border border-gray-300 flex-shrink-0 mx-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-gray-900 truncate">{pName}</p>
+                      <p className="text-[11px] text-gray-500">
+                        {item.status === "partial"
+                          ? `${loadedQty} / ${item.planned_quantity} ${item.product?.unit || "Units"}`
+                          : `${item.actual_quantity ?? item.planned_quantity} ${item.product?.unit || "Units"}`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right font-mono text-[11px] text-gray-600 flex-shrink-0">
+                    {item.status === "completed"
+                      ? `${formatShortTimeIST(item.started_at)} – ${formatShortTimeIST(item.completed_at)}`
+                      : item.status === "in_progress"
+                        ? `Live · ${formatElapsedSince(item.started_at, nowMs)}`
+                        : item.status === "partial"
+                          ? "Partial"
+                          : "Pending"}
+                  </div>
+                </div>
+              )
+            }
+
             return (
               <>
                 <DialogHeader>
                   <DialogTitle className="flex items-center justify-between gap-2 pr-6">
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-2 flex-wrap">
                       <MapPin className="h-4 w-4 text-purple-600" />
                       Bay {String(selectedBayTask.bay_number ?? "—").padStart(2, "0")} · {getTaskVehicleNo(selectedBayTask)}
+                      {modalIsMultiDo && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                          <Layers className="h-3 w-3" />
+                          Multi-DO ({modalChildDos.length})
+                        </span>
+                      )}
                     </span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${stStyle.pillClass}`}>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold flex-shrink-0 ${stStyle.pillClass}`}>
                       {stStyle.label}
                     </span>
                   </DialogTitle>
@@ -563,44 +667,73 @@ export function SpectatorLiveOperationsView({
                     </div>
                   )}
 
-                  <div className="border border-gray-100 rounded-xl divide-y divide-gray-100">
-                    {selectedBayTask.loading_task_products.map((item) => {
-                      const pName = item.product?.name || item.product?.product_code || `#${item.product_id}`
-                      const { loadedQty } = getProductProgress(item, selectedBayTask.product_runs)
-                      return (
-                        <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            {item.status === "completed" ? (
-                              <CheckCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
-                            ) : item.status === "in_progress" ? (
-                              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0 mx-0.5" />
-                            ) : item.status === "partial" ? (
-                              <PauseCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
-                            ) : (
-                              <span className="h-2.5 w-2.5 rounded-full border border-gray-300 flex-shrink-0 mx-0.5" />
-                            )}
-                            <div className="min-w-0">
-                              <p className="font-semibold text-gray-900 truncate">{pName}</p>
-                              <p className="text-[11px] text-gray-500">
-                                {item.status === "partial"
-                                  ? `${loadedQty} / ${item.planned_quantity} ${item.product?.unit || "Units"}`
-                                  : `${item.actual_quantity ?? item.planned_quantity} ${item.product?.unit || "Units"}`}
-                              </p>
+                  {modalIsMultiDo ? (
+                    <div className="space-y-2.5 max-h-[45vh] overflow-y-auto pr-0.5">
+                      {modalChildDos.map((d) => {
+                        const doItems = selectedBayTask.loading_task_products.filter((p) => p.do_id === d.do_id)
+                        return (
+                          <div
+                            key={d.do_id}
+                            className={`border rounded-xl overflow-hidden ${
+                              d.stage === "completed"
+                                ? "border-emerald-200"
+                                : d.stage === "active"
+                                  ? "border-indigo-300"
+                                  : "border-gray-200"
+                            }`}
+                          >
+                            <div
+                              className={`px-3 py-2 flex items-center justify-between gap-2 border-b ${
+                                d.stage === "completed"
+                                  ? "bg-emerald-50/70 border-emerald-100"
+                                  : d.stage === "active"
+                                    ? "bg-indigo-50/80 border-indigo-100"
+                                    : "bg-gray-50 border-gray-100"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-extrabold text-gray-900">DO {d.index}</span>
+                                <span className="font-mono text-[10px] font-bold bg-white text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                  {d.do_number}
+                                </span>
+                                <span className="text-[10px] text-gray-500 font-semibold">
+                                  {d.doneCount}/{d.totalCount} · {d.totalT.toFixed(2)} T
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                  d.stage === "completed"
+                                    ? "bg-emerald-600 text-white"
+                                    : d.stage === "active"
+                                      ? "bg-indigo-600 text-white"
+                                      : d.stage === "partial"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-gray-200 text-gray-700"
+                                }`}
+                              >
+                                {d.stage === "completed"
+                                  ? "✓ Done"
+                                  : d.stage === "active"
+                                    ? modalIsUnload
+                                      ? "Unloading"
+                                      : "Loading"
+                                    : d.stage === "partial"
+                                      ? "Partial"
+                                      : "Pending"}
+                              </span>
+                            </div>
+                            <div className="divide-y divide-gray-100 bg-white">
+                              {doItems.map((item) => renderModalProductRow(item))}
                             </div>
                           </div>
-                          <div className="text-right font-mono text-[11px] text-gray-600 flex-shrink-0">
-                            {item.status === "completed"
-                              ? `${formatShortTimeIST(item.started_at)} – ${formatShortTimeIST(item.completed_at)}`
-                              : item.status === "in_progress"
-                                ? `Live · ${formatElapsedSince(item.started_at, nowMs)}`
-                                : item.status === "partial"
-                                  ? "Partial"
-                                  : "Pending"}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="border border-gray-100 rounded-xl divide-y divide-gray-100">
+                      {selectedBayTask.loading_task_products.map((item) => renderModalProductRow(item))}
+                    </div>
+                  )}
 
                   <div className="flex justify-end">
                     <button

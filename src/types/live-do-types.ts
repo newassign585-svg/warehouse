@@ -128,6 +128,7 @@ export function getDoStageStyle(
 
 export interface LiveDoProductItem {
   id: number
+  do_id: number | null
   product_id: number
   planned_quantity: number
   actual_quantity: number | null
@@ -142,6 +143,15 @@ export interface LiveDoProductItem {
     unit: string | null
     unit_weight: number | null
   } | null
+}
+
+export interface LiveDoChildDo {
+  id: number
+  do_id: number
+  sort_order: number
+  do_number: string
+  physical_do_number: string | null
+  vehicle_no: string | null
 }
 
 export interface LiveDoProductRun {
@@ -242,6 +252,7 @@ export interface LiveDoTask {
     bopt_id: number
     bopts: { id: number; name: string } | null
   }>
+  dos: LiveDoChildDo[]
   loading_task_products: LiveDoProductItem[]
   team_sessions: LiveDoTeamSession[]
   product_runs: LiveDoProductRun[]
@@ -289,6 +300,7 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
   const loading_task_products: LiveDoProductItem[] = rawProducts
     .map((p) => ({
       id: Number(p.id),
+      do_id: p.do_id !== null && p.do_id !== undefined ? Number(p.do_id) : doMaster?.id ?? null,
       product_id: Number(p.product_id),
       planned_quantity: Number(p.planned_quantity) || 0,
       actual_quantity: p.actual_quantity !== null && p.actual_quantity !== undefined ? Number(p.actual_quantity) : null,
@@ -301,6 +313,40 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
       ),
     }))
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+
+  const rawDos = (raw.loading_task_dos as Array<Record<string, unknown>> | null) ?? []
+  let dos: LiveDoChildDo[] = rawDos
+    .map((d) => {
+      const dm = normalizeOne(
+        d.do_master as
+          | { id?: number; do_number?: string; physical_do_number?: string | null; vehicle_no?: string | null }
+          | Array<{ id?: number; do_number?: string; physical_do_number?: string | null; vehicle_no?: string | null }>
+          | null,
+      )
+      return {
+        id: Number(d.id),
+        do_id: Number(d.do_id ?? dm?.id ?? 0),
+        sort_order: Number(d.sort_order) || 0,
+        do_number: String(dm?.do_number ?? ""),
+        physical_do_number: dm?.physical_do_number ?? null,
+        vehicle_no: dm?.vehicle_no ?? null,
+      }
+    })
+    .filter((d) => d.do_id > 0)
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+
+  if (dos.length === 0 && doMaster) {
+    dos = [
+      {
+        id: doMaster.id,
+        do_id: doMaster.id,
+        sort_order: 0,
+        do_number: doMaster.do_number,
+        physical_do_number: doMaster.physical_do_number,
+        vehicle_no: doMaster.vehicle_no,
+      },
+    ]
+  }
 
   const rawSessions = (raw.loading_task_team_sessions as Array<Record<string, unknown>> | null) ?? []
   const team_sessions: LiveDoTeamSession[] = rawSessions
@@ -425,6 +471,7 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
     ),
     transferred_at: (raw.transferred_at as string | null) ?? null,
     do_master: doMaster,
+    dos,
     users: normalizeOne(raw.users as { id: number; name: string | null } | Array<{ id: number; name: string | null }> | null),
     loading_task_assignments,
     loading_task_bopt_assignments,
@@ -492,6 +539,56 @@ export function getTaskVehicleNo(task: Pick<LiveDoTask, "do_master" | "descripti
   return task.do_master?.vehicle_no || task.description?.replace(/^UNLOADING:/, "") || "N/A"
 }
 
+/** Returns all DO numbers associated with a truck task (deduplicated, ordered). */
+export function getTaskDoNumbers(task: Pick<LiveDoTask, "do_master" | "dos">): string[] {
+  const nums: string[] = []
+  const seen = new Set<string>()
+  for (const d of task.dos ?? []) {
+    if (d.do_number && !seen.has(d.do_number)) {
+      seen.add(d.do_number)
+      nums.push(d.do_number)
+    }
+  }
+  if (task.do_master?.do_number && !seen.has(task.do_master.do_number)) {
+    nums.push(task.do_master.do_number)
+  }
+  return nums
+}
+
+/** Matches a truck task against a search query by vehicle, bay, supervisor, or any child DO number. */
+export function taskMatchesSearch(task: LiveDoTask, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  if (getTaskVehicleNo(task).toLowerCase().includes(q)) return true
+  if ((task.bay_number ?? "").toLowerCase().includes(q)) return true
+  if ((task.users?.name ?? "").toLowerCase().includes(q)) return true
+  if (getTaskDoNumbers(task).some((n) => n.toLowerCase().includes(q))) return true
+  return false
+}
+
+/** Computes total planned tonnage, loaded tonnage, and completion percentage for a DO task. */
+export function computeTaskTonnage(task: LiveDoTask) {
+  let totalT = 0
+  let loadedT = 0
+  for (const p of task.loading_task_products) {
+    const uw = Number(p.product?.unit_weight) || 0
+    const plannedKg = (Number(p.planned_quantity) || 0) * uw
+    totalT += plannedKg / 1000
+    const { loadedQty } = getProductProgress(p, task.product_runs)
+    loadedT += (loadedQty * uw) / 1000
+  }
+  const pct = totalT > 0
+    ? Math.min(100, Math.round((loadedT / totalT) * 100))
+    : task.loading_task_products.length > 0
+      ? Math.round(
+          (task.loading_task_products.filter((p) => p.status === "completed").length /
+            task.loading_task_products.length) *
+            100,
+        )
+      : 0
+  return { totalT, loadedT, pct }
+}
+
 export function formatTimeIST(iso: string | null | undefined): string {
   if (!iso) return "—"
   const ts = iso.includes("+") || iso.endsWith("Z") ? iso : `${iso}Z`
@@ -534,4 +631,57 @@ export function formatElapsedSince(startIso: string | null | undefined, nowMs: n
     return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`
   }
   return `${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`
+}
+
+export interface ChildDoSummary {
+  index: number
+  do_id: number
+  do_number: string
+  totalCount: number
+  doneCount: number
+  inProgressCount: number
+  partialCount: number
+  totalT: number
+  loadedT: number
+  stage: "completed" | "active" | "partial" | "pending"
+}
+
+/** Per-DO breakdown for multi-DO parent trucks (used in execution collapsibles and live previews). */
+export function getChildDoSummaries(task: LiveDoTask): ChildDoSummary[] {
+  if (!task.dos || task.dos.length === 0) return []
+  return task.dos.map((childDo, idx) => {
+    const items = task.loading_task_products.filter((p) => p.do_id === childDo.do_id)
+    const totalCount = items.length
+    const doneCount = items.filter((p) => p.status === "completed").length
+    const inProgressCount = items.filter((p) => p.status === "in_progress").length
+    const partialCount = items.filter((p) => p.status === "partial").length
+    let totalT = 0
+    let loadedT = 0
+    for (const p of items) {
+      const uw = Number(p.product?.unit_weight) || 0
+      totalT += ((Number(p.planned_quantity) || 0) * uw) / 1000
+      loadedT += ((Number(p.actual_quantity ?? (p.status === "completed" ? p.planned_quantity : 0)) || 0) * uw) / 1000
+    }
+    const stage: ChildDoSummary["stage"] =
+      totalCount > 0 && doneCount === totalCount
+        ? "completed"
+        : inProgressCount > 0
+          ? "active"
+          : partialCount > 0 || (doneCount > 0 && doneCount < totalCount)
+            ? "partial"
+            : "pending"
+
+    return {
+      index: idx + 1,
+      do_id: childDo.do_id,
+      do_number: childDo.do_number,
+      totalCount,
+      doneCount,
+      inProgressCount,
+      partialCount,
+      totalT,
+      loadedT,
+      stage,
+    }
+  })
 }
