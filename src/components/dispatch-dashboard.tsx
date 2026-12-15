@@ -42,6 +42,11 @@ interface TaskRow {
     completed_at: string | null
   }[]
   shift_id: number | null
+  invoice_signed: boolean
+  source_task_id: number | null
+  truck_type: string | null
+  unload_reason: string | null
+  physical_do_number: string | null
 }
 
 interface DayBucket { date: string; label: string; weightT: number; trips: number }
@@ -896,6 +901,7 @@ export default function DispatchDashboard() {
   function openBaysPerformance()              { pushParams({ tab: "performance", perfTab: "bays" }) }
 
   const [tasks, setTasks]           = useState<TaskRow[]>([])
+  const [linkedUnloadedBySourceId, setLinkedUnloadedBySourceId] = useState<Map<number, number>>(new Map())
   const [shiftDefs, setShiftDefs]   = useState<ShiftDef[]>([])
   const [weekData, setWeekData]     = useState<DayBucket[]>([])
   const [loading, setLoading]       = useState(true)
@@ -909,6 +915,7 @@ export default function DispatchDashboard() {
   const mapTask = (t: any): TaskRow => {
     const sub     = t.loading_task_submissions?.[0]
     const sup     = Array.isArray(t.users) ? t.users[0] : t.users
+    const doRaw   = Array.isArray(t.do_master) ? t.do_master[0] : t.do_master
     const remark  = sub?.remark ?? ""
     const lFromT  = (t.loading_task_assignments ?? [])
       .map((a: any) => (Array.isArray(a.loaders) ? a.loaders[0]?.name : a.loaders?.name) ?? "").filter(Boolean)
@@ -941,12 +948,18 @@ export default function DispatchDashboard() {
         completed_at: lp.completed_at ?? null,
       })),
       shift_id: t.shift_id ?? null,
+      invoice_signed: Boolean(t.invoice_signed),
+      source_task_id: t.source_task_id ? Number(t.source_task_id) : null,
+      truck_type: (t.truck_type as string | null) ?? null,
+      unload_reason: (t.unload_reason as string | null) ?? null,
+      physical_do_number: (doRaw?.physical_do_number as string | null) ?? null,
     }
   }
 
   const TASK_SELECT = `
     id, description, bay_number, loading_date, planned_start_time, planned_end_time,
-    shift_id, created_at,
+    shift_id, created_at, invoice_signed, source_task_id, truck_type, unload_reason,
+    do_master:do_id ( physical_do_number ),
     users:supervisor_id ( name ),
     loading_task_submissions!inner ( submit_time, remark,
       loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight, unit ) )
@@ -981,7 +994,30 @@ export default function DispatchDashboard() {
         .eq("role", "loading_supervisor"),
     ])
 
-    if (!tasksRes.error && tasksRes.data) setTasks(tasksRes.data.map(mapTask))
+    if (!tasksRes.error && tasksRes.data) {
+      const mapped = tasksRes.data.map(mapTask)
+      setTasks(mapped)
+
+      const loadingIds = mapped.filter((t) => !isUnload(t.description)).map((t) => t.id)
+      const unloadMap = new Map<number, number>()
+      if (loadingIds.length > 0) {
+        const { data: linkedUnloads } = await supabase
+          .from("loading_tasks")
+          .select("id, source_task_id, loading_task_submissions!inner ( loading_task_submission_products ( quantity, product:product_id ( unit_weight ) ) )")
+          .in("source_task_id", loadingIds)
+        for (const u of linkedUnloads ?? []) {
+          const sid = Number(u.source_task_id)
+          if (!sid) continue
+          const sub = (u.loading_task_submissions as any[])?.[0]
+          const w = (sub?.loading_task_submission_products ?? []).reduce(
+            (s: number, sp: any) => s + (Number(sp.quantity) || 0) * (Number(sp.product?.unit_weight) || 0),
+            0,
+          ) / 1000
+          unloadMap.set(sid, (unloadMap.get(sid) ?? 0) + w)
+        }
+      }
+      setLinkedUnloadedBySourceId(unloadMap)
+    }
     if (!shiftRes.error && shiftRes.data) setShiftDefs(shiftRes.data)
     setHeadcounts({
       loaders:     loadersCount.count ?? 0,
@@ -1017,6 +1053,14 @@ export default function DispatchDashboard() {
   const totalW    = tasks.reduce((s, t) => s + taskWeight(t), 0)
   const loadingW  = tasks.filter(t => !isUnload(t.description)).reduce((s, t) => s + taskWeight(t), 0)
   const unloadW   = tasks.filter(t =>  isUnload(t.description)).reduce((s, t) => s + taskWeight(t), 0)
+  const dispatchedTasks = tasks.filter((t) => !isUnload(t.description) && t.invoice_signed)
+  const dispatchedW = dispatchedTasks.reduce(
+    (s, t) => s + Math.max(0, taskWeight(t) - (linkedUnloadedBySourceId.get(t.id) ?? 0)),
+    0,
+  )
+  const dispatchedTrucksCount = dispatchedTasks.filter(
+    (t) => Math.max(0, taskWeight(t) - (linkedUnloadedBySourceId.get(t.id) ?? 0)) > 0,
+  ).length
   const baysUsed  = new Set(tasks.map(t => t.bay_number).filter(Boolean))
 
   const durs = tasks
@@ -1120,8 +1164,8 @@ export default function DispatchDashboard() {
     router.push(`/spectator/individual-report?name=${encodeURIComponent(name)}&type=${type}&date=${date}&perfTab=${type}`)
   }
 
-  // Filtered tasks (shared between Mobile Tasks and Desktop Completed Tasks)
-  const { shiftFiltered, filtered: filteredTasks, hasQuery } = filterTasks(tasks, selectedShift, shiftDefs, searchQuery)
+  // Filtered tasks (Completed Trucks list shows actual dispatched trucks with signed invoices)
+  const { shiftFiltered, filtered: filteredTasks, hasQuery } = filterTasks(dispatchedTasks, selectedShift, shiftDefs, searchQuery)
   const activeShiftName = selectedShift ? shiftDefs.find(s => s.id === selectedShift)?.name : null
   const taskDetailSuffix = searchParams.toString() ? `?${searchParams.toString()}` : ""
 
@@ -1402,8 +1446,9 @@ export default function DispatchDashboard() {
         </div>
       ) : desktopMode === "live" ? (
         <SpectatorLiveOperationsView
-          completedTrucksCount={tasks.length}
-          dispatchedTonnage={totalW}
+          completedTrucksCount={dispatchedTrucksCount}
+          dispatchedTonnage={dispatchedW}
+          loadedTonnage={totalW}
           yesterdayTrucksCount={yesterdayBucket?.trips}
           yesterdayTonnage={yesterdayBucket?.weightT}
           completedThroughput={throughput}

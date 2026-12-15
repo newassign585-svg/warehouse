@@ -1162,14 +1162,19 @@ export const fetchSimpleLoadingTasks = async (
   return (data || []).map((task) => {
     const tRec = task as unknown as Record<string, unknown>
     const doRaw = tRec.do_master
-    const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; vehicle_no?: string } | null
-    const taskDosRaw = ((tRec.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string } | Array<{ do_number?: string }> | null }> | null) ?? [])
+    const doObj = (Array.isArray(doRaw) ? doRaw[0] : doRaw) as { do_number?: string; physical_do_number?: string | null; vehicle_no?: string } | null
+    const taskDosRaw = ((tRec.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string; physical_do_number?: string | null } | Array<{ do_number?: string; physical_do_number?: string | null }> | null }> | null) ?? [])
       .slice()
       .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    const pickVisDo = (phys?: string | null, sys?: string | null) =>
+      phys?.trim() || (sys && !sys.startsWith("DF-") ? sys : null)
     const allDoNums = taskDosRaw
-      .map((r) => (Array.isArray(r.do_master) ? r.do_master[0]?.do_number : r.do_master?.do_number))
+      .map((r) => {
+        const dm = Array.isArray(r.do_master) ? r.do_master[0] : r.do_master
+        return pickVisDo(dm?.physical_do_number, dm?.do_number)
+      })
       .filter((v): v is string => Boolean(v))
-    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(", ") : (doObj?.do_number ?? null)
+    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(", ") : pickVisDo(doObj?.physical_do_number, doObj?.do_number)
 
     const submission = (tRec.loading_task_submissions as unknown as {
       id: number
@@ -1532,7 +1537,7 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
     )
   `
 
-  let doQ = supabase.from('loading_tasks').select(baseFields + ', do_master:do_id ( id, do_number, vehicle_no ), loading_task_dos ( sort_order, do_master:do_id ( do_number ) )').not('do_id', 'is', null)
+  let doQ = supabase.from('loading_tasks').select(baseFields + ', do_master:do_id ( id, do_number, physical_do_number, vehicle_no ), loading_task_dos ( sort_order, do_master:do_id ( do_number, physical_do_number ) )').not('do_id', 'is', null)
   if (targetDate) doQ = doQ.eq('loading_date', targetDate)
   const { data: doTasks } = await doQ.order('created_at', { ascending: false })
 
@@ -1545,13 +1550,18 @@ export const fetchAllOperations = async (targetDate?: string): Promise<AdminOper
   for (const task of ((doTasks || []) as unknown as Record<string, unknown>[]) ) {
     const sup = extractSup(task.users)
     const doMaster = Array.isArray(task.do_master) ? task.do_master[0] : (task.do_master as Record<string, unknown> | null)
-    const taskDosRaw = ((task.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string } | Array<{ do_number?: string }> | null }> | null) ?? [])
+    const taskDosRaw = ((task.loading_task_dos as Array<{ sort_order?: number; do_master?: { do_number?: string; physical_do_number?: string | null } | Array<{ do_number?: string; physical_do_number?: string | null }> | null }> | null) ?? [])
       .slice()
       .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    const pickVisDo = (phys?: string | null, sys?: string | null) =>
+      phys?.trim() || (sys && !sys.startsWith("DF-") ? sys : null)
     const allDoNums = taskDosRaw
-      .map((r) => (Array.isArray(r.do_master) ? r.do_master[0]?.do_number : r.do_master?.do_number))
+      .map((r) => {
+        const dm = Array.isArray(r.do_master) ? r.do_master[0] : r.do_master
+        return pickVisDo(dm?.physical_do_number, dm?.do_number)
+      })
       .filter((v): v is string => Boolean(v))
-    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(', ') : ((doMaster?.do_number as string) || null)
+    const joinedDoNumber = allDoNums.length > 0 ? allDoNums.join(', ') : pickVisDo(doMaster?.physical_do_number as string | null, doMaster?.do_number as string | null)
     const submissions = (task.loading_task_submissions as Record<string, unknown>[] | null) || []
     const submissionProds = (submissions[0]?.loading_task_submission_products as unknown) ?? []
     const status = deriveStatus(task.status, task.loading_task_assignments, task.loading_task_submissions)

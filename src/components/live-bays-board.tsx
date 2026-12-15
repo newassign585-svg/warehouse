@@ -20,6 +20,7 @@ import {
   getDoStageStyle,
   type LiveDoTask,
 } from "@/types/live-do-types"
+import { computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
 
 const ALL_BAYS = Array.from({ length: 12 }, (_, i) => String(i + 1))
 
@@ -326,9 +327,22 @@ export default function LiveBaysBoard({
                 <p className="text-xs font-bold text-gray-900 mt-0.5 truncate">
                   {currentProd.product?.name || currentProd.product?.product_code || "Product"}
                 </p>
-                <p className="text-[11px] text-gray-600 mt-0.5">
-                  {currentProd.planned_quantity} {currentProd.product?.unit || "Units"} · Started{" "}
-                  {formatShortTimeIST(currentProd.started_at)}
+                <p className="text-[11px] text-gray-600 mt-0.5 flex items-center justify-between gap-2">
+                  <span>
+                    {currentProd.planned_quantity} {currentProd.product?.unit || "Units"} · Started{" "}
+                    {formatShortTimeIST(currentProd.started_at)}
+                  </span>
+                  {(() => {
+                    const etc =
+                      currentProd.etc_minutes ??
+                      computeProductEtcMinutes(
+                        currentProd.product?.unit,
+                        currentProd.planned_quantity * (Number(currentProd.product?.unit_weight) || 0),
+                      )
+                    return etc ? (
+                      <span className="font-bold text-blue-700 flex-shrink-0">ETC {formatEtcMinutes(etc)}</span>
+                    ) : null
+                  })()}
                 </p>
               </>
             ) : stage === "paused" ? (

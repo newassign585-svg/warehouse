@@ -44,7 +44,7 @@ export async function POST(
 
     const { data: targetItem, error: itemErr } = await adminClient
       .from("loading_task_products")
-      .select("id, loading_task_id, planned_quantity, actual_quantity, status, completed_at")
+      .select("id, loading_task_id, planned_quantity, actual_quantity, status, started_at, completed_at, etc_minutes")
       .eq("id", productLogId)
       .eq("loading_task_id", taskId)
       .single()
@@ -69,7 +69,7 @@ export async function POST(
       )
     }
 
-    let body: { actualQuantity?: number; mode?: "complete" | "partial" } = {}
+    let body: { actualQuantity?: number; mode?: "complete" | "partial"; delayReason?: string } = {}
     try {
       body = await req.json()
     } catch {
@@ -77,6 +77,7 @@ export async function POST(
     }
 
     const mode = body.mode === "partial" ? "partial" : "complete"
+    const delayReason = typeof body.delayReason === "string" ? body.delayReason.trim() : ""
 
     // Sum any previously closed runs on this product to calculate remaining planned quantity
     const { data: prevClosed } = await adminClient
@@ -113,6 +114,21 @@ export async function POST(
 
     const now = getNowISTParts()
 
+    const etcMinutes = targetItem.etc_minutes !== null && targetItem.etc_minutes !== undefined
+      ? Number(targetItem.etc_minutes)
+      : null
+    if (mode === "complete" && etcMinutes && etcMinutes > 0 && targetItem.started_at) {
+      const sIso = String(targetItem.started_at)
+      const sMs = new Date(sIso.includes("+") || sIso.endsWith("Z") ? sIso : `${sIso}Z`).getTime()
+      const elapsedMin = (Date.now() - sMs) / 60000
+      if (!Number.isNaN(elapsedMin) && elapsedMin > etcMinutes && !delayReason) {
+        return NextResponse.json(
+          { error: "Estimated time (ETC) exceeded. Please provide a delay reason.", requiresDelayReason: true },
+          { status: 400 },
+        )
+      }
+    }
+
     const result = await closeActiveProductRun(adminClient, {
       taskId,
       itemId: productLogId,
@@ -123,6 +139,14 @@ export async function POST(
       endReason: mode === "partial" ? "handover" : "completed",
       now,
     })
+
+    if (delayReason) {
+      await adminClient
+        .from("loading_task_products")
+        .update({ delay_reason: delayReason })
+        .eq("id", productLogId)
+        .eq("loading_task_id", taskId)
+    }
 
     return NextResponse.json({
       success: true,

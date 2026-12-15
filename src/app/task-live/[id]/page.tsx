@@ -30,6 +30,7 @@ import {
   type LiveDoProductItem,
   type LiveDoTask,
 } from "@/types/live-do-types"
+import { computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
 
 function formatDurationMinutes(startIso: string | null, endIso: string | null, nowMs: number): string {
   if (!startIso) return "0 min"
@@ -71,6 +72,13 @@ function TaskLiveContent() {
   const [holdModalOpen, setHoldModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
   const [collapsedDos, setCollapsedDos] = useState<Record<number, boolean>>({})
+  const [delayModalItem, setDelayModalItem] = useState<{
+    id: number
+    name: string
+    elapsedMin: number
+    etcMin: number
+  } | null>(null)
+  const [delayReasonText, setDelayReasonText] = useState("")
   const initializedCollapseTaskIdRef = useRef<number | null>(null)
   const firstQtyInputRef = useRef<HTMLInputElement | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -229,18 +237,52 @@ function TaskLiveContent() {
     }
   }
 
-  const handleStopProduct = async (itemId: number, productName: string) => {
+  const handleStopProduct = async (
+    itemId: number,
+    productName: string,
+    delayReason?: string,
+    itemEtcMin?: number | null,
+    itemStartedAt?: string | null,
+  ) => {
     if (!task) return
+    if (itemEtcMin && itemEtcMin > 0 && itemStartedAt && !delayReason) {
+      const sMs = new Date(itemStartedAt.includes("+") || itemStartedAt.endsWith("Z") ? itemStartedAt : `${itemStartedAt}Z`).getTime()
+      const elapsedMin = (Date.now() - sMs) / 60000
+      if (!Number.isNaN(elapsedMin) && elapsedMin > itemEtcMin) {
+        setDelayReasonText("")
+        setDelayModalItem({
+          id: itemId,
+          name: productName,
+          elapsedMin: Math.round(elapsedMin),
+          etcMin: Math.round(itemEtcMin),
+        })
+        return
+      }
+    }
+
     setBusyAction(`end-${itemId}`)
     try {
       const res = await fetch(`/api/do-tasks/${task.id}/products/${itemId}/end`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(delayReason ? { delayReason } : {}),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Could not stop product")
+      if (!res.ok) {
+        if (data.requiresDelayReason) {
+          setDelayReasonText("")
+          setDelayModalItem({
+            id: itemId,
+            name: productName,
+            elapsedMin: Math.round(itemEtcMin ?? 0),
+            etcMin: Math.round(itemEtcMin ?? 0),
+          })
+          return
+        }
+        throw new Error(data.error || "Could not stop product")
+      }
       toast.success(`Stopped: ${productName}`)
+      setDelayModalItem(null)
       await fetchAllData(String(task.id), true)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to stop product")
@@ -551,9 +593,14 @@ function TaskLiveContent() {
                             key={num}
                             className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded"
                           >
-                            {num}
+                            DO: {num}
                           </span>
                         ))}
+                        {task.truck_type && (
+                          <span className="text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded">
+                            {task.truck_type}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span className="flex items-center gap-1 font-semibold text-purple-800 bg-white border border-purple-200 px-2 py-0.5 rounded-full">
@@ -679,6 +726,13 @@ function TaskLiveContent() {
                       const unit = item.product?.unit || "Units"
                       const unitWt = Number(item.product?.unit_weight) || 0
                       const plannedWtT = ((item.planned_quantity * unitWt) / 1000).toFixed(2)
+                      const etcMin = item.etc_minutes ?? computeProductEtcMinutes(item.product?.unit, item.planned_quantity * unitWt)
+                      const startedMs = item.started_at
+                        ? new Date(item.started_at.includes("+") || item.started_at.endsWith("Z") ? item.started_at : `${item.started_at}Z`).getTime()
+                        : null
+                      const isOverEtc = Boolean(
+                        item.status === "in_progress" && etcMin && etcMin > 0 && startedMs && (nowMs - startedMs) / 60000 > etcMin,
+                      )
                       const { loadedQty, remainingQty, closedRuns } = getProductProgress(item, task.product_runs)
                       const isItemActive = item.status === "in_progress"
                       const isItemDone = item.status === "completed"
@@ -743,6 +797,11 @@ function TaskLiveContent() {
                                       {unitWt > 0 ? ` | ${plannedWtT} T` : ""}
                                     </>
                                   )}
+                                  {etcMin !== null && etcMin > 0 && (
+                                    <span className="ml-1.5 text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                                      ETC: {formatEtcMinutes(etcMin)}
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                             </div>
@@ -782,16 +841,23 @@ function TaskLiveContent() {
                           )}
 
                           {isItemDone && (
-                            <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
-                              <span>
-                                Start: <strong>{formatShortTimeIST(item.started_at)}</strong>
-                                {" · "}
-                                Stop: <strong>{formatShortTimeIST(item.completed_at)}</strong>
-                              </span>
-                              <span className="flex items-center gap-1 font-semibold text-gray-700">
-                                <Clock className="h-3 w-3 text-gray-400" />
-                                {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
-                              </span>
+                            <div className="mt-2.5 pt-2 border-t border-gray-100 space-y-1 text-xs text-gray-600">
+                              <div className="flex items-center justify-between">
+                                <span>
+                                  Start: <strong>{formatShortTimeIST(item.started_at)}</strong>
+                                  {" · "}
+                                  Stop: <strong>{formatShortTimeIST(item.completed_at)}</strong>
+                                </span>
+                                <span className="flex items-center gap-1 font-semibold text-gray-700">
+                                  <Clock className="h-3 w-3 text-gray-400" />
+                                  {formatDurationMinutes(item.started_at, item.completed_at, nowMs)}
+                                </span>
+                              </div>
+                              {item.delay_reason && (
+                                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-100 rounded px-2 py-1">
+                                  <strong>Delay Reason:</strong> {item.delay_reason}
+                                </p>
+                              )}
                             </div>
                           )}
 
@@ -801,14 +867,15 @@ function TaskLiveContent() {
                                 <span>
                                   Started: <strong>{formatShortTimeIST(item.started_at)}</strong>
                                 </span>
-                                <span className="flex items-center gap-1 font-bold font-mono text-purple-700">
+                                <span className={`flex items-center gap-1 font-bold font-mono ${isOverEtc ? "text-red-600" : "text-purple-700"}`}>
                                   <Clock className="h-3.5 w-3.5" />
                                   {formatDurationMinutes(item.started_at, null, nowMs)}
+                                  {isOverEtc && <span className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded ml-1">Over ETC</span>}
                                 </span>
                               </div>
                               <Button
                                 type="button"
-                                onClick={() => handleStopProduct(item.id, pName)}
+                                onClick={() => handleStopProduct(item.id, pName, undefined, etcMin, item.started_at)}
                                 disabled={busyAction !== null}
                                 className="w-full h-10 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl"
                               >
@@ -1213,6 +1280,40 @@ function TaskLiveContent() {
               }}
             />
           </>
+        )}
+
+        {delayModalItem && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-md w-full p-5 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">ETC Exceeded — Delay Reason Required</h3>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    <strong>{delayModalItem.name}</strong> took {delayModalItem.elapsedMin}m (target ETC: {delayModalItem.etcMin}m).
+                  </p>
+                </div>
+              </div>
+              <Input
+                autoFocus
+                value={delayReasonText}
+                onChange={(e) => setDelayReasonText(e.target.value)}
+                placeholder="Enter reason for delay..."
+                className="h-10 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setDelayModalItem(null)}>Cancel</Button>
+                <Button
+                  size="sm"
+                  className="bg-red-600 hover:bg-red-700 text-white"
+                  disabled={!delayReasonText.trim() || busyAction !== null}
+                  onClick={() => handleStopProduct(delayModalItem.id, delayModalItem.name, delayReasonText.trim())}
+                >
+                  Submit &amp; Stop
+                </Button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

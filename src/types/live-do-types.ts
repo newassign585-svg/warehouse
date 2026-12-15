@@ -136,6 +136,8 @@ export interface LiveDoProductItem {
   started_at: string | null
   completed_at: string | null
   sort_order: number
+  etc_minutes: number | null
+  delay_reason: string | null
   product: {
     id: number
     product_code: string
@@ -216,6 +218,12 @@ export interface LiveDoTask {
   loading_date: string | null
   description: string | null
   bay_number: string | null
+  truck_type: string | null
+  invoice_signed: boolean
+  invoice_signed_at: string | null
+  invoice_signed_by: number | null
+  unload_reason: string | null
+  source_task_id: number | null
   planned_start_time: string | null
   planned_end_time: string | null
   started_at: string | null
@@ -308,6 +316,8 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
       started_at: (p.started_at as string | null) ?? null,
       completed_at: (p.completed_at as string | null) ?? null,
       sort_order: Number(p.sort_order) || 0,
+      etc_minutes: p.etc_minutes !== null && p.etc_minutes !== undefined ? Number(p.etc_minutes) : null,
+      delay_reason: (p.delay_reason as string | null) ?? null,
       product: normalizeOne(
         p.product as LiveDoProductItem["product"] | Array<NonNullable<LiveDoProductItem["product"]>> | null,
       ),
@@ -444,6 +454,14 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
     loading_date: (raw.loading_date as string | null) ?? null,
     description: desc,
     bay_number: (raw.bay_number as string | null) ?? null,
+    truck_type: (raw.truck_type as string | null) ?? null,
+    invoice_signed: Boolean(raw.invoice_signed),
+    invoice_signed_at: (raw.invoice_signed_at as string | null) ?? null,
+    invoice_signed_by:
+      raw.invoice_signed_by !== null && raw.invoice_signed_by !== undefined ? Number(raw.invoice_signed_by) : null,
+    unload_reason: (raw.unload_reason as string | null) ?? null,
+    source_task_id:
+      raw.source_task_id !== null && raw.source_task_id !== undefined ? Number(raw.source_task_id) : null,
     planned_start_time: (raw.planned_start_time as string | null) ?? null,
     planned_end_time: (raw.planned_end_time as string | null) ?? null,
     started_at: (raw.started_at as string | null) ?? null,
@@ -539,29 +557,39 @@ export function getTaskVehicleNo(task: Pick<LiveDoTask, "do_master" | "descripti
   return task.do_master?.vehicle_no || task.description?.replace(/^UNLOADING:/, "") || "N/A"
 }
 
-/** Returns all DO numbers associated with a truck task (deduplicated, ordered). */
+/** Returns UI-visible DO numbers (strictly Physical DO Numbers; hides internal DF-... sequences). */
 export function getTaskDoNumbers(task: Pick<LiveDoTask, "do_master" | "dos">): string[] {
+  const pickVisible = (phys?: string | null, sys?: string | null): string | null => {
+    const p = phys?.trim()
+    if (p) return p
+    const s = sys?.trim()
+    if (s && !s.startsWith("DF-")) return s
+    return null
+  }
   const nums: string[] = []
   const seen = new Set<string>()
   for (const d of task.dos ?? []) {
-    if (d.do_number && !seen.has(d.do_number)) {
-      seen.add(d.do_number)
-      nums.push(d.do_number)
+    const vis = pickVisible(d.physical_do_number, d.do_number)
+    if (vis && !seen.has(vis)) {
+      seen.add(vis)
+      nums.push(vis)
     }
   }
-  if (task.do_master?.do_number && !seen.has(task.do_master.do_number)) {
-    nums.push(task.do_master.do_number)
+  const masterVis = pickVisible(task.do_master?.physical_do_number, task.do_master?.do_number)
+  if (masterVis && !seen.has(masterVis)) {
+    nums.push(masterVis)
   }
   return nums
 }
 
-/** Matches a truck task against a search query by vehicle, bay, supervisor, or any child DO number. */
+/** Matches a truck task against a search query by vehicle, bay, supervisor, truck type, or any Physical DO number. */
 export function taskMatchesSearch(task: LiveDoTask, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
   if (getTaskVehicleNo(task).toLowerCase().includes(q)) return true
   if ((task.bay_number ?? "").toLowerCase().includes(q)) return true
   if ((task.users?.name ?? "").toLowerCase().includes(q)) return true
+  if ((task.truck_type ?? "").toLowerCase().includes(q)) return true
   if (getTaskDoNumbers(task).some((n) => n.toLowerCase().includes(q))) return true
   return false
 }
@@ -671,10 +699,14 @@ export function getChildDoSummaries(task: LiveDoTask): ChildDoSummary[] {
             ? "partial"
             : "pending"
 
+    const displayNum =
+      childDo.physical_do_number?.trim() ||
+      (!childDo.do_number.startsWith("DF-") ? childDo.do_number : `DO ${idx + 1}`)
+
     return {
       index: idx + 1,
       do_id: childDo.do_id,
-      do_number: childDo.do_number,
+      do_number: displayNum,
       totalCount,
       doneCount,
       inProgressCount,

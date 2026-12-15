@@ -111,6 +111,7 @@ function pctDelta(todayVal: number, yesterdayVal?: number): string | null {
 export function SpectatorLiveOperationsView({
   completedTrucksCount,
   dispatchedTonnage,
+  loadedTonnage,
   yesterdayTrucksCount,
   yesterdayTonnage,
   completedThroughput,
@@ -118,6 +119,7 @@ export function SpectatorLiveOperationsView({
 }: {
   completedTrucksCount: number
   dispatchedTonnage: number
+  loadedTonnage?: number
   yesterdayTrucksCount?: number
   yesterdayTonnage?: number
   completedThroughput: number
@@ -214,7 +216,7 @@ export function SpectatorLiveOperationsView({
   const liveActiveLoadedT = liveTasks
     .filter((t) => t.status !== "completed")
     .reduce((sum, t) => sum + computeBayTonnage(t).loadedT, 0)
-  const totalLoadedTonnage = dispatchedTonnage + liveActiveLoadedT
+  const totalLoadedTonnage = (loadedTonnage ?? dispatchedTonnage) + liveActiveLoadedT
   const liveCompletedProdHrs = activeOrPlannedTasks.reduce(
     (sum, t) =>
       sum +

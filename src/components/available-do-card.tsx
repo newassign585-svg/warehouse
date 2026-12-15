@@ -30,9 +30,14 @@ export function AvailableDoCard({ task }: { task: LiveDoTask }) {
                   key={num}
                   className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
                 >
-                  {num}
+                  DO: {num}
                 </span>
               ))}
+              {task.truck_type && (
+                <span className="text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded">
+                  {task.truck_type}
+                </span>
+              )}
               {doNumbers.length > 2 && (
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded-md">
                   <Layers className="h-2.5 w-2.5" /> +{doNumbers.length - 2} DO{doNumbers.length - 2 > 1 ? "s" : ""}

@@ -190,6 +190,12 @@ export const DO_TASK_FULL_SELECT = `
   loading_date,
   description,
   bay_number,
+  truck_type,
+  invoice_signed,
+  invoice_signed_at,
+  invoice_signed_by,
+  unload_reason,
+  source_task_id,
   planned_start_time,
   planned_end_time,
   started_at,
@@ -250,6 +256,8 @@ export const DO_TASK_FULL_SELECT = `
     started_at,
     completed_at,
     sort_order,
+    etc_minutes,
+    delay_reason,
     product:product_id ( id, product_code, name, unit, unit_weight )
   ),
   loading_task_team_sessions (
@@ -353,6 +361,7 @@ export async function recordTaskEvent(
       | "transferred"
       | "bay_changed"
       | "completed"
+      | "invoice_signed"
     actorId?: number | null
     fromSupervisorId?: number | null
     toSupervisorId?: number | null

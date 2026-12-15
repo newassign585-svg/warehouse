@@ -7,7 +7,7 @@ import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   RotateCcw, Plus, Search, X, Truck, Package, Clock,
   CheckCircle, PauseCircle, PlayCircle, Pencil, Trash2, Eye,
-  Loader2, AlertTriangle, Layers, ArrowUpFromLine, ArrowDownToLine,
+  Loader2, AlertTriangle, Layers, ArrowUpFromLine, ArrowDownToLine, FileCheck,
 } from "lucide-react"
 import DashboardHeader from "@/components/dashboard-header"
 import Sidebar from "@/components/sidebar"
@@ -28,7 +28,7 @@ import {
   type LiveDoTask,
 } from "@/types/live-do-types"
 
-type DoPoolFilter = "all" | "unclaimed" | "active" | "on_hold" | "completed"
+type DoPoolFilter = "all" | "unclaimed" | "active" | "on_hold" | "pending_invoice" | "completed"
 
 function DODashboardContent() {
   const router = useRouter()
@@ -44,6 +44,7 @@ function DODashboardContent() {
   const [deleteTarget, setDeleteTarget] = useState<LiveDoTask | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [signingId, setSigningId] = useState<number | null>(null)
 
   const syncDateParam = useCallback(
     (newDate: string) => {
@@ -94,9 +95,12 @@ function DODashboardContent() {
       (t) => t.status === "in_progress" || (t.status === "planned" && t.supervisor_id !== null),
     ).length
     const onHold = tasks.filter((t) => t.status === "on_hold").length
+    const pendingInvoice = tasks.filter(
+      (t) => t.status === "completed" && t.task_type === "loading" && !t.invoice_signed,
+    ).length
     const completed = tasks.filter((t) => t.status === "completed").length
     const plannedT = tasks.reduce((sum, t) => sum + computeTaskTonnage(t).totalT, 0)
-    return { all: tasks.length, unclaimed, active, onHold, completed, plannedT }
+    return { all: tasks.length, unclaimed, active, onHold, pendingInvoice, completed, plannedT }
   }, [tasks])
 
   const filteredTasks = useMemo(() => {
@@ -109,10 +113,37 @@ function DODashboardContent() {
         return false
       }
       if (statusFilter === "on_hold" && t.status !== "on_hold") return false
+      if (
+        statusFilter === "pending_invoice" &&
+        !(t.status === "completed" && t.task_type === "loading" && !t.invoice_signed)
+      ) {
+        return false
+      }
       if (statusFilter === "completed" && t.status !== "completed") return false
       return taskMatchesSearch(t, searchQuery)
     })
   }, [tasks, statusFilter, searchQuery])
+
+  const handleSignInvoice = async (taskId: number) => {
+    setSigningId(taskId)
+    try {
+      const res = await fetch(`/api/do-tasks/${taskId}/sign-invoice`, { method: "POST" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        alert(data.error || "Failed to sign invoice")
+        return
+      }
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, invoice_signed: true, invoice_signed_at: data.invoice_signed_at ?? new Date().toISOString() }
+            : t,
+        ),
+      )
+    } finally {
+      setSigningId(null)
+    }
+  }
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
@@ -258,7 +289,7 @@ function DODashboardContent() {
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by DO Number (DF-...) or Vehicle Number..."
+                placeholder="Search by Physical DO Number or Vehicle Number..."
                 className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200"
               />
               {searchQuery && (
@@ -279,6 +310,7 @@ function DODashboardContent() {
                   { key: "unclaimed", label: `Unclaimed Pool (${counts.unclaimed})` },
                   { key: "active", label: `In Progress (${counts.active})` },
                   { key: "on_hold", label: `On Hold (${counts.onHold})` },
+                  { key: "pending_invoice", label: `Pending Invoice (${counts.pendingInvoice})` },
                   { key: "completed", label: `Completed (${counts.completed})` },
                 ] as const
               ).map((tab) => (
@@ -292,9 +324,11 @@ function DODashboardContent() {
                         ? "bg-blue-600 text-white border-blue-600"
                         : tab.key === "on_hold"
                           ? "bg-rose-600 text-white border-rose-600"
-                          : tab.key === "completed"
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-gray-900 text-white border-gray-900"
+                          : tab.key === "pending_invoice"
+                            ? "bg-amber-600 text-white border-amber-600"
+                            : tab.key === "completed"
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-gray-900 text-white border-gray-900"
                       : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
                   }`}
                 >
@@ -326,6 +360,7 @@ function DODashboardContent() {
                 const doNumbers = getTaskDoNumbers(task)
                 const vehicle = getTaskVehicleNo(task)
                 const isUnload = task.task_type === "unloading"
+                const needsInvoiceSign = task.status === "completed" && !isUnload && !task.invoice_signed
 
                 return (
                   <div
@@ -341,9 +376,14 @@ function DODashboardContent() {
                                 key={num}
                                 className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
                               >
-                                {num}
+                                DO: {num}
                               </span>
                             ))}
+                            {task.truck_type && (
+                              <span className="text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded">
+                                {task.truck_type}
+                              </span>
+                            )}
                             <Badge
                               className={`text-[10px] px-1.5 py-0 border ${
                                 isUnload
@@ -434,6 +474,12 @@ function DODashboardContent() {
                         {task.created_at ? `Created ${formatShortTimeIST(task.created_at)}` : `${totalT.toFixed(2)} T`}
                       </span>
 
+                      {isUnload && task.unload_reason && (
+                        <div className="bg-orange-50 border border-orange-100 rounded-lg px-2.5 py-1.5 text-[11px] text-orange-900">
+                          <strong>Unload Reason:</strong> {task.unload_reason}
+                        </div>
+                      )}
+
                       {isUnclaimed ? (
                         <div className="flex items-center gap-1.5">
                           <Link href={`/edit-task/${task.id}`}>
@@ -456,14 +502,31 @@ function DODashboardContent() {
                           </button>
                         </div>
                       ) : (
-                        <Link href={`/simple-task-detail/${task.id}?view=overview`}>
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> View Details
-                          </button>
-                        </Link>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {needsInvoiceSign ? (
+                            <button
+                              type="button"
+                              disabled={signingId === task.id}
+                              onClick={() => handleSignInvoice(task.id)}
+                              className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              <FileCheck className="h-3.5 w-3.5" />
+                              {signingId === task.id ? "Signing…" : "Sign Invoice"}
+                            </button>
+                          ) : task.status === "completed" && !isUnload && task.invoice_signed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <FileCheck className="h-3 w-3" /> Dispatched
+                            </span>
+                          ) : null}
+                          <Link href={`/simple-task-detail/${task.id}?view=overview`}>
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> View Details
+                            </button>
+                          </Link>
+                        </div>
                       )}
                     </div>
                   </div>

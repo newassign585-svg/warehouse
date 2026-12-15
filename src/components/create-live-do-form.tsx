@@ -1,10 +1,10 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import {
   ArrowLeft, X, Plus, Minus, Users, Truck, Package, Trash2, MapPin, HardHat,
-  ChevronDown, ChevronUp, Search, Play, UserCog, Layers, Link2,
+  ChevronDown, ChevronUp, Search, Play, UserCog, Layers, Link2, Clock, AlertTriangle, CheckSquare, Square,
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
+import { TRUCK_TYPES, getTruckTypeSpec, computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
 import Sidebar from "@/components/sidebar"
 import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
@@ -35,12 +36,45 @@ interface ProductRow {
   unit: string
   unit_weight: number
   total_weight: number
+  maxQuantity?: number
+  selected?: boolean
 }
 
 interface DoBlock {
   key: number
   open: boolean
+  physicalDoNumber: string
   products: ProductRow[]
+}
+
+interface LoadedSourceTask {
+  id: number
+  truck_type: string | null
+  completed_at: string | null
+  do_master: {
+    id: number
+    do_number: string
+    physical_do_number: string | null
+    vehicle_no: string | null
+  } | null
+  description: string | null
+  loading_task_products: Array<{
+    id: number
+    product_id: number
+    do_id?: number | null
+    planned_quantity: number
+    actual_quantity: number | null
+    loaded_quantity?: number
+    already_unloaded_quantity?: number
+    remaining_unloadable_quantity?: number
+    product: {
+      id: number
+      product_code: string
+      name: string
+      unit: string | null
+      unit_weight: number | null
+    } | null
+  }>
 }
 
 interface LoaderItem {
@@ -58,7 +92,7 @@ interface BoptItem {
 }
 
 function emptyProductRow(id: number): ProductRow {
-  return { id, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0 }
+  return { id, productCode: "", productName: "", quantity: "", unit: "", unit_weight: 0, total_weight: 0, selected: true }
 }
 
 function Section({
@@ -111,6 +145,12 @@ export default function CreateLiveDoForm({
   const supabase = createClientComponentClient()
 
   const [taskType, setTaskType] = useState<"loading" | "unloading">(initialTaskType)
+  const [truckType, setTruckType] = useState("")
+  const [unloadReason, setUnloadReason] = useState("")
+  const [loadedSources, setLoadedSources] = useState<LoadedSourceTask[]>([])
+  const [sourceSearch, setSourceSearch] = useState("")
+  const [selectedSourceTask, setSelectedSourceTask] = useState<LoadedSourceTask | null>(null)
+  const [sourcesLoading, setSourcesLoading] = useState(false)
   const [vehicleNo, setVehicleNo] = useState("")
   const [vehicleError, setVehicleError] = useState("")
   const [bayNumber, setBayNumber] = useState(validInitialBay)
@@ -124,7 +164,7 @@ export default function CreateLiveDoForm({
 
   // Multi-DO support: 1..10 DOs on the same vehicle dispatch
   const [doBlocks, setDoBlocks] = useState<DoBlock[]>([
-    { key: 1, open: true, products: [emptyProductRow(1)] },
+    { key: 1, open: true, physicalDoNumber: "", products: [emptyProductRow(1)] },
   ])
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
   const [productSearch, setProductSearch] = useState<Record<string, string>>({})
@@ -153,9 +193,89 @@ export default function CreateLiveDoForm({
 
   const totalWeightTonnes =
     doBlocks.reduce(
-      (sum, d) => sum + d.products.reduce((s, p) => s + (p.total_weight || 0), 0),
+      (sum, d) =>
+        sum +
+        d.products
+          .filter((p) => (isUnload && selectedSourceTask ? p.selected !== false : true))
+          .reduce((s, p) => s + (p.total_weight || 0), 0),
       0,
     ) / 1000
+
+  const totalEtcMinutes = doBlocks.reduce(
+    (sum, d) =>
+      sum +
+      d.products
+        .filter((p) => (isUnload && selectedSourceTask ? p.selected !== false : true))
+        .reduce((s, p) => s + (computeProductEtcMinutes(p.unit, p.total_weight) ?? 0), 0),
+    0,
+  )
+  const truckSpec = getTruckTypeSpec(truckType)
+  const isOverweight = Boolean(truckSpec && totalWeightTonnes > truckSpec.maxWeightT)
+
+  useEffect(() => {
+    if (taskType !== "unloading") return
+    setSourcesLoading(true)
+    fetch("/api/do-tasks?completedLoadedForUnload=true", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { tasks: [] }))
+      .then((data) => setLoadedSources((data.tasks as LoadedSourceTask[]) ?? []))
+      .catch(() => setLoadedSources([]))
+      .finally(() => setSourcesLoading(false))
+  }, [taskType])
+
+  const filteredLoadedSources = useMemo(() => {
+    const q = sourceSearch.trim().toLowerCase()
+    const withRemaining = loadedSources.filter((t) =>
+      t.loading_task_products.some((p) => (p.remaining_unloadable_quantity ?? p.loaded_quantity ?? p.planned_quantity) > 0),
+    )
+    if (!q) return withRemaining.slice(0, 8)
+    return withRemaining
+      .filter((t) => {
+        const phys = (t.do_master?.physical_do_number ?? "").toLowerCase()
+        const veh = (t.do_master?.vehicle_no ?? t.description ?? "").toLowerCase()
+        return phys.includes(q) || veh.includes(q)
+      })
+      .slice(0, 12)
+  }, [loadedSources, sourceSearch])
+
+  const selectLoadedSource = (src: LoadedSourceTask) => {
+    setSelectedSourceTask(src)
+    const veh = src.do_master?.vehicle_no || src.description?.replace(/^UNLOADING:/, "") || ""
+    setVehicleNo(formatVehicleNumber(veh))
+    setVehicleError("")
+    if (src.truck_type) setTruckType(src.truck_type)
+    const rows: ProductRow[] = src.loading_task_products
+      .filter((p) => (p.remaining_unloadable_quantity ?? 0) > 0)
+      .map((p, idx) => {
+        const rem = p.remaining_unloadable_quantity ?? 0
+        const uw = Number(p.product?.unit_weight) || 0
+        return {
+          id: idx + 1,
+          productCode: p.product?.product_code ?? "",
+          productName: p.product?.name ?? "",
+          quantity: String(rem),
+          maxQuantity: rem,
+          unit: p.product?.unit ?? "",
+          unit_weight: uw,
+          total_weight: rem * uw,
+          selected: true,
+        }
+      })
+    if (rows.length > 0) {
+      setDoBlocks([
+        {
+          key: 1,
+          open: true,
+          physicalDoNumber: src.do_master?.physical_do_number || "",
+          products: rows,
+        },
+      ])
+    }
+  }
+
+  const clearSelectedSource = () => {
+    setSelectedSourceTask(null)
+    setDoBlocks([{ key: 1, open: true, physicalDoNumber: "", products: [emptyProductRow(1)] }])
+  }
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -274,7 +394,7 @@ export default function CreateLiveDoForm({
       let maxKey = Math.max(0, ...prev.map((d) => d.key))
       for (let i = prev.length; i < clamped; i++) {
         maxKey += 1
-        added.push({ key: maxKey, open: true, products: [emptyProductRow(1)] })
+        added.push({ key: maxKey, open: true, physicalDoNumber: "", products: [emptyProductRow(1)] })
       }
       return [...prev, ...added]
     })
@@ -328,7 +448,11 @@ export default function CreateLiveDoForm({
                 total_weight: qty * uw,
               }
             }
-            const qty = Number(value) || 0
+            let qty = Number(value) || 0
+            if (p.maxQuantity !== undefined && qty > p.maxQuantity) {
+              qty = p.maxQuantity
+              value = String(p.maxQuantity)
+            }
             return { ...p, quantity: value, total_weight: qty * p.unit_weight }
           }),
         }
@@ -354,6 +478,11 @@ export default function CreateLiveDoForm({
       return
     }
 
+    if (taskType === "unloading" && !unloadReason.trim()) {
+      toast.error("Please enter the unloading reason")
+      return
+    }
+
     const isDirectAssign =
       !attachToTaskId && isAdmin && assignedSupervisorId && assignedSupervisorId !== "__unassigned__"
     if (!isDOSupervisor && isDirectAssign && !bayNumber) {
@@ -361,14 +490,22 @@ export default function CreateLiveDoForm({
       return
     }
 
-    const dosPayload: Array<{ products: Array<{ productCode: string; quantity: number }> }> = []
+    const dosPayload: Array<{ physicalDoNumber: string; products: Array<{ productCode: string; quantity: number }> }> = []
     for (let i = 0; i < doBlocks.length; i++) {
-      const valid = doBlocks[i].products.filter((p) => p.productCode && Number(p.quantity) > 0)
+      const phys = doBlocks[i].physicalDoNumber.trim()
+      if (!phys) {
+        toast.error(`DO ${i + 1}: Physical DO Number is required`)
+        return
+      }
+      const valid = doBlocks[i].products
+        .filter((p) => (isUnload && selectedSourceTask ? p.selected !== false : true))
+        .filter((p) => p.productCode && Number(p.quantity) > 0)
       if (valid.length === 0) {
         toast.error(`DO ${i + 1}: Add at least one product with quantity > 0`)
         return
       }
       dosPayload.push({
+        physicalDoNumber: phys,
         products: valid.map((p) => ({ productCode: p.productCode, quantity: Number(p.quantity) })),
       })
     }
@@ -387,7 +524,14 @@ export default function CreateLiveDoForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           taskType,
+          truckType: truckType || null,
           vehicleNo: cleanVehicle,
+          ...(taskType === "unloading"
+            ? {
+                unloadReason: unloadReason.trim(),
+                sourceTaskId: selectedSourceTask?.id ?? null,
+              }
+            : {}),
           ...(!isDOSupervisor && !attachToTaskId && bayNumber ? { bayNumber } : {}),
           shiftId,
           ...(isDirectAssign ? { supervisorId: Number(assignedSupervisorId) } : {}),
@@ -516,9 +660,94 @@ export default function CreateLiveDoForm({
                   </button>
                 </div>
 
-                {/* Vehicle + Number of DOs Stepper (Common for all DOs on this truck) */}
+                {/* Unloading: Search Loaded Truck by Physical DO or Vehicle No */}
+                {isUnload && (
+                  <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
+                        <Search className="h-3.5 w-3.5 text-orange-600" />
+                        Search Loaded Truck (Physical DO No or Vehicle No)
+                      </span>
+                      {selectedSourceTask && (
+                        <button type="button" onClick={clearSelectedSource} className="text-[11px] font-semibold text-orange-700 hover:underline">
+                          Clear / Manual
+                        </button>
+                      )}
+                    </div>
+                    {!selectedSourceTask ? (
+                      <>
+                        <Input
+                          value={sourceSearch}
+                          onChange={(e) => setSourceSearch(e.target.value)}
+                          placeholder="Type Physical DO No or Vehicle No..."
+                          className="h-9 text-xs bg-white"
+                        />
+                        {sourcesLoading ? (
+                          <p className="text-[11px] text-orange-700">Loading completed trucks…</p>
+                        ) : filteredLoadedSources.length === 0 ? (
+                          <p className="text-[11px] text-orange-700">No matching loaded trucks found. You can still enter manually below.</p>
+                        ) : (
+                          <div className="max-h-40 overflow-y-auto divide-y divide-orange-100 bg-white border border-orange-200 rounded-lg">
+                            {filteredLoadedSources.map((src) => {
+                              const phys = src.do_master?.physical_do_number || "—"
+                              const veh = src.do_master?.vehicle_no || src.description || "N/A"
+                              const availCount = src.loading_task_products.filter((p) => (p.remaining_unloadable_quantity ?? 0) > 0).length
+                              return (
+                                <button
+                                  key={src.id}
+                                  type="button"
+                                  onClick={() => selectLoadedSource(src)}
+                                  className="w-full px-3 py-2 text-left hover:bg-orange-50 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-gray-900 truncate">
+                                      {veh} <span className="font-mono text-orange-700 ml-1">DO: {phys}</span>
+                                    </p>
+                                    <p className="text-[10px] text-gray-500">
+                                      {availCount} product{availCount !== 1 ? "s" : ""} available to unload
+                                      {src.truck_type ? ` · ${src.truck_type}` : ""}
+                                    </p>
+                                  </div>
+                                  <span className="text-[11px] font-bold text-orange-700 flex-shrink-0">Select →</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="bg-white border border-orange-200 rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-bold text-gray-900">Linked: {selectedSourceTask.do_master?.vehicle_no || "—"}</p>
+                          <p className="text-[11px] text-orange-700 font-mono">DO: {selectedSourceTask.do_master?.physical_do_number || "—"}</p>
+                        </div>
+                        <span className="text-[10px] font-bold bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full">Linked</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Vehicle + Truck Type + Number of DOs Stepper */}
                 <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2.5">
-                  <div className={isDOSupervisor || attachToTaskId ? "grid grid-cols-1" : "grid grid-cols-2 gap-2"}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <Label htmlFor="truckType" className="text-xs font-medium text-gray-600 mb-1 block">
+                        Truck Type
+                      </Label>
+                      <Select value={truckType || "__none__"} onValueChange={(v) => setTruckType(v === "__none__" ? "" : v)} disabled={isSubmitting}>
+                        <SelectTrigger id="truckType" className="h-9 text-sm">
+                          <SelectValue placeholder="Select truck type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Select truck type</SelectItem>
+                          {TRUCK_TYPES.map((t) => (
+                            <SelectItem key={t.code} value={t.code}>
+                              {t.code} — Max {t.maxWeightT}T · Vol {t.maxVolume.toLocaleString()}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                     <div>
                       <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
                         Vehicle No * (Common for all DOs)
@@ -535,8 +764,33 @@ export default function CreateLiveDoForm({
                       />
                       {vehicleError && <p className="text-red-500 text-[10px] mt-0.5 leading-tight">{vehicleError}</p>}
                     </div>
-
-                    {!isDOSupervisor && !attachToTaskId && (
+                  </div>
+                  {isUnload && (
+                    <div>
+                      <Label htmlFor="unloadReason" className="text-xs font-medium text-orange-800 mb-1 block">
+                        Reason for Unloading *
+                      </Label>
+                      <Input
+                        id="unloadReason"
+                        value={unloadReason}
+                        onChange={(e) => setUnloadReason(e.target.value)}
+                        placeholder="e.g. Overloaded weight, wrong SKU, order cancelled..."
+                        required={isUnload}
+                        disabled={isSubmitting}
+                        className="h-9 text-sm border-orange-200 focus-visible:ring-orange-400"
+                      />
+                    </div>
+                  )}
+                  {isOverweight && truckSpec && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-amber-800">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600 flex-shrink-0" />
+                      <span>
+                        Total weight ({totalWeightTonnes.toFixed(2)} T) exceeds {truckSpec.code} max capacity ({truckSpec.maxWeightT} T).
+                      </span>
+                    </div>
+                  )}
+                  {!isDOSupervisor && !attachToTaskId && (
+                    <div className="grid grid-cols-1">
                       <div>
                         <Label htmlFor="bayNumber" className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                           <MapPin className="h-3 w-3 text-gray-400" />
@@ -555,8 +809,8 @@ export default function CreateLiveDoForm({
                           </SelectContent>
                         </Select>
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Number of DOs Stepper matching mockup */}
                   <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
@@ -621,8 +875,13 @@ export default function CreateLiveDoForm({
                   )}
 
                   {isDOSupervisor && (
-                    <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2.5 py-1.5">
-                      Unique DO Number(s) (<span className="font-mono font-semibold">DF-YYYYMMDD-NNN</span>) are generated automatically. Loading Supervisors select Bay, Loaders, and BOPT when starting.
+                    <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2.5 py-1.5 flex items-center justify-between gap-2">
+                      <span>Enter the Physical DO Number inside each DO block. Loading Supervisors select Bay, Loaders, and BOPT when starting.</span>
+                      {totalEtcMinutes > 0 && (
+                        <span className="font-bold whitespace-nowrap inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> ETC {formatEtcMinutes(totalEtcMinutes)}
+                        </span>
+                      )}
                     </p>
                   )}
 
@@ -679,7 +938,52 @@ export default function CreateLiveDoForm({
                       </button>
 
                       {doBlock.open && (
-                        <div className="px-3 pb-3 pt-1.5 border-t border-gray-100">
+                        <div className="px-3 pb-3 pt-2 border-t border-gray-100 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <Label className="text-[11px] font-semibold text-gray-600 whitespace-nowrap">
+                              Physical DO No *
+                            </Label>
+                            <Input
+                              value={doBlock.physicalDoNumber}
+                              onChange={(e) =>
+                                setDoBlocks((prev) =>
+                                  prev.map((d) =>
+                                    d.key === doBlock.key ? { ...d, physicalDoNumber: e.target.value } : d,
+                                  ),
+                                )
+                              }
+                              placeholder={`Enter Physical DO No for DO ${doIdx + 1}`}
+                              required
+                              disabled={isSubmitting}
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                          {isUnload && selectedSourceTask && (
+                            <div className="flex items-center justify-between text-[11px] bg-orange-50 px-2 py-1 rounded">
+                              <span className="text-orange-800 font-semibold">Select items &amp; unload qty</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDoBlocks((prev) =>
+                                    prev.map((d) =>
+                                      d.key === doBlock.key
+                                        ? {
+                                            ...d,
+                                            products: d.products.map((p) => ({
+                                              ...p,
+                                              selected: d.products.some((x) => x.selected === false),
+                                            })),
+                                          }
+                                        : d,
+                                    ),
+                                  )
+                                }
+                                className="font-bold text-orange-700 hover:underline"
+                              >
+                                {doBlock.products.some((x) => x.selected === false) ? "Select All" : "Unselect All"}
+                              </button>
+                            </div>
+                          )}
                           <table className="w-full text-xs table-fixed">
                             <colgroup>
                               <col className="w-5" />
@@ -704,7 +1008,36 @@ export default function CreateLiveDoForm({
                                 const searchKey = `${doBlock.key}-${product.id}`
                                 return (
                                   <tr key={product.id}>
-                                    <td className="py-1.5 text-[11px] font-semibold text-gray-400">{index + 1}</td>
+                                    <td className="py-1.5 text-[11px] font-semibold text-gray-400">
+                                      {isUnload && selectedSourceTask ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDoBlocks((prev) =>
+                                              prev.map((d) =>
+                                                d.key === doBlock.key
+                                                  ? {
+                                                      ...d,
+                                                      products: d.products.map((x) =>
+                                                        x.id === product.id ? { ...x, selected: x.selected === false } : x,
+                                                      ),
+                                                    }
+                                                  : d,
+                                              ),
+                                            )
+                                          }
+                                          className="text-orange-600"
+                                        >
+                                          {product.selected !== false ? (
+                                            <CheckSquare className="h-3.5 w-3.5" />
+                                          ) : (
+                                            <Square className="h-3.5 w-3.5 text-gray-400" />
+                                          )}
+                                        </button>
+                                      ) : (
+                                        index + 1
+                                      )}
+                                    </td>
                                     <td className="py-1.5 pr-1">
                                       <Select
                                         value={product.productCode}
