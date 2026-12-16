@@ -51,6 +51,9 @@ interface LifecycleEventInfo {
   holdReason: string | null
   quantity: number | null
   createdAt: string
+  operationType?: "loading" | "unloading"
+  unloadTaskId?: number
+  unloadReason?: string | null
 }
 
 interface Product {
@@ -61,6 +64,8 @@ interface Product {
   unitWeight: number
   quantity: string
   total_weight: number
+  unloadedQty?: number
+  netQty?: number
   doNumber?: string | null
   startedAt?: string | null
   completedAt?: string | null
@@ -72,12 +77,24 @@ interface Product {
 interface LinkedUnloadSummary {
   id: number
   status: string
+  bayNumber: string | null
+  supervisorName: string | null
+  loaderNames: string[]
   unloadReason: string | null
   weightTonnes: number
+  createdAt: string | null
+  completedAt: string | null
 }
 
 interface TaskDetail {
   taskType: "loading" | "unloading"
+  sourceTaskId: number | null
+  parentLoadingInfo: {
+    id: number
+    status: string
+    vehicleNo: string
+    totalWeightTonnes: number
+  } | null
   status: string
   holdReason: string | null
   truckType: string | null
@@ -176,10 +193,14 @@ function SimpleTaskDetailInner() {
 
         // Fetch via server API route so loading_task_products (started_at / completed_at) is always populated
         let raw: Record<string, unknown> | null = null
+        let apiLinkedUnloads: Record<string, unknown>[] = []
+        let apiParentLoading: Record<string, unknown> | null = null
         const apiRes = await fetch(`/api/do-tasks/${id}`, { cache: "no-store" }).catch(() => null)
         if (apiRes && apiRes.ok) {
           const apiData = await apiRes.json()
           raw = (apiData?.task as Record<string, unknown>) ?? null
+          apiLinkedUnloads = (apiData?.linkedUnloads as Record<string, unknown>[] | null) ?? []
+          apiParentLoading = (apiData?.parentLoadingTask as Record<string, unknown> | null) ?? null
         }
 
         if (!raw) {
@@ -291,27 +312,110 @@ function SimpleTaskDetailInner() {
         const vehicleNo = doObj?.vehicle_no || (isUnloading ? desc!.replace(/^UNLOADING:/, "") : (desc ?? "N/A"))
 
         let linkedUnloads: LinkedUnloadSummary[] = []
+        const unloadedQtyByProductId = new Map<number, number>()
+        const unloadEvents: LifecycleEventInfo[] = []
+
+        const parseRawEvents = (
+          list: Record<string, unknown>[] | null | undefined,
+          opType: "loading" | "unloading",
+          unloadMeta?: { unloadTaskId: number; unloadReason: string | null },
+        ): LifecycleEventInfo[] =>
+          ((list ?? []).slice().sort((a, b) => Number(a.id) - Number(b.id))).map((ev) => {
+            const actor = Array.isArray(ev.actor) ? ev.actor[0] : (ev.actor as { name?: string } | null)
+            const fromSup = Array.isArray(ev.from_supervisor) ? ev.from_supervisor[0] : (ev.from_supervisor as { name?: string } | null)
+            const toSup = Array.isArray(ev.to_supervisor) ? ev.to_supervisor[0] : (ev.to_supervisor as { name?: string } | null)
+            const prod = Array.isArray(ev.product) ? ev.product[0] : (ev.product as { name?: string } | null)
+            return {
+              id: Number(ev.id),
+              eventType: String(ev.event_type ?? ""),
+              actorId: ev.actor_id !== null && ev.actor_id !== undefined ? Number(ev.actor_id) : null,
+              actorName: actor?.name ?? null,
+              fromSupName: fromSup?.name ?? null,
+              toSupName: toSup?.name ?? null,
+              productName: prod?.name ?? null,
+              bayNumber: (ev.bay_number as string | null) ?? null,
+              holdReason: (ev.hold_reason as string | null) ?? null,
+              quantity: ev.quantity !== null && ev.quantity !== undefined ? Number(ev.quantity) : null,
+              createdAt: String(ev.created_at ?? ""),
+              operationType: opType,
+              unloadTaskId: unloadMeta?.unloadTaskId,
+              unloadReason: unloadMeta?.unloadReason ?? null,
+            }
+          })
+
         if (!isUnloading) {
-          const { data: luRows } = await supabase
-            .from("loading_tasks")
-            .select("id, status, unload_reason, loading_task_products ( planned_quantity, actual_quantity, product:product_id ( unit_weight ) )")
-            .eq("source_task_id", Number(id))
-            .order("id", { ascending: true })
-          linkedUnloads = ((luRows as Array<Record<string, unknown>> | null) ?? []).map((u) => {
-            const prods = (u.loading_task_products as Array<{ planned_quantity: number; actual_quantity: number | null; product?: { unit_weight?: number } | Array<{ unit_weight?: number }> | null }> | null) ?? []
+          let luRows = apiLinkedUnloads
+          if (luRows.length === 0 && !apiRes?.ok) {
+            const { data: fallbackLu } = await supabase
+              .from("loading_tasks")
+              .select("id, status, bay_number, unload_reason, created_at, completed_at, users:supervisor_id ( name ), loading_task_products ( product_id, planned_quantity, actual_quantity, product:product_id ( unit_weight ) )")
+              .eq("source_task_id", Number(id))
+              .order("id", { ascending: true })
+            luRows = (fallbackLu as Array<Record<string, unknown>> | null) ?? []
+          }
+
+          linkedUnloads = luRows.map((u) => {
+            const uStatus = String(u.status ?? "planned")
+            const prods = (u.loading_task_products as Array<{ product_id?: number; planned_quantity: number; actual_quantity: number | null; product?: { unit_weight?: number } | Array<{ unit_weight?: number }> | null }> | null) ?? []
             const wt = prods.reduce((s, p) => {
               const pr = Array.isArray(p.product) ? p.product[0] : p.product
-              const q = u.status === "completed" ? Number(p.actual_quantity ?? p.planned_quantity) || 0 : Number(p.planned_quantity) || 0
+              const q = uStatus === "completed" ? Number(p.actual_quantity ?? p.planned_quantity) || 0 : Number(p.planned_quantity) || 0
+              if (uStatus === "completed" && p.product_id) {
+                unloadedQtyByProductId.set(
+                  Number(p.product_id),
+                  (unloadedQtyByProductId.get(Number(p.product_id)) ?? 0) + q,
+                )
+              }
               return s + (q * (Number(pr?.unit_weight) || 0)) / 1000
             }, 0)
+
+            const uSupRaw = Array.isArray(u.users) ? u.users[0] : (u.users as { name?: string } | null)
+            const uAssigns = (u.loading_task_assignments as Array<{ loaders?: { name?: string } | Array<{ name?: string }> | null }> | null) ?? []
+            const uLoaders = uAssigns
+              .map((a) => {
+                const l = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+                return l?.name ? String(l.name) : null
+              })
+              .filter((n): n is string => Boolean(n))
+
+            const uId = Number(u.id)
+            const uReason = (u.unload_reason as string | null) ?? null
+            const rawUEvents = (u.loading_task_events as Record<string, unknown>[] | null) ?? []
+            unloadEvents.push(
+              ...parseRawEvents(rawUEvents, "unloading", { unloadTaskId: uId, unloadReason: uReason }),
+            )
+
             return {
-              id: Number(u.id),
-              status: String(u.status ?? "planned"),
-              unloadReason: (u.unload_reason as string | null) ?? null,
+              id: uId,
+              status: uStatus,
+              bayNumber: (u.bay_number as string | null) ?? null,
+              supervisorName: uSupRaw?.name ? String(uSupRaw.name) : null,
+              loaderNames: uLoaders,
+              unloadReason: uReason,
               weightTonnes: wt,
+              createdAt: (u.created_at as string | null) ?? null,
+              completedAt: (u.completed_at as string | null) ?? null,
             }
           })
         }
+
+        const parentLoadingInfo = (() => {
+          if (!isUnloading || !apiParentLoading) return null
+          const pDoRaw = Array.isArray(apiParentLoading.do_master) ? apiParentLoading.do_master[0] : apiParentLoading.do_master
+          const pVeh = (pDoRaw as { vehicle_no?: string } | null)?.vehicle_no || String(apiParentLoading.description ?? "Truck")
+          const pProds = (apiParentLoading.loading_task_products as Array<{ planned_quantity: number; actual_quantity: number | null; product?: { unit_weight?: number } | Array<{ unit_weight?: number }> | null }> | null) ?? []
+          const pWt = pProds.reduce((s, p) => {
+            const pr = Array.isArray(p.product) ? p.product[0] : p.product
+            const q = Number(p.actual_quantity ?? p.planned_quantity) || 0
+            return s + (q * (Number(pr?.unit_weight) || 0)) / 1000
+          }, 0)
+          return {
+            id: Number(apiParentLoading.id),
+            status: String(apiParentLoading.status ?? "completed"),
+            vehicleNo: pVeh,
+            totalWeightTonnes: pWt,
+          }
+        })()
 
         // Supervisor
         const usersRaw = rawRec.users
@@ -360,6 +464,7 @@ function SimpleTaskDetailInner() {
               const productCode = String((prod as Record<string, unknown> | null)?.product_code ?? tp.product_id ?? "")
               const tpId = Number(tp.id)
               const tpDoId = tp.do_id !== null && tp.do_id !== undefined ? Number(tp.do_id) : null
+              const unlQty = unloadedQtyByProductId.get(Number(tp.product_id)) ?? 0
               return {
                 id: String(tp.id ?? i),
                 productCode,
@@ -368,6 +473,8 @@ function SimpleTaskDetailInner() {
                 unitWeight,
                 quantity: String(qty),
                 total_weight: unitWeight * qty,
+                unloadedQty: unlQty > 0 ? unlQty : undefined,
+                netQty: unlQty > 0 ? Math.max(0, qty - unlQty) : undefined,
                 doNumber: tpDoId ? doNumberById.get(tpDoId) ?? null : null,
                 startedAt: (tp.started_at as string | null) ?? null,
                 completedAt: (tp.completed_at as string | null) ?? null,
@@ -443,27 +550,15 @@ function SimpleTaskDetailInner() {
           }
         })
 
-        const rawEvents = ((rawRec.loading_task_events as Record<string, unknown>[] | null) ?? [])
-          .slice()
-          .sort((a, b) => Number(a.id) - Number(b.id))
-        const events: LifecycleEventInfo[] = rawEvents.map((ev) => {
-          const actor = Array.isArray(ev.actor) ? ev.actor[0] : (ev.actor as { name?: string } | null)
-          const fromSup = Array.isArray(ev.from_supervisor) ? ev.from_supervisor[0] : (ev.from_supervisor as { name?: string } | null)
-          const toSup = Array.isArray(ev.to_supervisor) ? ev.to_supervisor[0] : (ev.to_supervisor as { name?: string } | null)
-          const prod = Array.isArray(ev.product) ? ev.product[0] : (ev.product as { name?: string } | null)
-          return {
-            id: Number(ev.id),
-            eventType: String(ev.event_type ?? ""),
-            actorId: ev.actor_id !== null && ev.actor_id !== undefined ? Number(ev.actor_id) : null,
-            actorName: actor?.name ?? null,
-            fromSupName: fromSup?.name ?? null,
-            toSupName: toSup?.name ?? null,
-            productName: prod?.name ?? null,
-            bayNumber: (ev.bay_number as string | null) ?? null,
-            holdReason: (ev.hold_reason as string | null) ?? null,
-            quantity: ev.quantity !== null && ev.quantity !== undefined ? Number(ev.quantity) : null,
-            createdAt: String(ev.created_at ?? ""),
-          }
+        const baseEvents = parseRawEvents(
+          (rawRec.loading_task_events as Record<string, unknown>[] | null) ?? [],
+          isUnloading ? "unloading" : "loading",
+        )
+        const events: LifecycleEventInfo[] = [...baseEvents, ...unloadEvents].sort((a, b) => {
+          const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0
+          const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0
+          if (ta !== tb) return ta - tb
+          return a.id - b.id
         })
 
         // Store meta for edit/delete gating
@@ -472,6 +567,11 @@ function SimpleTaskDetailInner() {
 
         setTask({
           taskType: isUnloading ? "unloading" : "loading",
+          sourceTaskId:
+            rawRec.source_task_id !== null && rawRec.source_task_id !== undefined
+              ? Number(rawRec.source_task_id)
+              : null,
+          parentLoadingInfo,
           status: String((raw as Record<string, unknown>).status ?? "completed"),
           holdReason: ((raw as Record<string, unknown>).hold_reason as string | null) ?? null,
           truckType: ((raw as Record<string, unknown>).truck_type as string | null) ?? null,
@@ -741,14 +841,27 @@ function SimpleTaskDetailInner() {
                 </div>
 
                 {displayTask.taskType === "unloading" && displayTask.unloadReason && (
-                  <div className="bg-orange-50 border border-orange-200 rounded-lg px-4 py-2.5 text-xs text-orange-900">
-                    <strong>Unloading Reason:</strong> {displayTask.unloadReason}
+                  <div className="bg-orange-50 border border-orange-200 rounded-lg px-4 py-2.5 text-xs text-orange-900 space-y-1">
+                    <p><strong>Unloading Reason:</strong> {displayTask.unloadReason}</p>
+                    {displayTask.parentLoadingInfo && (
+                      <p className="text-[11px] text-orange-800">
+                        Linked to Loading Dispatch ({displayTask.parentLoadingInfo.vehicleNo} · {displayTask.parentLoadingInfo.totalWeightTonnes.toFixed(2)} T loaded) —{" "}
+                        <a href={`/simple-task-detail/${displayTask.parentLoadingInfo.id}`} className="font-bold underline hover:text-orange-950">
+                          View Full Truck Lifecycle →
+                        </a>
+                      </p>
+                    )}
                   </div>
                 )}
 
                 {displayTask.taskType === "loading" && displayTask.linkedUnloads.length > 0 && (() => {
-                  const totalUnloadedT = displayTask.linkedUnloads.reduce((s, u) => s + u.weightTonnes, 0)
-                  const netDispatchedT = Math.max(0, displayTask.totalWeightTonnes - totalUnloadedT)
+                  const completedUnloadedT = displayTask.linkedUnloads
+                    .filter((u) => u.status === "completed")
+                    .reduce((s, u) => s + u.weightTonnes, 0)
+                  const pendingUnloadedT = displayTask.linkedUnloads
+                    .filter((u) => u.status !== "completed")
+                    .reduce((s, u) => s + u.weightTonnes, 0)
+                  const netDispatchedT = Math.max(0, displayTask.totalWeightTonnes - completedUnloadedT)
                   return (
                     <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 space-y-2 text-xs">
                       <p className="font-bold text-amber-900 flex items-center justify-between">
@@ -762,19 +875,41 @@ function SimpleTaskDetailInner() {
                         </div>
                         <div>
                           <p className="text-[10px] text-gray-500">Unloaded</p>
-                          <p className="font-bold text-orange-700">-{totalUnloadedT.toFixed(2)} T</p>
+                          <p className="font-bold text-orange-700">
+                            -{completedUnloadedT.toFixed(2)} T
+                            {pendingUnloadedT > 0 && (
+                              <span className="block text-[9px] font-medium text-amber-700">
+                                (+{pendingUnloadedT.toFixed(2)} T pending)
+                              </span>
+                            )}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-gray-500">Net Dispatched</p>
                           <p className="font-bold text-emerald-700">{netDispatchedT.toFixed(2)} T</p>
                         </div>
                       </div>
-                      {displayTask.linkedUnloads.map((u) => (
-                        <div key={u.id} className="text-[11px] text-amber-900 flex items-center justify-between gap-2">
-                          <span className="truncate">
-                            Unload #{u.id}: {u.unloadReason || "No reason"} ({u.status})
-                          </span>
-                          <span className="font-mono font-semibold flex-shrink-0">{u.weightTonnes.toFixed(2)} T</span>
+                      {displayTask.linkedUnloads.map((u, idx) => (
+                        <div key={u.id} className="bg-white/80 border border-amber-100 rounded-md px-2.5 py-2 text-[11px] text-amber-950 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold truncate">
+                              Unloading #{idx + 1}: {u.unloadReason || "No reason"} ·{" "}
+                              <span className={u.status === "completed" ? "text-emerald-700" : "text-orange-700"}>
+                                {u.status}
+                              </span>
+                            </span>
+                            <span className="font-mono font-bold text-orange-700 flex-shrink-0">-{u.weightTonnes.toFixed(2)} T</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-gray-600">
+                            <span>
+                              {u.bayNumber ? `Bay ${u.bayNumber}` : "Bay pending"}
+                              {u.supervisorName ? ` · LS: ${u.supervisorName}` : ""}
+                              {u.loaderNames.length > 0 ? ` · Loaders: ${u.loaderNames.join(", ")}` : ""}
+                            </span>
+                            <a href={`/simple-task-detail/${u.id}`} className="font-semibold text-orange-700 hover:underline flex-shrink-0">
+                              Unload Details →
+                            </a>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -802,17 +937,31 @@ function SimpleTaskDetailInner() {
                 </div>
 
                 {/* ── Products Table (fixed viewport width — zero horizontal scroll, Start & End IST columns) ── */}
-                {displayTask.products.length > 0 ? (
+                {displayTask.products.length > 0 ? (() => {
+                  const totalGrossQty = displayTask.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
+                  const totalUnloadedQty = displayTask.products.reduce((s, p) => s + (p.unloadedQty ?? 0), 0)
+                  const totalUnloadedWeightKg = displayTask.products.reduce(
+                    (s, p) => s + (p.unloadedQty ?? 0) * (Number(p.unitWeight) || 0),
+                    0,
+                  )
+                  const hasCompletedUnloads = totalUnloadedQty > 0
+                  const netTableQty = Math.max(0, totalGrossQty - totalUnloadedQty)
+                  const netTableWeightT = Math.max(0, displayTask.totalWeightTonnes - totalUnloadedWeightKg / 1000)
+
+                  return (
                   <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                     <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
                         <Package className="h-3.5 w-3.5 text-gray-400" />
-                        {restrictToMyContribution ? "Your Loaded Products" : "Products"}
+                        {restrictToMyContribution ? "Your Loaded Products" : "Products & Load Activity"}
                       </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-gray-500">{displayTask.products.length} item{displayTask.products.length !== 1 ? "s" : ""}</span>
+                        <span className="text-[10px] text-gray-500">
+                          {displayTask.products.length} item{displayTask.products.length !== 1 ? "s" : ""}
+                          {hasCompletedUnloads ? ` · Loaded ${displayTask.totalWeightTonnes.toFixed(2)} T` : ""}
+                        </span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${accentChip}`}>
-                          {displayTask.totalWeightTonnes.toFixed(2)} T
+                          {hasCompletedUnloads ? `Net ${netTableWeightT.toFixed(2)} T` : `${displayTask.totalWeightTonnes.toFixed(2)} T`}
                         </span>
                       </div>
                     </div>
@@ -822,8 +971,8 @@ function SimpleTaskDetailInner() {
                         <col />
                         <col className="w-[58px] sm:w-[78px]" />
                         <col className="w-[62px] sm:w-[82px]" />
-                        <col className="w-[46px] sm:w-[68px]" />
-                        <col className="w-[44px] sm:w-[62px]" />
+                        <col className="w-[54px] sm:w-[74px]" />
+                        <col className="w-[50px] sm:w-[68px]" />
                       </colgroup>
                       <thead>
                         <tr className="bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500 font-semibold">
@@ -836,7 +985,11 @@ function SimpleTaskDetailInner() {
                       </thead>
                       <tbody className="divide-y divide-gray-100">
                         {displayTask.products.map((p, i) => {
-                          const wtTonnes = (p.total_weight / 1000).toFixed(2)
+                          const hasUnl = (p.unloadedQty ?? 0) > 0
+                          const netQty = hasUnl ? (p.netQty ?? 0) : Number(p.quantity) || 0
+                          const netWtKg = netQty * (Number(p.unitWeight) || 0)
+                          const grossWtTonnes = (p.total_weight / 1000).toFixed(2)
+                          const netWtTonnes = (netWtKg / 1000).toFixed(2)
                           return (
                             <tr key={p.id} className="align-top">
                               <td className="pl-3 pr-1 py-2.5 min-w-0">
@@ -855,6 +1008,11 @@ function SimpleTaskDetailInner() {
                                 {p.delayReason && (
                                   <p className="text-[9px] text-amber-800 bg-amber-50 border border-amber-100 rounded px-1.5 py-0.5 mt-1">
                                     Delay: {p.delayReason}
+                                  </p>
+                                )}
+                                {hasUnl && (
+                                  <p className="text-[9px] text-orange-800 bg-orange-50 border border-orange-100 rounded px-1.5 py-0.5 mt-1 font-semibold">
+                                    Loaded: {p.quantity} · Unloaded: -{p.unloadedQty} · Net: {netQty} {p.unit}
                                   </p>
                                 )}
                                 {!restrictToMyContribution && p.runs && p.runs.length > 1 && (
@@ -880,34 +1038,69 @@ function SimpleTaskDetailInner() {
                                 )}
                               </td>
                               <td className="px-1 py-2.5 text-center">
-                                <span className="block text-[11px] sm:text-xs font-bold text-gray-800 tabular-nums leading-tight">
-                                  {p.quantity}
+                                <span className={`block text-[11px] sm:text-xs font-bold tabular-nums leading-tight ${hasUnl ? "text-emerald-700" : "text-gray-800"}`}>
+                                  {hasUnl ? netQty : p.quantity}
                                 </span>
+                                {hasUnl && (
+                                  <span className="block text-[9px] text-orange-600 tabular-nums">
+                                    {p.quantity}−{p.unloadedQty}
+                                  </span>
+                                )}
                                 <span className="block text-[9px] font-medium text-gray-400 uppercase mt-0.5 truncate">
                                   {p.unit || "—"}
                                 </span>
                               </td>
-                              <td className="pl-1 pr-3 py-2.5 text-right font-mono text-[11px] sm:text-xs font-semibold text-gray-800 tabular-nums whitespace-nowrap">
-                                {wtTonnes}
+                              <td className="pl-1 pr-3 py-2.5 text-right font-mono text-[11px] sm:text-xs font-semibold tabular-nums whitespace-nowrap">
+                                <span className={hasUnl ? "text-emerald-700 font-bold" : "text-gray-800"}>
+                                  {hasUnl ? netWtTonnes : grossWtTonnes}
+                                </span>
+                                {hasUnl && (
+                                  <span className="block text-[9px] font-normal text-gray-400 line-through">
+                                    {grossWtTonnes}
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           )
                         })}
                       </tbody>
                       <tfoot>
+                        {hasCompletedUnloads && (
+                          <>
+                            <tr className="border-t border-gray-100 bg-gray-50/70 text-[10px] sm:text-[11px] font-semibold text-gray-600">
+                              <td colSpan={3} className="pl-3 pr-1 py-1.5">Initially Loaded</td>
+                              <td className="px-1 py-1.5 text-center tabular-nums">{totalGrossQty}</td>
+                              <td className="pl-1 pr-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {displayTask.totalWeightTonnes.toFixed(2)}
+                              </td>
+                            </tr>
+                            <tr className="bg-orange-50/70 text-[10px] sm:text-[11px] font-semibold text-orange-700">
+                              <td colSpan={3} className="pl-3 pr-1 py-1.5">
+                                Less Unloaded ({displayTask.linkedUnloads.filter((u) => u.status === "completed").map((u) => u.unloadReason || `#${u.id}`).join(", ")})
+                              </td>
+                              <td className="px-1 py-1.5 text-center tabular-nums">-{totalUnloadedQty}</td>
+                              <td className="pl-1 pr-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                -{(totalUnloadedWeightKg / 1000).toFixed(2)}
+                              </td>
+                            </tr>
+                          </>
+                        )}
                         <tr className={`border-t text-[11px] sm:text-xs font-bold ${accentFoot}`}>
-                          <td colSpan={3} className="pl-3 pr-1 py-2.5">Total</td>
+                          <td colSpan={3} className="pl-3 pr-1 py-2.5">
+                            {hasCompletedUnloads ? "Total (Present on Truck)" : "Total"}
+                          </td>
                           <td className="px-1 py-2.5 text-center tabular-nums">
-                            {displayTask.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)}
+                            {hasCompletedUnloads ? netTableQty : totalGrossQty}
                           </td>
                           <td className="pl-1 pr-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                            {displayTask.totalWeightTonnes.toFixed(2)}
+                            {hasCompletedUnloads ? netTableWeightT.toFixed(2) : displayTask.totalWeightTonnes.toFixed(2)}
                           </td>
                         </tr>
                       </tfoot>
                     </table>
                   </div>
-                ) : (
+                  )
+                })() : (
                   restrictToMyContribution && (
                     <div className="bg-white border border-gray-200 rounded-lg px-4 py-4 text-center text-xs text-gray-500">
                       No loaded product quantities were recorded under your name on this DO.
@@ -1008,26 +1201,43 @@ function SimpleTaskDetailInner() {
                       <Clock className="h-3 w-3" /> DO Lifecycle Timeline ({displayTask.events.length})
                     </p>
                     <div className="space-y-2 border-l-2 border-gray-200 ml-1.5 pl-3">
-                      {displayTask.events.map((ev) => {
+                      {displayTask.events.map((ev, evIdx) => {
+                        const isEvUnload = ev.operationType === "unloading"
                         const labelMap: Record<string, string> = {
-                          created: "DO Created",
-                          started: "Loading Started",
-                          product_started: `Started ${ev.productName || "Product"}`,
-                          product_partial_ended: `Partial Stop ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity} loaded)` : ""}`,
-                          product_completed: `Completed ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity})` : ""}`,
+                          created: isEvUnload
+                            ? `Unloading Scheduled${ev.unloadReason ? ` (${ev.unloadReason})` : ""}`
+                            : "DO Created",
+                          started: isEvUnload ? "Unloading Started" : "Loading Started",
+                          product_started: `${isEvUnload ? "Started Unloading" : "Started"} ${ev.productName || "Product"}`,
+                          product_partial_ended: `Partial Stop ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity})` : ""}`,
+                          product_completed: `${isEvUnload ? "Unloaded" : "Completed"} ${ev.productName || "Product"}${ev.quantity !== null ? ` (${ev.quantity})` : ""}`,
                           held: `Placed On Hold${ev.holdReason ? `: ${ev.holdReason}` : ""}`,
                           resumed: "Resumed Operations",
                           transferred: `Transferred: ${ev.fromSupName || "Supervisor"} → ${ev.toSupName || "Supervisor"}`,
                           bay_changed: `Moved to Bay ${ev.bayNumber || "—"}`,
-                          completed: "DO Submitted & Completed",
+                          completed: isEvUnload ? "Unloading Completed" : "DO Submitted & Completed",
+                          invoice_signed: "Invoice Signed & Dispatched",
                         }
                         return (
-                          <div key={ev.id} className="relative text-xs">
-                            <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-purple-500 ring-2 ring-white" />
+                          <div key={`${ev.operationType ?? "load"}-${ev.id}-${evIdx}`} className="relative text-xs">
+                            <span
+                              className={`absolute -left-[17px] top-1 h-2 w-2 rounded-full ring-2 ring-white ${
+                                isEvUnload
+                                  ? "bg-orange-500"
+                                  : ev.eventType === "invoice_signed"
+                                    ? "bg-emerald-500"
+                                    : "bg-purple-500"
+                              }`}
+                            />
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <p className="font-semibold text-gray-800">
-                                  {labelMap[ev.eventType] ?? ev.eventType}
+                                <p className="font-semibold text-gray-800 flex items-center gap-1.5 flex-wrap">
+                                  {isEvUnload && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-100 text-orange-800">
+                                      Unloading
+                                    </span>
+                                  )}
+                                  <span>{labelMap[ev.eventType] ?? ev.eventType}</span>
                                 </p>
                                 {ev.actorName && (
                                   <p className="text-[10px] text-gray-500">

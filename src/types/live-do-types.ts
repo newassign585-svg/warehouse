@@ -265,6 +265,14 @@ export interface LiveDoTask {
   team_sessions: LiveDoTeamSession[]
   product_runs: LiveDoProductRun[]
   events: LiveDoEvent[]
+  linked_unloads?: Array<{
+    id: number
+    status: string
+    unload_reason: string | null
+    weight_tonnes: number
+  }>
+  linked_unloaded_tonnes?: number
+  unloaded_by_product?: Record<number, number>
 }
 
 export function normalizeOne<T>(val: T | T[] | null | undefined): T | null {
@@ -497,6 +505,22 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
     team_sessions,
     product_runs,
     events,
+    linked_unloads: Array.isArray(raw.linked_unloads)
+      ? (raw.linked_unloads as Array<Record<string, unknown>>).map((u) => ({
+          id: Number(u.id),
+          status: String(u.status ?? "planned"),
+          unload_reason: (u.unload_reason as string | null) ?? null,
+          weight_tonnes: Number(u.weight_tonnes) || 0,
+        }))
+      : undefined,
+    linked_unloaded_tonnes:
+      raw.linked_unloaded_tonnes !== undefined && raw.linked_unloaded_tonnes !== null
+        ? Number(raw.linked_unloaded_tonnes) || 0
+        : undefined,
+    unloaded_by_product:
+      raw.unloaded_by_product && typeof raw.unloaded_by_product === "object"
+        ? (raw.unloaded_by_product as Record<number, number>)
+        : undefined,
   }
 }
 

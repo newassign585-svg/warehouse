@@ -260,7 +260,78 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json({ tasks: data ?? [], currentUserId: user.id })
+    const rawTasks = (data ?? []) as unknown as Array<Record<string, unknown>>
+    const loadingIds = rawTasks
+      .filter((t) => t.task_type !== "unloading")
+      .map((t) => Number(t.id))
+      .filter((n) => Number.isFinite(n) && n > 0)
+
+    const unloadsBySource = new Map<
+      number,
+      Array<{ id: number; status: string; unload_reason: string | null; weight_tonnes: number }>
+    >()
+    const unloadedQtyMapBySource = new Map<number, Record<number, number>>()
+
+    if (loadingIds.length > 0) {
+      const { data: linkedRows } = await adminClient
+        .from("loading_tasks")
+        .select(
+          "id, source_task_id, status, unload_reason, loading_task_products ( product_id, planned_quantity, actual_quantity, product:product_id ( unit_weight ) )",
+        )
+        .in("source_task_id", loadingIds)
+        .order("id", { ascending: true })
+
+      for (const u of linkedRows ?? []) {
+        const sid = Number(u.source_task_id)
+        if (!sid) continue
+        const prods =
+          (u.loading_task_products as Array<{
+            product_id?: number
+            planned_quantity: number
+            actual_quantity: number | null
+            product?: { unit_weight?: number } | Array<{ unit_weight?: number }> | null
+          }> | null) ?? []
+        const qtyMap = unloadedQtyMapBySource.get(sid) ?? {}
+        const wt = prods.reduce((s, p) => {
+          const pr = Array.isArray(p.product) ? p.product[0] : p.product
+          const q =
+            u.status === "completed" && p.actual_quantity !== null && p.actual_quantity !== undefined
+              ? Number(p.actual_quantity) || 0
+              : Number(p.planned_quantity) || 0
+          if (u.status === "completed" && p.product_id) {
+            const pid = Number(p.product_id)
+            qtyMap[pid] = (qtyMap[pid] ?? 0) + q
+          }
+          return s + (q * (Number(pr?.unit_weight) || 0)) / 1000
+        }, 0)
+        unloadedQtyMapBySource.set(sid, qtyMap)
+        const list = unloadsBySource.get(sid) ?? []
+        list.push({
+          id: Number(u.id),
+          status: String(u.status ?? "planned"),
+          unload_reason: (u.unload_reason as string | null) ?? null,
+          weight_tonnes: Math.round(wt * 1000) / 1000,
+        })
+        unloadsBySource.set(sid, list)
+      }
+    }
+
+    const enrichedTasks = rawTasks.map((t) => {
+      if (t.task_type === "unloading") return t
+      const tid = Number(t.id)
+      const linked = unloadsBySource.get(tid) ?? []
+      const unloadedTonnes = linked
+        .filter((u) => u.status === "completed")
+        .reduce((s, u) => s + u.weight_tonnes, 0)
+      return {
+        ...t,
+        linked_unloads: linked,
+        linked_unloaded_tonnes: Math.round(unloadedTonnes * 1000) / 1000,
+        unloaded_by_product: unloadedQtyMapBySource.get(tid) ?? {},
+      }
+    })
+
+    return NextResponse.json({ tasks: enrichedTasks, currentUserId: user.id })
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to fetch tasks" },

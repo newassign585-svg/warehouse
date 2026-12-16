@@ -112,7 +112,13 @@ function DODashboardContent() {
       (t) => t.status === "completed" && !t.invoice_signed,
     ).length
     const completed = activePool.filter((t) => t.status === "completed").length
-    const plannedT = activePool.reduce((sum, t) => sum + computeTaskTonnage(t).totalT, 0)
+    const plannedT = activePool.reduce((sum, t) => {
+      const base = computeTaskTonnage(t).totalT
+      if (operationFilter === "loaded") {
+        return sum + Math.max(0, base - (t.linked_unloaded_tonnes ?? 0))
+      }
+      return sum + base
+    }, 0)
     return {
       all: activePool.length,
       unclaimed,
@@ -122,7 +128,7 @@ function DODashboardContent() {
       completed,
       plannedT,
     }
-  }, [activePool, loadedTasks])
+  }, [activePool, loadedTasks, operationFilter])
 
   const filteredTasks = useMemo(() => {
     return activePool.filter((t) => {
@@ -423,6 +429,11 @@ function DODashboardContent() {
                 const doNumbers = getTaskDoNumbers(task)
                 const vehicle = getTaskVehicleNo(task)
                 const isUnload = task.task_type === "unloading"
+                const linkedUnloads = !isUnload ? (task.linked_unloads ?? []) : []
+                const unloadedT = !isUnload ? (task.linked_unloaded_tonnes ?? 0) : 0
+                const hasPendingUnload = linkedUnloads.some((u) => u.status !== "completed")
+                const baseActualOrPlannedT = task.status === "completed" ? loadedT || totalT : totalT
+                const netT = !isUnload ? Math.max(0, baseActualOrPlannedT - unloadedT) : totalT
                 const needsInvoiceSign = task.status === "completed" && !isUnload && !task.invoice_signed
 
                 return (
@@ -501,19 +512,39 @@ function DODashboardContent() {
                       </div>
 
                       <div className="space-y-1 text-xs">
-                        {task.loading_task_products.slice(0, 3).map((item) => (
-                          <div key={item.id} className="flex items-center justify-between gap-2 text-gray-700">
-                            <span className="truncate font-medium">
-                              {item.product?.name || item.product?.product_code || `Product #${item.product_id}`}
-                            </span>
-                            <span className="font-mono text-[11px] font-semibold flex-shrink-0">
-                              {item.actual_quantity !== null && item.actual_quantity > 0
-                                ? `${item.actual_quantity}/${item.planned_quantity}`
-                                : item.planned_quantity}{" "}
-                              {item.product?.unit || ""}
-                            </span>
-                          </div>
-                        ))}
+                        {task.loading_task_products.slice(0, 3).map((item) => {
+                          const baseQty =
+                            item.actual_quantity !== null && item.actual_quantity > 0
+                              ? item.actual_quantity
+                              : item.planned_quantity
+                          const unlQty = !isUnload ? (task.unloaded_by_product?.[item.product_id] ?? 0) : 0
+                          const presentQty = Math.max(0, baseQty - unlQty)
+                          return (
+                            <div key={item.id} className="flex items-center justify-between gap-2 text-gray-700">
+                              <span className="truncate font-medium">
+                                {item.product?.name || item.product?.product_code || `Product #${item.product_id}`}
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold flex-shrink-0">
+                                {unlQty > 0 ? (
+                                  <>
+                                    <span className="text-emerald-700 font-bold">{presentQty}</span>{" "}
+                                    {item.product?.unit || ""}{" "}
+                                    <span className="text-[10px] text-orange-600">
+                                      ({baseQty}−{unlQty})
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    {item.actual_quantity !== null && item.actual_quantity > 0
+                                      ? `${item.actual_quantity}/${item.planned_quantity}`
+                                      : item.planned_quantity}{" "}
+                                    {item.product?.unit || ""}
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                          )
+                        })}
                         {task.loading_task_products.length > 3 && (
                           <p className="text-[11px] text-gray-400">
                             +{task.loading_task_products.length - 3} more item(s) across {doNumbers.length} DO(s)
@@ -524,13 +555,24 @@ function DODashboardContent() {
                       {!isUnclaimed && (
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px] text-gray-600">
-                            <span>Progress</span>
+                            <span>{!isUnload && unloadedT > 0 ? "Present on Truck (Net)" : "Progress"}</span>
                             <span className="font-mono font-semibold">
-                              {loadedT.toFixed(2)} T / {totalT.toFixed(2)} T ({pct}%)
+                              {!isUnload && unloadedT > 0
+                                ? `${netT.toFixed(2)} T net (of ${baseActualOrPlannedT.toFixed(2)} T)`
+                                : `${loadedT.toFixed(2)} T / ${totalT.toFixed(2)} T (${pct}%)`}
                             </span>
                           </div>
                           <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                            <div className={`h-full rounded-full ${style.progressBarClass}`} style={{ width: `${pct}%` }} />
+                            <div
+                              className={`h-full rounded-full ${style.progressBarClass}`}
+                              style={{
+                                width: `${
+                                  !isUnload && unloadedT > 0 && baseActualOrPlannedT > 0
+                                    ? Math.min(100, Math.round((netT / baseActualOrPlannedT) * 100))
+                                    : pct
+                                }%`,
+                              }}
+                            />
                           </div>
                         </div>
                       )}
@@ -538,6 +580,21 @@ function DODashboardContent() {
                       {isUnload && task.unload_reason && (
                         <div className="bg-orange-50 border border-orange-100 rounded-lg px-2.5 py-1.5 text-[11px] text-orange-900">
                           <strong>Unload Reason:</strong> {task.unload_reason}
+                        </div>
+                      )}
+
+                      {!isUnload && linkedUnloads.length > 0 && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-950 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span>Loaded: {baseActualOrPlannedT.toFixed(2)} T</span>
+                            <span className="text-orange-700">Unloaded: -{unloadedT.toFixed(2)} T</span>
+                            <span className="text-emerald-700 font-bold">Net: {netT.toFixed(2)} T</span>
+                          </div>
+                          {hasPendingUnload && (
+                            <p className="text-[10px] text-orange-700 font-medium">
+                              Unloading in progress/pending — finish unloading before signing invoice.
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -571,18 +628,24 @@ function DODashboardContent() {
                       ) : (
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {needsInvoiceSign ? (
-                            <button
-                              type="button"
-                              disabled={signingId === task.id}
-                              onClick={() => handleSignInvoice(task.id)}
-                              className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                              <FileCheck className="h-3.5 w-3.5" />
-                              {signingId === task.id ? "Signing…" : "Sign Invoice"}
-                            </button>
+                            hasPendingUnload ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+                                Unload Pending
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={signingId === task.id}
+                                onClick={() => handleSignInvoice(task.id)}
+                                className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                <FileCheck className="h-3.5 w-3.5" />
+                                {signingId === task.id ? "Signing…" : `Sign Invoice (${netT.toFixed(2)} T)`}
+                              </button>
+                            )
                           ) : task.status === "completed" && !isUnload && task.invoice_signed ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <FileCheck className="h-3 w-3" /> Dispatched
+                              <FileCheck className="h-3 w-3" /> Dispatched ({netT.toFixed(2)} T)
                             </span>
                           ) : null}
                           <Link href={`/simple-task-detail/${task.id}?view=overview`}>

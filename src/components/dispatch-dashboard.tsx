@@ -1383,7 +1383,11 @@ export default function DispatchDashboard() {
           )}
         </div>
       ) : filteredTasks.map((t) => {
-        const w        = taskWeight(t)
+        const rawW     = taskWeight(t)
+        const unlW     = !isUnload(t.description) && completedTypeFilter === "dispatched"
+          ? (linkedUnloadedBySourceId.get(t.id) ?? 0)
+          : 0
+        const w        = Math.max(0, rawW - unlW)
         const dur      = t.planned_start_time && t.planned_end_time
           ? durMin(t.planned_start_time, t.planned_end_time) : 0
         const unload   = isUnload(t.description)
@@ -1403,6 +1407,7 @@ export default function DispatchDashboard() {
                     <p className="text-sm font-black text-gray-900 truncate leading-tight">{vehicle(t.description)}</p>
                     <p className="text-[11px] text-gray-400 mt-0.5">
                       {qtyLabel ?? "—"}{w > 0 ? <> · <strong>{fmt(w)} T</strong></> : ""}
+                      {unlW > 0 && <span className="text-orange-600 ml-1">(-{fmt(unlW)} T unloaded)</span>}
                     </p>
                   </div>
                   <span className={`text-[9px] font-bold px-2 py-1 rounded-full flex-shrink-0 ${
@@ -1760,7 +1765,11 @@ export default function DispatchDashboard() {
                     </thead>
                     <tbody className="divide-y divide-gray-50">
                       {filteredTasks.map((t, i) => {
-                        const w        = taskWeight(t)
+                        const rawW     = taskWeight(t)
+                        const unlW     = !isUnload(t.description) && completedTypeFilter === "dispatched"
+                          ? (linkedUnloadedBySourceId.get(t.id) ?? 0)
+                          : 0
+                        const w        = Math.max(0, rawW - unlW)
                         const d        = t.planned_start_time && t.planned_end_time ? durMin(t.planned_start_time, t.planned_end_time) : 0
                         const unload   = isUnload(t.description)
                         const qtyLabel = taskQtyLabel(t)
@@ -1793,7 +1802,14 @@ export default function DispatchDashboard() {
                               {t.planned_start_time ? fmtTime(t.planned_start_time) : "—"}
                               {t.planned_end_time ? ` – ${fmtTime(t.planned_end_time)}` : ""}
                             </td>
-                            <td className="px-2.5 py-2 text-right font-mono font-bold text-gray-900">{w > 0 ? fmt(w) : "—"}</td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-gray-900">
+                              <span>{w > 0 ? fmt(w) : "—"}</span>
+                              {unlW > 0 && (
+                                <span className="block text-[9px] font-medium text-orange-600">
+                                  -{fmt(unlW)} T unl
+                                </span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-right text-gray-500 whitespace-nowrap">
                               <span>{d > 0 ? fmtDur(d) : "—"}</span>
                               <span className="text-gray-300 group-hover:text-teal-500 ml-1">›</span>

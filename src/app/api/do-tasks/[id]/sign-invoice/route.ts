@@ -31,7 +31,9 @@ export async function POST(
 
     const { data: task, error: fetchErr } = await adminClient
       .from("loading_tasks")
-      .select("id, status, task_type, invoice_signed, invoice_signed_at")
+      .select(
+        "id, status, task_type, invoice_signed, invoice_signed_at, loading_task_products ( planned_quantity, actual_quantity, product:product_id ( unit_weight ) )",
+      )
       .eq("id", taskId)
       .single()
 
@@ -53,11 +55,42 @@ export async function POST(
       )
     }
 
+    const { data: linkedUnloads } = await adminClient
+      .from("loading_tasks")
+      .select("id, status, loading_task_products ( planned_quantity, actual_quantity, product:product_id ( unit_weight ) )")
+      .eq("source_task_id", taskId)
+
+    const activeUnload = (linkedUnloads ?? []).find((u) => u.status !== "completed")
+    if (activeUnload) {
+      return NextResponse.json(
+        { error: "Unloading for this truck is still pending or in progress. Complete unloading before signing the invoice." },
+        { status: 409 },
+      )
+    }
+
+    const sumTonnes = (
+      prods: Array<{ planned_quantity: number; actual_quantity: number | null; product?: { unit_weight?: number } | Array<{ unit_weight?: number }> | null }> | null | undefined,
+    ) =>
+      (prods ?? []).reduce((s, p) => {
+        const pr = Array.isArray(p.product) ? p.product[0] : p.product
+        const q = Number(p.actual_quantity ?? p.planned_quantity) || 0
+        return s + (q * (Number(pr?.unit_weight) || 0)) / 1000
+      }, 0)
+
+    const loadedTonnes = Math.round(sumTonnes(task.loading_task_products as never) * 100) / 100
+    const unloadedTonnes = Math.round(
+      (linkedUnloads ?? []).reduce((s, u) => s + sumTonnes(u.loading_task_products as never), 0) * 100,
+    ) / 100
+    const netDispatchedTonnes = Math.max(0, Math.round((loadedTonnes - unloadedTonnes) * 100) / 100)
+
     if (task.invoice_signed) {
       return NextResponse.json({
         success: true,
         alreadySigned: true,
         invoice_signed_at: task.invoice_signed_at,
+        loaded_tonnes: loadedTonnes,
+        unloaded_tonnes: unloadedTonnes,
+        net_dispatched_tonnes: netDispatchedTonnes,
       })
     }
 
@@ -81,6 +114,11 @@ export async function POST(
       loadingTaskId: taskId,
       eventType: "invoice_signed",
       actorId: user.id,
+      metadata: {
+        loaded_tonnes: loadedTonnes,
+        unloaded_tonnes: unloadedTonnes,
+        net_dispatched_tonnes: netDispatchedTonnes,
+      },
       createdAt: now.utcIso,
     })
 
@@ -88,6 +126,9 @@ export async function POST(
       success: true,
       invoice_signed: true,
       invoice_signed_at: now.utcIso,
+      loaded_tonnes: loadedTonnes,
+      unloaded_tonnes: unloadedTonnes,
+      net_dispatched_tonnes: netDispatchedTonnes,
     })
   } catch (err) {
     return NextResponse.json(
