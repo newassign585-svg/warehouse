@@ -9,12 +9,13 @@ import { Separator } from "@/components/ui/separator"
 import Link from "next/link"
 import Image from "next/image"
 import { useUser } from "@/lib/user-context"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
 interface DashboardHeaderProps {
   title?: string
   notificationCount?: number
+  mobileRightContent?: ReactNode
 }
 
 type Notification = {
@@ -31,7 +32,7 @@ type Notification = {
   }
 }
 
-export default function DashboardHeader({}: DashboardHeaderProps) {
+export default function DashboardHeader({ mobileRightContent }: DashboardHeaderProps) {
   const { user, isWareHouseIncharge,isViewer } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
@@ -129,7 +130,7 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
       )}
 
       {/* Center - Brand / Title */}
-      <div className="flex-1 flex items-center justify-center">
+      <div className={mobileRightContent ? "flex-1 flex items-center justify-start pl-2.5 md:pl-0 md:justify-center min-w-0" : "flex-1 flex items-center justify-center"}>
         {isWareHouseIncharge ? (
           <h1 className="text-base font-semibold text-gray-900">Warehouse Control</h1>
         ) : isViewer ? (
@@ -142,8 +143,11 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
         )}
       </div>
 
-      {/* Right - Compact Notification */}
-      <div className="flex items-center">
+      {/* Right - Optional mobile control + Compact Notification */}
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        {mobileRightContent && (
+          <div className="md:hidden">{mobileRightContent}</div>
+        )}
         <Dialog open={showModal} onOpenChange={setShowModal}>
           <DialogTrigger asChild>
             <div className="relative">

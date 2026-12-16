@@ -200,15 +200,17 @@ export default function LoadingSupervisorDesktop({
             </Link>
           </div>
 
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-            <Input
-              placeholder="Search by DO number or vehicle..."
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              className="pl-8 h-9 w-56 lg:w-64 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
-            />
-          </div>
+          {normalizedTab === "completed" && (
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+              <Input
+                placeholder="Search history by DO number or vehicle..."
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                className="pl-8 h-9 w-56 lg:w-64 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
+              />
+            </div>
+          )}
 
           <Popover>
             <PopoverTrigger asChild>
