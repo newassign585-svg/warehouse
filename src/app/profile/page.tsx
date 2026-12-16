@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useUser } from "@/lib/user-context"
+import DoSupervisorNav from "@/components/do-supervisor-nav"
 import { toast } from "sonner"
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -85,7 +86,7 @@ function PwInput({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ProfilePage() {
-  const { user, logout } = useUser()
+  const { user, logout, isDOSupervisor } = useUser()
 
   const [currentPw,  setCurrentPw]  = useState("")
   const [newPw,      setNewPw]      = useState("")
@@ -159,7 +160,7 @@ export default function ProfilePage() {
   const gradient = roleGradient(user?.role ?? "")
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 overflow-x-hidden max-w-full pb-24 md:pb-8">
       {/* ── Layout: sidebar offset on desktop, full on mobile ── */}
       <div className="max-w-2xl mx-auto px-4 py-6 md:py-10 space-y-5">
 
@@ -390,6 +391,7 @@ export default function ProfilePage() {
 
         <p className="text-center text-xs text-gray-400 pb-4">© 2025 Warehouse Management System</p>
       </div>
+      {isDOSupervisor && <DoSupervisorNav />}
     </div>
   )
 }

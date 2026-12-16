@@ -8,7 +8,7 @@ import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckC
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
-import DoSupervisorNav from "@/components/do-supervisor-nav"
+import DoSupervisorNav, { readDoSupNavMemory } from "@/components/do-supervisor-nav"
 import { useUser } from "@/lib/user-context"
 import type { Database } from "@/types/loading-table-types"
 
@@ -170,10 +170,23 @@ function SimpleTaskDetailInner() {
 
   // back URL: preserve spectator state params (tab, date, shift) if present
   const spectatorParams = searchParams.toString()
+  const [doBackHref, setDoBackHref] = useState("/dashboard?tab=dos")
+  useEffect(() => {
+    if (!isDOSupervisor) return
+    const doMem = readDoSupNavMemory()
+    const qs = [
+      doMem.tab && doMem.tab !== "home" ? `tab=${doMem.tab}` : "",
+      doMem.date ? `date=${encodeURIComponent(doMem.date)}` : "",
+    ]
+      .filter(Boolean)
+      .join("&")
+    setDoBackHref(qs ? `/dashboard?${qs}` : "/dashboard")
+  }, [isDOSupervisor])
+
   const backHref = spectatorParams && !isLoadingSupervisor && !isDOSupervisor
     ? `/spectator?${spectatorParams}`
     : isDOSupervisor
-      ? "/dashboard?tab=dos"
+      ? doBackHref
       : isLoadingSupervisor
         ? "/dashboard?tab=completed"
         : "/spectator"
@@ -738,9 +751,9 @@ function SimpleTaskDetailInner() {
   }
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen bg-gray-50 overflow-x-hidden max-w-full">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-h-screen min-w-0">
+      <div className="flex-1 flex flex-col min-h-screen min-w-0 max-w-full overflow-x-hidden">
 
         {/* ─── Topbar ─────────────────────────── */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">

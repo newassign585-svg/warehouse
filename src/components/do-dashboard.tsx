@@ -10,7 +10,10 @@ import {
   Loader2, AlertTriangle, Layers, ArrowUpFromLine, ArrowDownToLine, FileCheck,
 } from "lucide-react"
 import DashboardHeader from "@/components/dashboard-header"
-import DoSupervisorNav from "@/components/do-supervisor-nav"
+import DoSupervisorNav, {
+  readDoSupNavMemory,
+  writeDoSupNavMemory,
+} from "@/components/do-supervisor-nav"
 import Sidebar from "@/components/sidebar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -37,13 +40,16 @@ function DODashboardContent() {
   const { user } = useUser()
   const supabase = createClientComponentClient()
 
-  const [dateFilter, setDateFilter] = useState<string>(() => searchParams.get("date") ?? getCurrentOperationalDate())
+  const [dateFilter, setDateFilter] = useState<string>(
+    () => searchParams.get("date") ?? getCurrentOperationalDate(),
+  )
   const [tasks, setTasks] = useState<LiveDoTask[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [operationFilter, setOperationFilter] = useState<"loaded" | "unloaded">("loaded")
   const [statusFilter, setStatusFilter] = useState<DoPoolFilter>("all")
   const [invoiceSubTab, setInvoiceSubTab] = useState<"pending" | "signed">("pending")
+  const [memoryHydrated, setMemoryHydrated] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<LiveDoTask | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -61,18 +67,27 @@ function DODashboardContent() {
       if (opts?.op) setOperationFilter(opts.op)
       if (opts?.status) setStatusFilter(opts.status)
       if (opts?.invoiceView) setInvoiceSubTab(opts.invoiceView)
+      writeDoSupNavMemory({
+        tab: nextTab,
+        date: dateFilter,
+        op: opts?.op ?? operationFilter,
+        status: opts?.status ?? statusFilter,
+        invoiceView: opts?.invoiceView ?? invoiceSubTab,
+      })
       const params = new URLSearchParams(searchParams.toString())
       if (nextTab === "home") params.delete("tab")
       else params.set("tab", nextTab)
+      if (dateFilter) params.set("date", dateFilter)
       const qs = params.toString()
       router.replace(qs ? `/dashboard?${qs}` : "/dashboard", { scroll: false })
     },
-    [router, searchParams],
+    [router, searchParams, dateFilter, operationFilter, statusFilter, invoiceSubTab],
   )
 
   const syncDateParam = useCallback(
     (newDate: string) => {
       setDateFilter(newDate)
+      writeDoSupNavMemory({ date: newDate })
       const params = new URLSearchParams(searchParams.toString())
       if (newDate) params.set("date", newDate)
       else params.delete("date")
@@ -156,6 +171,31 @@ function DODashboardContent() {
       plannedT,
     }
   }, [activePool, loadedTasks, operationFilter])
+
+  useEffect(() => {
+    const mem = readDoSupNavMemory()
+    if (searchParams.get("date") === null && mem.date !== undefined) {
+      setDateFilter(mem.date)
+    }
+    if (mem.op) setOperationFilter(mem.op)
+    if (mem.status) setStatusFilter(mem.status as DoPoolFilter)
+    if (mem.invoiceView) setInvoiceSubTab(mem.invoiceView)
+    setMemoryHydrated(true)
+    // Only restore saved navigation memory once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!memoryHydrated) return
+    writeDoSupNavMemory({
+      tab: mobileTab,
+      date: dateFilter,
+      op: operationFilter,
+      status: statusFilter,
+      invoiceView: invoiceSubTab,
+      pendingInvoiceCount: counts.pendingInvoice,
+    })
+  }, [memoryHydrated, mobileTab, dateFilter, operationFilter, statusFilter, invoiceSubTab, counts.pendingInvoice])
 
   const invoiceFilteredTasks = useMemo(() => {
     return loadedTasks.filter((t) => {
@@ -248,7 +288,7 @@ function DODashboardContent() {
     return (
       <div
         key={task.id}
-        className={`bg-white border-2 ${isUnclaimed ? "border-blue-200" : style.borderClass} rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3`}
+        className={`bg-white border-2 ${isUnclaimed ? "border-blue-200" : style.borderClass} rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-3 min-w-0 w-full overflow-hidden`}
       >
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -394,7 +434,7 @@ function DODashboardContent() {
 
           {!isUnload && linkedUnloads.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-950 space-y-0.5">
-              <div className="flex items-center justify-between gap-2 font-semibold">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-semibold">
                 <span>Loaded: {baseActualOrPlannedT.toFixed(2)} T</span>
                 <span className="text-orange-700">Unloaded: -{unloadedT.toFixed(2)} T</span>
                 <span className="text-emerald-700 font-bold">Net: {netT.toFixed(2)} T</span>
@@ -408,7 +448,7 @@ function DODashboardContent() {
           )}
         </div>
 
-        <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+        <div className="pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-gray-400">
             {task.created_at ? `Created ${formatShortTimeIST(task.created_at)}` : `${totalT.toFixed(2)} T`}
           </span>
@@ -473,14 +513,14 @@ function DODashboardContent() {
   }
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen bg-gray-50 overflow-x-hidden max-w-full">
       <Sidebar />
-      <main className="flex-1 min-w-0 pb-24 md:pb-8">
+      <main className="flex-1 min-w-0 max-w-full overflow-x-hidden pb-24 md:pb-8">
         <div className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
           <DashboardHeader title="DO Dashboard" />
         </div>
 
-        <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-3.5 sm:space-y-5">
+        <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-3.5 sm:space-y-5 min-w-0">
           {/* Greeting + Date + Desktop Create CTA (Mobile shows on Home tab only) */}
           <div
             className={`bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
@@ -671,35 +711,52 @@ function DODashboardContent() {
 
           {/* Mobile Invoices Filter Header */}
           {mobileTab === "invoices" && (
-            <div className="md:hidden bg-white border border-gray-200 rounded-2xl p-3.5 shadow-sm space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex bg-gray-100 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceSubTab("pending")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      invoiceSubTab === "pending" ? "bg-amber-600 text-white shadow-sm" : "text-gray-600"
-                    }`}
-                  >
-                    Pending ({counts.pendingInvoice})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceSubTab("signed")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      invoiceSubTab === "signed" ? "bg-emerald-600 text-white shadow-sm" : "text-gray-600"
-                    }`}
-                  >
-                    Signed ({counts.signedInvoice})
-                  </button>
-                </div>
+            <div className="md:hidden bg-white border border-gray-200 rounded-2xl p-3 shadow-sm space-y-2.5 min-w-0">
+              <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceSubTab("pending")}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center ${
+                    invoiceSubTab === "pending" ? "bg-amber-600 text-white shadow-sm" : "text-gray-600"
+                  }`}
+                >
+                  Pending ({counts.pendingInvoice})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceSubTab("signed")}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center ${
+                    invoiceSubTab === "signed" ? "bg-emerald-600 text-white shadow-sm" : "text-gray-600"
+                  }`}
+                >
+                  Signed ({counts.signedInvoice})
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <input
                   type="date"
                   value={dateFilter}
                   onChange={(e) => syncDateParam(e.target.value)}
-                  className="border border-gray-200 rounded-xl px-2 py-1.5 text-[11px] font-medium bg-white"
+                  className="flex-1 min-w-0 border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-medium bg-white"
                   style={{ colorScheme: "light" }}
                 />
+                {dateFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => syncDateParam("")}
+                    className="text-xs font-medium text-gray-600 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white whitespace-nowrap"
+                  >
+                    All Dates
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => syncDateParam(getCurrentOperationalDate())}
+                    className="text-xs font-semibold text-blue-600 px-2.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50 whitespace-nowrap"
+                  >
+                    Today
+                  </button>
+                )}
               </div>
               <div className="relative">
                 <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -724,59 +781,76 @@ function DODashboardContent() {
 
           {/* Search + Loaded/Unloaded Toggle + Status Filters (Desktop always; Mobile on DOs tab) */}
           <div
-            className={`bg-white border border-gray-200 rounded-2xl p-3.5 shadow-sm space-y-2.5 ${
+            className={`bg-white border border-gray-200 rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2.5 min-w-0 max-w-full ${
               mobileTab === "dos" ? "block" : "hidden md:block"
             }`}
           >
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex bg-gray-100 p-1 rounded-xl flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setOperationFilter("loaded")}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      operationFilter === "loaded"
-                        ? "bg-purple-600 text-white shadow-sm"
-                        : "text-gray-600 hover:text-gray-900"
-                    }`}
-                  >
-                    <ArrowUpFromLine className="h-3.5 w-3.5" />
-                    Loaded DOs ({loadedTasks.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOperationFilter("unloaded")
-                      if (statusFilter === "pending_invoice") setStatusFilter("all")
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      operationFilter === "unloaded"
-                        ? "bg-orange-600 text-white shadow-sm"
-                        : "text-gray-600 hover:text-gray-900"
-                    }`}
-                  >
-                    <ArrowDownToLine className="h-3.5 w-3.5" />
-                    Unloaded ({unloadedTasks.length})
-                  </button>
-                </div>
+            <div className="flex flex-col md:flex-row gap-2.5 min-w-0">
+              <div className="grid grid-cols-2 sm:inline-flex bg-gray-100 p-1 rounded-xl gap-1 sm:gap-0 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setOperationFilter("loaded")}
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                    operationFilter === "loaded"
+                      ? "bg-purple-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <ArrowUpFromLine className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="truncate">Loaded ({loadedTasks.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOperationFilter("unloaded")
+                    if (statusFilter === "pending_invoice") setStatusFilter("all")
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                    operationFilter === "unloaded"
+                      ? "bg-orange-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="truncate">Unloaded ({unloadedTasks.length})</span>
+                </button>
+              </div>
 
-                {/* Compact Mobile Date Picker */}
+              {/* Mobile-only clean date row (fits 100% inside narrow phones without horizontal overflow) */}
+              <div className="flex md:hidden items-center justify-between gap-2 min-w-0">
                 <input
                   type="date"
                   value={dateFilter}
                   onChange={(e) => syncDateParam(e.target.value)}
-                  className="md:hidden border border-gray-200 rounded-xl px-2 py-1.5 text-[11px] font-medium bg-white"
+                  className="flex-1 min-w-0 border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-medium bg-white"
                   style={{ colorScheme: "light" }}
                 />
+                {dateFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => syncDateParam("")}
+                    className="text-xs font-medium text-gray-600 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white whitespace-nowrap flex-shrink-0"
+                  >
+                    All Dates
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => syncDateParam(getCurrentOperationalDate())}
+                    className="text-xs font-semibold text-blue-600 px-2.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50 whitespace-nowrap flex-shrink-0"
+                  >
+                    Today
+                  </button>
+                )}
               </div>
 
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by Physical DO Number or Vehicle Number..."
-                  className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200"
+                  placeholder="Search Physical DO or Vehicle No..."
+                  className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200 w-full"
                 />
                 {searchQuery && (
                   <button
@@ -790,7 +864,7 @@ function DODashboardContent() {
               </div>
             </div>
 
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5 md:flex-wrap">
+            <div className="flex gap-1.5 w-full max-w-full overflow-x-auto pb-1 md:flex-wrap">
               {(
                 [
                   { key: "all", label: `All (${counts.all})` },

@@ -19,7 +19,7 @@ import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-
 import { TRUCK_TYPES, getTruckTypeSpec, computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
 import { UNLOAD_REASONS } from "@/lib/reason-masters"
 import Sidebar from "@/components/sidebar"
-import DoSupervisorNav from "@/components/do-supervisor-nav"
+import DoSupervisorNav, { readDoSupNavMemory } from "@/components/do-supervisor-nav"
 import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
 interface ProductOption {
@@ -667,7 +667,11 @@ export default function CreateLiveDoForm({
         toast.success(`${doBlocks.length > 1 ? `${doBlocks.length} DOs` : `DO ${numsLabel}`} created!`)
       }
 
-      router.push(isAdmin ? "/dashboard?tab=dos" : "/dashboard")
+      const mem = readDoSupNavMemory()
+      const backTab = mem.tab && mem.tab !== "home" ? `tab=${mem.tab}` : ""
+      const backDate = mem.date ? `date=${encodeURIComponent(mem.date)}` : ""
+      const qs = [backTab, backDate].filter(Boolean).join("&")
+      router.push(isAdmin ? "/dashboard?tab=dos" : qs ? `/dashboard?${qs}` : "/dashboard")
     } catch (err) {
       toast.error("Failed to create DO", {
         description: err instanceof Error ? err.message : "Unexpected error",
@@ -700,9 +704,9 @@ export default function CreateLiveDoForm({
   }
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen bg-gray-50 overflow-x-hidden max-w-full">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-h-screen bg-gray-50 min-w-0">
+      <div className="flex-1 flex flex-col min-h-screen bg-gray-50 min-w-0 max-w-full overflow-x-hidden">
         {/* Header */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
           <Link href={isAdmin ? "/dashboard?tab=dos" : "/dashboard"} className="text-gray-500 hover:text-gray-700">

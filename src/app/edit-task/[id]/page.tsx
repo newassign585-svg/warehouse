@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 import Sidebar from "@/components/sidebar"
+import DoSupervisorNav from "@/components/do-supervisor-nav"
 import { getOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1525,6 +1526,7 @@ function EditTaskInner() {
         )}
 
       </div>
+      {isDOSupervisor && <DoSupervisorNav />}
     </div>
   )
 }

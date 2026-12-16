@@ -5,6 +5,7 @@ import { ArrowLeft, TrendingUp, Package, Truck, CheckCircle2, Activity, BarChart
 import Link from "next/link"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Sidebar from "@/components/sidebar"
+import DoSupervisorNav from "@/components/do-supervisor-nav"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { supabase as supabaseAnon } from "@/lib/supabaseClient"
 import { useUser } from "@/lib/user-context"
@@ -376,7 +377,7 @@ async function fetchDOSupervisorPerformance(
 
 // ─── Main component ───────────────────────────────────────────────────────────
 function PerformancePageContent() {
-  const { user, isLoadingSupervisor } = useUser()
+  const { user, isLoadingSupervisor, isDOSupervisor } = useUser()
   const [activeTab, setActiveTab] = useState<"today" | "weekly" | "monthly">("today")
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PerformanceData | null>(null)
@@ -437,9 +438,9 @@ function PerformancePageContent() {
     : 0
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen bg-gray-50 overflow-x-hidden max-w-full">
       <Sidebar />
-      <main className="flex-1 min-w-0 flex flex-col">
+      <main className="flex-1 min-w-0 flex flex-col pb-24 md:pb-8">
 
         {/* ── Page Header ─────────────────────────────────────────────────── */}
         <div className="sticky top-0 z-10 bg-white border-b border-gray-100 px-4 sm:px-6 py-4 flex items-center gap-3">
@@ -653,6 +654,7 @@ function PerformancePageContent() {
             ))}
           </Tabs>
         </div>
+        {isDOSupervisor && <DoSupervisorNav />}
       </main>
     </div>
   )
