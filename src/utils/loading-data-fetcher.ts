@@ -1114,6 +1114,7 @@ export interface SimpleLoadingTaskSummary {
   holdReason: string | null
   heldAt: string | null
   handoverPending: boolean
+  delayReasons?: string[]
   /** ISO timestamp of task creation (loading_tasks.created_at) */
   created_at: string | null
   started_at: string | null
@@ -1191,6 +1192,7 @@ export const fetchSimpleLoadingTasks = async (
       planned_quantity: number
       actual_quantity: number | null
       status: string
+      delay_reason?: string | null
       product: { name?: string; unit?: string | null; unit_weight?: number | null } | Array<{ name?: string; unit?: string | null; unit_weight?: number | null }> | null
     }> | null) ?? []
 
@@ -1417,6 +1419,13 @@ export const fetchSimpleLoadingTasks = async (
       holdReason: (tRec.hold_reason as string | null) ?? null,
       heldAt: (tRec.held_at as string | null) ?? null,
       handoverPending: Boolean(tRec.handover_pending),
+      delayReasons: Array.from(
+        new Set(
+          taskProducts
+            .map((tp) => (tp.delay_reason ? String(tp.delay_reason).trim() : ""))
+            .filter(Boolean),
+        ),
+      ),
       created_at: createdAt,
       started_at: startedAt,
       start_time: startISO,

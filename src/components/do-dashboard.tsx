@@ -369,28 +369,35 @@ function DODashboardContent() {
               const unlQty = !isUnload ? (task.unloaded_by_product?.[item.product_id] ?? 0) : 0
               const presentQty = Math.max(0, baseQty - unlQty)
               return (
-                <div key={item.id} className="flex items-center justify-between gap-2 text-gray-700">
-                  <span className="truncate font-medium">
-                    {item.product?.name || item.product?.product_code || `Product #${item.product_id}`}
-                  </span>
-                  <span className="font-mono text-[11px] font-semibold flex-shrink-0">
-                    {unlQty > 0 ? (
-                      <>
-                        <span className="text-emerald-700 font-bold">{presentQty}</span>{" "}
-                        {item.product?.unit || ""}{" "}
-                        <span className="text-[10px] text-orange-600">
-                          ({baseQty}−{unlQty})
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {item.actual_quantity !== null && item.actual_quantity > 0
-                          ? `${item.actual_quantity}/${item.planned_quantity}`
-                          : item.planned_quantity}{" "}
-                        {item.product?.unit || ""}
-                      </>
-                    )}
-                  </span>
+                <div key={item.id} className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-gray-700">
+                    <span className="truncate font-medium">
+                      {item.product?.name || item.product?.product_code || `Product #${item.product_id}`}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold flex-shrink-0">
+                      {unlQty > 0 ? (
+                        <>
+                          <span className="text-emerald-700 font-bold">{presentQty}</span>{" "}
+                          {item.product?.unit || ""}{" "}
+                          <span className="text-[10px] text-orange-600">
+                            ({baseQty}−{unlQty})
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          {item.actual_quantity !== null && item.actual_quantity > 0
+                            ? `${item.actual_quantity}/${item.planned_quantity}`
+                            : item.planned_quantity}{" "}
+                          {item.product?.unit || ""}
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {item.delay_reason && (
+                    <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 inline-block font-medium">
+                      Delay: {item.delay_reason}
+                    </p>
+                  )}
                 </div>
               )
             })}

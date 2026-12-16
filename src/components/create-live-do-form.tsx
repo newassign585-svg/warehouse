@@ -920,7 +920,7 @@ export default function CreateLiveDoForm({
                         Reason for Unloading * (Select one)
                       </Label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {UNLOAD_REASONS.map((reason, idx) => {
+                        {UNLOAD_REASONS.map((reason) => {
                           const selected = unloadReason === reason
                           return (
                             <button
@@ -934,9 +934,7 @@ export default function CreateLiveDoForm({
                                   : "bg-orange-50/40 text-gray-800 border-orange-200 hover:bg-orange-50"
                               }`}
                             >
-                              <span className="truncate">
-                                {idx + 1}. {reason}
-                              </span>
+                              <span className="truncate">{reason}</span>
                               {selected && <span className="text-[10px] font-bold">✓</span>}
                             </button>
                           )

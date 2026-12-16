@@ -437,6 +437,17 @@ export default function LoadingSupervisorDesktop({
                               />
                             </div>
                           </div>
+                          {(() => {
+                            const delays = Array.from(
+                              new Set(job.loading_task_products.map((p) => p.delay_reason).filter(Boolean)),
+                            )
+                            if (delays.length === 0) return null
+                            return (
+                              <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 truncate">
+                                Delay: {delays.join(" · ")}
+                              </p>
+                            )
+                          })()}
                         </div>
 
                         <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-xs">
@@ -676,6 +687,11 @@ function CompletedTaskCard({ task }: { task: SimpleLoadingTaskSummary }) {
                     {isOnHold && task.holdReason && (
                       <p className="text-[11px] text-rose-700 font-medium mt-0.5 truncate">
                         Hold: {task.holdReason}
+                      </p>
+                    )}
+                    {task.delayReasons && task.delayReasons.length > 0 && (
+                      <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 truncate">
+                        Delay: {task.delayReasons.join(" · ")}
                       </p>
                     )}
                   </div>

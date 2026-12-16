@@ -41,6 +41,7 @@ interface TaskRow {
     unit_weight: number
     started_at: string | null
     completed_at: string | null
+    delay_reason?: string | null
   }[]
   shift_id: number | null
   invoice_signed: boolean
@@ -948,6 +949,7 @@ export default function DispatchDashboard() {
         unit_weight: Number(lp.product?.unit_weight) || 0,
         started_at: lp.started_at ?? null,
         completed_at: lp.completed_at ?? null,
+        delay_reason: (lp.delay_reason as string | null) ?? null,
       })),
       shift_id: t.shift_id ?? null,
       invoice_signed: Boolean(t.invoice_signed),
@@ -967,7 +969,7 @@ export default function DispatchDashboard() {
       loading_task_submission_products ( quantity, product:product_id ( name, product_code, unit_weight, unit ) )
     ),
     loading_task_products (
-      actual_quantity, planned_quantity, started_at, completed_at,
+      actual_quantity, planned_quantity, started_at, completed_at, delay_reason,
       product:product_id ( name, product_code, unit_weight )
     ),
     loading_task_assignments ( loaders:loader_id ( name ) ),
@@ -1454,6 +1456,15 @@ export default function DispatchDashboard() {
                   {t.loaders.join(", ")}
                 </span>
               )}
+              {(() => {
+                const delays = Array.from(new Set(t.productLogs.map((p) => p.delay_reason).filter(Boolean)))
+                if (delays.length === 0) return null
+                return (
+                  <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                    Delay: {delays.join(" · ")}
+                  </span>
+                )
+              })()}
             </div>
           </Link>
         )
@@ -1793,6 +1804,15 @@ export default function DispatchDashboard() {
                             <td className="px-2.5 py-2">
                               <p className="font-bold text-gray-900 group-hover:text-teal-700 leading-tight">{vehicle(t.description)}</p>
                               {qtyLabel && <p className="text-[9px] text-gray-400 leading-tight">{qtyLabel}</p>}
+                              {(() => {
+                                const delays = Array.from(new Set(t.productLogs.map((p) => p.delay_reason).filter(Boolean)))
+                                if (delays.length === 0) return null
+                                return (
+                                  <p className="text-[9px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-0.5 inline-block">
+                                    Delay: {delays.join(" · ")}
+                                  </p>
+                                )
+                              })()}
                             </td>
                             <td className="px-2 py-2">
                               <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${unload ? "bg-orange-100 text-orange-600" : "bg-blue-100 text-blue-600"}`}>

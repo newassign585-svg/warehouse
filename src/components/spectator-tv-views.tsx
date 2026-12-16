@@ -588,6 +588,11 @@ export function SpectatorLiveOperationsView({
                           ? `${loadedQty} / ${item.planned_quantity} ${item.product?.unit || "Units"}`
                           : `${item.actual_quantity ?? item.planned_quantity} ${item.product?.unit || "Units"}`}
                       </p>
+                      {item.delay_reason && (
+                        <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 inline-block">
+                          Delay: {item.delay_reason}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="text-right font-mono text-[11px] text-gray-600 flex-shrink-0">

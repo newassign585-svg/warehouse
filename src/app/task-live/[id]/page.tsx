@@ -1382,7 +1382,7 @@ function TaskLiveContent() {
                 {/* Step 1: 5 Categories */}
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-                    1. Issue Category *
+                    Issue Category *
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {DELAY_REASON_CATEGORIES.map((cat) => {
@@ -1415,10 +1415,10 @@ function TaskLiveContent() {
                 {activeCategorySpec && (
                   <div className="space-y-1.5 pt-1 border-t border-gray-100">
                     <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-                      2. {activeCategorySpec.label} Reason *
+                      {activeCategorySpec.label} Reason *
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {activeCategorySpec.subcategories.map((sub, idx) => {
+                      {activeCategorySpec.subcategories.map((sub) => {
                         const isSubSelected = delaySubcategory === sub
                         return (
                           <button
@@ -1431,9 +1431,7 @@ function TaskLiveContent() {
                                 : "bg-white text-gray-800 border-gray-200 hover:bg-purple-50"
                             }`}
                           >
-                            <span className="truncate">
-                              {String(idx + 1).padStart(2, "0")} {sub}
-                            </span>
+                            <span className="truncate">{sub}</span>
                             {isSubSelected && <span className="text-[10px] font-bold">✓</span>}
                           </button>
                         )

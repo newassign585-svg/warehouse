@@ -424,6 +424,14 @@ export default function LiveBaysBoard({
                     <span className="text-[10px] text-gray-400 flex-shrink-0">
                       ({qty} {unit})
                     </span>
+                    {item.delay_reason && (
+                      <span
+                        className="text-[9px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded truncate max-w-[140px]"
+                        title={`Delay: ${item.delay_reason}`}
+                      >
+                        {item.delay_reason}
+                      </span>
+                    )}
                   </div>
                   <span className="text-[10px] font-mono flex-shrink-0">
                     {item.status === "completed"
