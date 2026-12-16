@@ -5,11 +5,14 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Check,
+  ChevronDown,
+  ChevronUp,
   HardHat,
   Loader2,
   MapPin,
   PauseCircle,
   Play,
+  Plus,
   Search,
   UserCheck,
   Users,
@@ -18,6 +21,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import {
   Dialog,
   DialogContent,
@@ -405,6 +415,165 @@ export function DoTransferModal({
   )
 }
 
+function CollapsibleTeamPicker({
+  title,
+  icon,
+  items,
+  selectedIds,
+  onToggle,
+  searchPlaceholder,
+  addButtonLabel,
+  emptyLabel,
+  chipClass,
+  activeRowClass,
+  avatarClass,
+}: {
+  title: string
+  icon: React.ReactNode
+  items: Array<{ id: number; name: string }>
+  selectedIds: number[]
+  onToggle: (id: number) => void
+  searchPlaceholder: string
+  addButtonLabel: string
+  emptyLabel: string
+  chipClass: string
+  activeRowClass: string
+  avatarClass: string
+}) {
+  const [sectionOpen, setSectionOpen] = useState(true)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  const getInitials = (name: string) =>
+    name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
+
+  const filtered = items.filter((item) =>
+    item.name.toLowerCase().includes(query.trim().toLowerCase()),
+  )
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setSectionOpen((o) => !o)}
+        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 transition-colors"
+      >
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
+          {icon}
+          {title}
+          {selectedIds.length > 0 && (
+            <span className="ml-1 bg-gray-100 text-gray-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+              {selectedIds.length}
+            </span>
+          )}
+        </span>
+        {sectionOpen ? (
+          <ChevronUp className="h-3.5 w-3.5 text-gray-400" />
+        ) : (
+          <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
+        )}
+      </button>
+
+      {sectionOpen && (
+        <div className="px-3 pb-3 pt-1.5 border-t border-gray-100 space-y-2">
+          {selectedIds.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {selectedIds.map((id) => {
+                const match = items.find((x) => x.id === id)
+                return (
+                  <span
+                    key={id}
+                    className={`inline-flex items-center gap-1 border text-[11px] font-medium px-2 py-0.5 rounded-full ${chipClass}`}
+                  >
+                    {match?.name || `#${id}`}
+                    <button type="button" onClick={() => onToggle(id)} aria-label="Remove">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+          )}
+
+          {pickerOpen ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                  <Input
+                    type="text"
+                    placeholder={searchPlaceholder}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="h-8 pl-8 pr-2 text-xs bg-gray-50 border-gray-200"
+                    autoFocus
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerOpen(false)
+                    setQuery("")
+                  }}
+                  className="h-8 px-2.5 rounded-lg border border-gray-200 bg-white text-[11px] font-semibold text-gray-600 hover:bg-gray-50"
+                >
+                  Done
+                </button>
+              </div>
+              <div className="border border-gray-100 rounded-lg bg-gray-50 p-1.5 max-h-40 overflow-y-auto">
+                {filtered.length === 0 ? (
+                  <p className="text-[11px] text-gray-400 text-center py-2.5">{emptyLabel}</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1">
+                    {filtered.map((item) => {
+                      const active = selectedIds.includes(item.id)
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onToggle(item.id)}
+                          className={`flex items-center justify-between gap-1.5 px-2 py-1.5 border rounded-lg text-left transition-colors ${
+                            active
+                              ? activeRowClass
+                              : "bg-white hover:bg-gray-100 border-gray-100 text-gray-700"
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`h-5 w-5 rounded-full text-[9px] font-bold flex items-center justify-center flex-shrink-0 ${
+                                active ? "bg-white/20 text-white" : avatarClass
+                              }`}
+                            >
+                              {getInitials(item.name)}
+                            </span>
+                            <span className="text-[11px] font-medium truncate">{item.name}</span>
+                          </span>
+                          {active && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPickerOpen(true)}
+              className="w-full h-8 border-dashed text-xs border-gray-300 text-gray-600 hover:text-gray-900"
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              {selectedIds.length === 0 ? addButtonLabel : "Add More"}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function DoResumeTeamCard({
   task,
   mode,
@@ -419,8 +588,6 @@ export function DoResumeTeamCard({
   const [bayNumber, setBayNumber] = useState(task.bay_number ?? "")
   const [selectedLoaderIds, setSelectedLoaderIds] = useState<number[]>([])
   const [selectedBoptIds, setSelectedBoptIds] = useState<number[]>([])
-  const [loaderSearch, setLoaderSearch] = useState("")
-  const [boptSearch, setBoptSearch] = useState("")
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -509,15 +676,10 @@ export function DoResumeTeamCard({
   const availableLoaders = (opts?.loaders ?? []).filter(
     (l) => l.status === "available" || l.current_task_id === task.id,
   )
-  const filteredLoaders = availableLoaders.filter((l) =>
-    l.name.toLowerCase().includes(loaderSearch.toLowerCase()),
-  )
-  const filteredBopts = (opts?.bopts ?? []).filter((b) =>
-    b.name.toLowerCase().includes(boptSearch.toLowerCase()),
-  )
+  const availableBopts = opts?.bopts ?? []
 
   return (
-    <div className="bg-white border-2 border-indigo-200 rounded-2xl p-4 space-y-4 shadow-sm">
+    <div className="bg-white border-2 border-indigo-200 rounded-2xl p-4 space-y-3 shadow-sm">
       <div className="flex items-start justify-between gap-2">
         <div>
           <Badge
@@ -598,37 +760,28 @@ export function DoResumeTeamCard({
         </div>
       ) : (
         <div className="space-y-3 text-xs">
-          {/* Bay Picker */}
-          <div className="space-y-1.5">
+          {/* Bay Dropdown (matches sample UI) */}
+          <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-1.5">
             <label className="font-semibold text-gray-700 flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5 text-purple-600" />
-              {mode === "unhold" || mode === "claim" ? "Select Available Bay *" : "Confirm Bay"}
+              {mode === "unhold" || mode === "claim" ? "Bay *" : "Confirm Bay *"}
             </label>
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-              {Array.from({ length: 12 }, (_, idx) => String(idx + 1)).map((b) => {
-                const busyInfo = opts?.busyBays[b]
-                const isBusyOther = Boolean(busyInfo && busyInfo.taskId !== task.id)
-                const selected = bayNumber === b
-                return (
-                  <button
-                    key={b}
-                    type="button"
-                    disabled={isBusyOther}
-                    onClick={() => setBayNumber(b)}
-                    className={`py-1.5 px-1 rounded-lg border text-[11px] font-semibold transition-all ${
-                      isBusyOther
-                        ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed line-through"
-                        : selected
-                          ? "bg-purple-600 border-purple-600 text-white shadow-sm"
-                          : "bg-white border-gray-200 text-gray-700 hover:border-purple-300"
-                    }`}
-                    title={isBusyOther ? `Busy: ${busyInfo?.label}` : `Bay ${b}`}
-                  >
-                    Bay {b.padStart(2, "0")}
-                  </button>
-                )
-              })}
-            </div>
+            <Select value={bayNumber} onValueChange={setBayNumber} disabled={submitting}>
+              <SelectTrigger className="h-9 text-sm bg-white">
+                <SelectValue placeholder="Select bay" />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from({ length: 12 }, (_, idx) => String(idx + 1)).map((b) => {
+                  const busyInfo = opts?.busyBays[b]
+                  const isBusyOther = Boolean(busyInfo && busyInfo.taskId !== task.id)
+                  return (
+                    <SelectItem key={b} value={b} disabled={isBusyOther}>
+                      Bay {b.padStart(2, "0")}{isBusyOther ? ` (Busy: ${busyInfo?.label})` : ""}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
             {task.bay_number && opts?.busyBays[task.bay_number] && opts.busyBays[task.bay_number].taskId !== task.id && (
               <p className="text-[11px] text-amber-700 flex items-center gap-1">
                 <AlertTriangle className="h-3 w-3" />
@@ -637,111 +790,35 @@ export function DoResumeTeamCard({
             )}
           </div>
 
-          {/* Loaders Multi-Select */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-semibold text-gray-700 flex items-center gap-1">
-                <Users className="h-3.5 w-3.5 text-purple-600" />
-                Select Your Loaders * ({selectedLoaderIds.length})
-              </label>
-            </div>
-            {selectedLoaderIds.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {selectedLoaderIds.map((lid) => {
-                  const l = opts?.loaders.find((x) => x.id === lid)
-                  return (
-                    <span
-                      key={lid}
-                      className="inline-flex items-center gap-1 bg-purple-50 border border-purple-200 text-purple-800 text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                    >
-                      {l?.name || `#${lid}`}
-                      <button type="button" onClick={() => toggleLoader(lid)}>
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  )
-                })}
-              </div>
-            )}
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-2.5" />
-              <Input
-                placeholder="Search available loaders…"
-                value={loaderSearch}
-                onChange={(e) => setLoaderSearch(e.target.value)}
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
-            <div className="max-h-32 overflow-y-auto grid grid-cols-2 gap-1.5 p-1 bg-gray-50 rounded-xl border border-gray-200">
-              {filteredLoaders.length === 0 ? (
-                <p className="col-span-2 text-center py-3 text-[11px] text-gray-400">
-                  No available loaders found
-                </p>
-              ) : (
-                filteredLoaders.map((loader) => {
-                  const active = selectedLoaderIds.includes(loader.id)
-                  return (
-                    <button
-                      key={loader.id}
-                      type="button"
-                      onClick={() => toggleLoader(loader.id)}
-                      className={`px-2 py-1.5 rounded-lg border text-left text-[11px] font-medium flex items-center justify-between transition-colors ${
-                        active
-                          ? "bg-purple-600 text-white border-purple-600"
-                          : "bg-white text-gray-700 border-gray-200 hover:bg-purple-50"
-                      }`}
-                    >
-                      <span className="truncate">{loader.name}</span>
-                      {active && <Check className="h-3 w-3 flex-shrink-0" />}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </div>
+          {/* Loaders Collapsible Accordion */}
+          <CollapsibleTeamPicker
+            title="Loaders *"
+            icon={<Users className="h-3.5 w-3.5 text-purple-600" />}
+            items={availableLoaders}
+            selectedIds={selectedLoaderIds}
+            onToggle={toggleLoader}
+            searchPlaceholder="Search loaders…"
+            addButtonLabel="Add Loader"
+            emptyLabel="No available loaders found"
+            chipClass="bg-purple-50 border-purple-200 text-purple-800"
+            activeRowClass="bg-purple-600 border-purple-600 text-white"
+            avatarClass="bg-purple-100 text-purple-700"
+          />
 
-          {/* BOPT Operators Multi-Select */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-gray-700 flex items-center gap-1">
-              <HardHat className="h-3.5 w-3.5 text-amber-500" />
-              Select Your BOPT Operator(s) * ({selectedBoptIds.length})
-            </label>
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-2.5" />
-              <Input
-                placeholder="Search BOPT operators…"
-                value={boptSearch}
-                onChange={(e) => setBoptSearch(e.target.value)}
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
-            <div className="max-h-28 overflow-y-auto grid grid-cols-2 gap-1.5 p-1 bg-gray-50 rounded-xl border border-gray-200">
-              {filteredBopts.length === 0 ? (
-                <p className="col-span-2 text-center py-3 text-[11px] text-gray-400">
-                  No BOPT operators found
-                </p>
-              ) : (
-                filteredBopts.map((bopt) => {
-                  const active = selectedBoptIds.includes(bopt.id)
-                  return (
-                    <button
-                      key={bopt.id}
-                      type="button"
-                      onClick={() => toggleBopt(bopt.id)}
-                      className={`px-2 py-1.5 rounded-lg border text-left text-[11px] font-medium flex items-center justify-between transition-colors ${
-                        active
-                          ? "bg-amber-600 text-white border-amber-600"
-                          : "bg-white text-gray-700 border-gray-200 hover:bg-amber-50"
-                      }`}
-                    >
-                      <span className="truncate">{bopt.name}</span>
-                      {active && <Check className="h-3 w-3 flex-shrink-0" />}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </div>
+          {/* BOPT Operator Collapsible Accordion */}
+          <CollapsibleTeamPicker
+            title="BOPT Operator *"
+            icon={<HardHat className="h-3.5 w-3.5 text-amber-500" />}
+            items={availableBopts}
+            selectedIds={selectedBoptIds}
+            onToggle={toggleBopt}
+            searchPlaceholder="Search BOPT operators…"
+            addButtonLabel="Add BOPT Operator"
+            emptyLabel="No BOPT operators found"
+            chipClass="bg-amber-50 border-amber-200 text-amber-800"
+            activeRowClass="bg-amber-600 border-amber-600 text-white"
+            avatarClass="bg-amber-100 text-amber-700"
+          />
 
           <Button
             type="button"
@@ -754,7 +831,7 @@ export function DoResumeTeamCard({
             {submitting ? (
               <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Confirming…</>
             ) : mode === "claim" ? (
-              <><Play className="h-4 w-4 mr-2 fill-current" /> Claim &amp; Start Loading on Bay {bayNumber || "—"}</>
+              <><Play className="h-4 w-4 mr-2 fill-current" /> Claim &amp; Start {task.task_type === "unloading" ? "Unloading" : "Loading"} on Bay {bayNumber || "—"}</>
             ) : mode === "unhold" ? (
               <><Play className="h-4 w-4 mr-2 fill-current" /> Unhold &amp; Resume on Bay {bayNumber || "—"}</>
             ) : (

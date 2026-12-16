@@ -610,11 +610,20 @@ export function getTaskDoNumbers(task: Pick<LiveDoTask, "do_master" | "dos">): s
 export function taskMatchesSearch(task: LiveDoTask, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  if (getTaskVehicleNo(task).toLowerCase().includes(q)) return true
+  const qNoSpace = q.replace(/\s+/g, "")
+  const veh = getTaskVehicleNo(task).toLowerCase()
+  if (veh.includes(q) || veh.replace(/\s+/g, "").includes(qNoSpace)) return true
   if ((task.bay_number ?? "").toLowerCase().includes(q)) return true
   if ((task.users?.name ?? "").toLowerCase().includes(q)) return true
   if ((task.truck_type ?? "").toLowerCase().includes(q)) return true
-  if (getTaskDoNumbers(task).some((n) => n.toLowerCase().includes(q))) return true
+  if (
+    getTaskDoNumbers(task).some((n) => {
+      const nl = n.toLowerCase()
+      return nl.includes(q) || nl.replace(/\s+/g, "").includes(qNoSpace)
+    })
+  ) {
+    return true
+  }
   return false
 }
 

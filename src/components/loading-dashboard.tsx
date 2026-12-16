@@ -13,7 +13,7 @@ import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
 import LiveBaysBoard from "@/components/live-bays-board"
 import LoadingSupervisorDesktop from "@/components/loading-supervisor-desktop"
-import { AvailableDoCard } from "@/components/available-do-card"
+import { DoLookupPanel } from "@/components/do-lookup-panel"
 import { useUser } from "@/lib/user-context"
 import Link from "next/link"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -561,7 +561,6 @@ function LoadingDashboardContent() {
       .reduce((sum, t) => sum + (parseFloat((t.myWeight ?? t.weight) ?? "0") || 0), 0)
 
     const liveJobsFiltered = myLiveJobs.filter((j) => taskMatchesSearch(j, searchQuery))
-    const availablePoolFiltered = availablePoolDos.filter((j) => taskMatchesSearch(j, searchQuery))
 
     const activeBaySet = new Set(myLiveJobs.filter((j) => j.status === "in_progress" && j.bay_number).map((j) => j.bay_number))
     const inProgressCount = myLiveJobs.filter((j) => j.status === "in_progress").length
@@ -643,28 +642,25 @@ function LoadingDashboardContent() {
               </div>
             )}
 
-            {/* Available Pending DOs Created by DO Supervisor */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                  <Package className="h-3.5 w-3.5 text-blue-600" />
-                  Available Pending DOs ({availablePoolFiltered.length})
-                </span>
-                <span className="text-[10px] text-gray-400">Pick DO &amp; start</span>
+            {/* Find & Start DO CTA (replaces open list of all DOs) */}
+            <button
+              type="button"
+              onClick={() => setActiveTabWithUrl("dos")}
+              className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-2xl p-4 shadow-md flex items-center justify-between text-left transition-all"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center flex-shrink-0">
+                  <Search className="h-5 w-5 text-white" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold leading-tight">Find &amp; Start DO</p>
+                  <p className="text-[11px] text-purple-100 mt-0.5">
+                    Enter Truck Number or Physical DO Number
+                  </p>
+                </div>
               </div>
-
-              {availablePoolFiltered.length === 0 ? (
-                <div className="bg-white border border-gray-200 rounded-2xl p-4 text-center text-xs text-gray-500">
-                  {q ? "No available DOs match your search." : "No unclaimed DOs waiting right now."}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {availablePoolFiltered.map((job) => (
-                    <AvailableDoCard key={job.id} task={job} />
-                  ))}
-                </div>
-              )}
-            </div>
+              <ChevronRight className="h-5 w-5 text-white/80 flex-shrink-0" />
+            </button>
 
             {/* Today's Operations 2x2 KPI Grid */}
             <div>
@@ -753,18 +749,7 @@ function LoadingDashboardContent() {
 
         {activeTab === "dos" && (
           <div className="space-y-4">
-            {availablePoolFiltered.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-sm font-bold text-gray-900">
-                  Available Pending DOs ({availablePoolFiltered.length})
-                </h3>
-                <div className="space-y-2.5">
-                  {availablePoolFiltered.map((job) => (
-                    <AvailableDoCard key={job.id} task={job} />
-                  ))}
-                </div>
-              </div>
-            )}
+            <DoLookupPanel availablePoolDos={availablePoolDos} />
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -1615,7 +1600,7 @@ function LoadingDashboardContent() {
                             ? activeBottomTab === "loader"
                               ? "Search by loader..."
                               : "Search by vehicle or supervisor..."
-                            : "Search DO number (DF-...) or vehicle..."
+                            : "Search by Physical DO or vehicle..."
                         }
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}

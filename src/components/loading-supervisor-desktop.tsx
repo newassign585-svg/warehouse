@@ -11,7 +11,6 @@ import {
   HardHat,
   Layers,
   MapPin,
-  Package,
   Pause,
   PlayCircle,
   Search,
@@ -19,7 +18,7 @@ import {
   Users,
   Zap,
 } from "lucide-react"
-import { AvailableDoCard } from "@/components/available-do-card"
+import { DoLookupPanel } from "@/components/do-lookup-panel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Calendar as CalendarComponent } from "@/components/ui/calendar"
@@ -102,7 +101,6 @@ export default function LoadingSupervisorDesktop({
   const [historyFilter, setHistoryFilter] = useState<"all" | "completed" | "partial" | "on_hold">("all")
   const q = searchQuery.trim().toLowerCase()
 
-  const filteredPoolDos = availablePoolDos.filter((j) => taskMatchesSearch(j, searchQuery))
   const filteredLiveJobs = myLiveJobs.filter((j) => taskMatchesSearch(j, searchQuery))
 
   const allCompleted = simpleTasks.filter(
@@ -173,9 +171,9 @@ export default function LoadingSupervisorDesktop({
               }`}
             >
               DOs
-              {(myLiveJobs.length + availablePoolDos.length) > 0 && (
+              {myLiveJobs.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-purple-100 text-purple-700 text-[10px] font-bold">
-                  {myLiveJobs.length + availablePoolDos.length}
+                  {myLiveJobs.length}
                 </span>
               )}
             </button>
@@ -205,7 +203,7 @@ export default function LoadingSupervisorDesktop({
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
             <Input
-              placeholder="Search DO number or vehicle..."
+              placeholder="Search by Physical DO or vehicle..."
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               className="pl-8 h-9 w-56 lg:w-64 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
@@ -297,35 +295,32 @@ export default function LoadingSupervisorDesktop({
                   <FileText className="h-5 w-5 text-blue-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-black text-gray-900 leading-none">{readyCount + availablePoolDos.length}</p>
-                  <p className="text-xs font-medium text-gray-500 mt-1">Available / Ready DOs</p>
+                  <p className="text-2xl font-black text-gray-900 leading-none">{readyCount}</p>
+                  <p className="text-xs font-medium text-gray-500 mt-1">My Ready DOs</p>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* Available DOs Created by DO Supervisor (Ready to Claim & Start) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-gray-800 flex items-center gap-1.5">
-                <Package className="h-4 w-4 text-blue-600" />
-                Available Pending DOs ({filteredPoolDos.length})
-              </span>
-              <span className="text-xs text-gray-400">Pick any DO below or search by DO # / Vehicle #</span>
+          {/* Find & Start DO CTA (replaces open pool list) */}
+          <button
+            type="button"
+            onClick={() => onTabChange("dos")}
+            className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-2xl p-4 shadow-md flex items-center justify-between text-left transition-all"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center flex-shrink-0">
+                <Search className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <p className="text-base font-extrabold leading-tight">Find &amp; Start DO</p>
+                <p className="text-xs text-purple-100 mt-0.5">
+                  Open DOs tab and enter Truck Number or Physical DO Number
+                </p>
+              </div>
             </div>
-
-            {filteredPoolDos.length === 0 ? (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 text-center text-xs text-gray-500">
-                {q ? "No available DOs match your search." : "No unclaimed DOs waiting right now."}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {filteredPoolDos.map((job) => (
-                  <AvailableDoCard key={job.id} task={job} />
-                ))}
-              </div>
-            )}
-          </div>
+            <ChevronRight className="h-5 w-5 text-white/80 flex-shrink-0" />
+          </button>
 
           {/* Active Jobs Quick Switcher (1-Click to Execution) */}
           <div className="space-y-3">
@@ -495,26 +490,13 @@ export default function LoadingSupervisorDesktop({
         </div>
       )}
 
-      {/* ══ DOs TAB (AVAILABLE POOL + THIS SUPERVISOR'S TASK CARDS) ═════ */}
+      {/* ══ DOs TAB (CONTROLLED DO LOOKUP + THIS SUPERVISOR'S TASK CARDS) ═════ */}
       {normalizedTab === "dos" && (
         <div className="space-y-5">
-          {filteredPoolDos.length > 0 && (
-            <div className="bg-white border border-blue-200/80 rounded-2xl shadow-sm p-5 space-y-3">
-              <div>
-                <h3 className="text-base font-bold text-gray-900">
-                  Available Pending DOs ({filteredPoolDos.length})
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Created by DO Supervisor — claim any DO to pick Bay, Loaders &amp; BOPT and start
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {filteredPoolDos.map((job) => (
-                  <AvailableDoCard key={job.id} task={job} />
-                ))}
-              </div>
-            </div>
-          )}
+          <DoLookupPanel
+            availablePoolDos={availablePoolDos}
+            gridColsClass="grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
+          />
 
           <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
             <div className="flex items-center justify-between mb-4 flex-wrap gap-2">

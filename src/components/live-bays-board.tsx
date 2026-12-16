@@ -561,7 +561,9 @@ export default function LiveBaysBoard({
             <Truck className="h-8 w-8 text-gray-300 mx-auto" />
             <p className="text-sm font-semibold text-gray-700">No active or pending DOs</p>
             <p className="text-xs text-gray-400">
-              Tap <strong>+ New DO</strong> above to create a Loading or Unloading DO.
+              {mineOnly
+                ? "Search by Truck or Physical DO Number above to claim and start a DO."
+                : "No active or pending DOs at the moment."}
             </p>
           </div>
         ) : (
