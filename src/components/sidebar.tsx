@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import {
   LogOut, LayoutDashboard, TrendingUp, User, Plus,
   Menu, X, Database, KeyRound, ChevronRight,
-  ShieldCheck, FileText,
+  ShieldCheck, FileText, BarChart3,
 } from "lucide-react"
 import { useUser } from "@/lib/user-context"
 
@@ -40,7 +40,12 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     if (pathname.startsWith("/simple-unloading-task"))   return "new-unloading"
     if (pathname.startsWith("/supervisor-daily-report")) return "daily-report"
     if (pathname.startsWith("/dashboard"))  return "dashboard"
-    if (pathname.startsWith("/spectator"))  return "spectator"
+    if (pathname.startsWith("/spectator")) {
+      if (searchParams.get("view") === "intelligence" || searchParams.get("tab") === "intelligence") {
+        return "management-intelligence"
+      }
+      return "spectator"
+    }
     if (pathname.includes("/performance")) return "performance"
     if (pathname.includes("/profile"))                 return "profile"
     if (pathname.includes("/supervisor-create-do"))    return "supervisor-create-do"
@@ -51,7 +56,7 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   const [activeItem, setActiveItem] = useState(getActiveItem())
 
-  useEffect(() => { setActiveItem(getActiveItem()) }, [pathname])
+  useEffect(() => { setActiveItem(getActiveItem()) }, [pathname, searchParams])
   useEffect(() => { setIsMobileOpen(false) }, [pathname])
   useEffect(() => {
     const handleResize = () => { if (window.innerWidth > 768) setIsMobileOpen(false) }
@@ -106,7 +111,8 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
   ]
 
   const spectatorItems = [
-    { id: "spectator", label: "Dispatch Overview", icon: LayoutDashboard, href: "/spectator", isLink: true },
+    { id: "spectator", label: "Dispatch Overview", icon: LayoutDashboard, href: "/spectator?view=live", isLink: true },
+    { id: "management-intelligence", label: "Management Intelligence", icon: BarChart3, href: "/spectator?view=intelligence&tab=intelligence", isLink: true },
   ]
 
   const menuItems = isAdmin ? adminItems : isSpectator ? spectatorItems : (isDOSupervisor ? doSupervisorItems : loadingSupervisorItems)

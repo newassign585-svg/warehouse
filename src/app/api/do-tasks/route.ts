@@ -192,7 +192,10 @@ export async function GET(req: NextRequest) {
       dateMatchedRunTaskIds = Array.from(dateSet)
     }
 
-    const selectFields = contributedByMe
+    const includeSubmissions =
+      contributedByMe || req.nextUrl.searchParams.get("includeSubmissions") === "true"
+
+    const selectFields = includeSubmissions
       ? `${DO_TASK_FULL_SELECT},
          loading_task_submissions (
            id,

@@ -16,6 +16,7 @@ import {
   SpectatorLiveOperationsView,
   SpectatorPerformanceBoardView,
 } from "@/components/spectator-tv-views"
+import SpectatorManagementIntelligence from "@/components/spectator-management-intelligence"
 import { getCurrentOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -242,7 +243,7 @@ const BOTTOM_TABS = [
   { id: "performance", label: "Performance", icon: TrendingUp },
   { id: "reports",     label: "Reports",     icon: FileText },
 ] as const
-type Tab = typeof BOTTOM_TABS[number]["id"]
+type Tab = typeof BOTTOM_TABS[number]["id"] | "intelligence"
 
 const SHIFT_COLORS = [
   { bg: "bg-blue-50",   border: "border-blue-200",   icon: "text-blue-600",   bar: "bg-blue-500",   label: "text-blue-700"  },
@@ -876,7 +877,7 @@ export default function DispatchDashboard() {
   const date    = searchParams.get("date") ?? todayStr
   const tab     = (searchParams.get("tab") as Tab | null) ?? "overview"
   const perfTab = (searchParams.get("perfTab") as PerfTab | null) ?? "loaders"
-  const desktopMode = (searchParams.get("view") as "live" | "performance" | "overview" | null) ?? "live"
+  const desktopMode = (searchParams.get("view") as "live" | "intelligence" | "performance" | "overview" | null) ?? "live"
   const selectedShift = searchParams.get("shift") ? Number(searchParams.get("shift")) : null
 
   function pushParams(updates: Record<string, string | null>) {
@@ -896,7 +897,7 @@ export default function DispatchDashboard() {
   function setDate(d: string)                 { pushParam("date", d) }
   function setTab(t: Tab)                     { setSearchQuery(""); pushParam("tab", t) }
   function setPerfTab(t: PerfTab)             { pushParam("perfTab", t) }
-  function setDesktopMode(v: "live" | "performance" | "overview") { pushParam("view", v) }
+  function setDesktopMode(v: "live" | "intelligence" | "performance" | "overview") { pushParam("view", v) }
   function setSelectedShift(s: number | null) { pushParam("shift", s === null ? null : String(s)) }
   function openBaysPerformance()              { pushParams({ tab: "performance", perfTab: "bays" }) }
 
@@ -1467,7 +1468,11 @@ export default function DispatchDashboard() {
 
   const desktopView = (
     <div className="hidden xl:flex xl:flex-col h-full gap-3 p-3.5 min-h-0">
-      {loading ? (
+      {desktopMode === "intelligence" ? (
+        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+          <SpectatorManagementIntelligence date={date} onDateChange={setDate} />
+        </div>
+      ) : loading ? (
         <div className="flex flex-col h-full gap-3 min-h-0">
           <div className="grid grid-cols-12 gap-3 flex-shrink-0">
             <div className="col-span-7 grid grid-cols-4 gap-2.5">
@@ -1912,14 +1917,26 @@ export default function DispatchDashboard() {
               </button>
               <button
                 type="button"
-                onClick={() => setDesktopMode("performance")}
+                onClick={() => setDesktopMode("intelligence")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  desktopMode === "performance"
+                  desktopMode === "intelligence"
                     ? "bg-purple-600 text-white shadow-sm"
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
+                Management Intelligence
+              </button>
+              <button
+                type="button"
+                onClick={() => setDesktopMode("performance")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  desktopMode === "performance"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                <TrendingUp className="h-3.5 w-3.5" />
                 Operations Performance
               </button>
               <button
@@ -2006,8 +2023,37 @@ export default function DispatchDashboard() {
         <div className="flex-1 min-h-0 overflow-y-auto xl:overflow-hidden">
 
           {/* Mobile content */}
-          <div className="xl:hidden px-3 pt-4 pb-24">
-            {loading ? (
+          <div className="xl:hidden px-3 pt-3 pb-24">
+            {(tab === "overview" || tab === "intelligence") && (
+              <div className="flex items-center gap-1 bg-white border border-gray-200 p-1 rounded-xl mb-3 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setTab("overview")}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                    tab === "overview"
+                      ? "bg-gray-900 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("intelligence")}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all inline-flex items-center justify-center gap-1.5 ${
+                    tab === "intelligence"
+                      ? "bg-purple-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  Management Intelligence
+                </button>
+              </div>
+            )}
+            {tab === "intelligence" ? (
+              <SpectatorManagementIntelligence date={date} onDateChange={setDate} />
+            ) : loading ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3"><Skel h="h-28" /><Skel h="h-28" /><Skel h="h-28" /><Skel h="h-28" /></div>
                 <Skel h="h-40" /><Skel h="h-32" />
