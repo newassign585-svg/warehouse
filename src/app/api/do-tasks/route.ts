@@ -10,6 +10,7 @@ import {
   recordTaskEvent,
 } from "@/lib/server-do-tasks"
 import { computeProductEtcMinutes } from "@/lib/truck-types"
+import { UNLOAD_REASONS, isValidUnloadReason } from "@/lib/reason-masters"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 
 interface CreateDoTaskProductInput {
@@ -20,6 +21,7 @@ interface CreateDoTaskProductInput {
 interface CreateDoBlockInput {
   doNumber?: string
   physicalDoNumber?: string
+  existingDoId?: number
   products: CreateDoTaskProductInput[]
 }
 
@@ -49,17 +51,32 @@ export async function GET(req: NextRequest) {
     if (completedLoadedForUnload) {
       const { data: loadedTasks, error: ltErr } = await adminClient
         .from("loading_tasks")
-        .select(DO_TASK_FULL_SELECT)
-        .eq("task_type", "loading")
+        .select(
+          `${DO_TASK_FULL_SELECT},
+           loading_task_submissions (
+             id,
+             loading_task_submission_products (
+               product_id,
+               quantity,
+               product:product_id ( id, product_code, name, unit, unit_weight )
+             )
+           )`,
+        )
+        .or("task_type.eq.loading,task_type.is.null")
         .eq("status", "completed")
-        .order("completed_at", { ascending: false })
-        .limit(120)
+        .order("completed_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false })
+        .limit(500)
 
       if (ltErr) {
         return NextResponse.json({ error: ltErr.message }, { status: 500 })
       }
 
-      const sourceIds = (loadedTasks ?? []).map((t) => Number(t.id))
+      const onlyLoadingTasks = (loadedTasks ?? []).filter(
+        (t) => !(typeof t.description === "string" && t.description.startsWith("UNLOADING:")),
+      )
+
+      const sourceIds = onlyLoadingTasks.map((t) => Number(t.id))
       const unloadedBySourceProduct = new Map<number, Map<number, number>>()
 
       if (sourceIds.length > 0) {
@@ -84,9 +101,25 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const enriched = (loadedTasks ?? []).map((t) => {
+      const enriched = onlyLoadingTasks.map((t) => {
         const prodMap = unloadedBySourceProduct.get(Number(t.id))
-        const products = ((t.loading_task_products as Array<Record<string, unknown>> | null) ?? []).map((p) => {
+        const rawLtp = (t.loading_task_products as Array<Record<string, unknown>> | null) ?? []
+        const subs = (t.loading_task_submissions as Array<{ loading_task_submission_products?: Array<Record<string, unknown>> }> | null) ?? []
+        const fallbackSubProds = subs[0]?.loading_task_submission_products ?? []
+
+        const baseProducts =
+          rawLtp.length > 0
+            ? rawLtp
+            : fallbackSubProds.map((sp, idx) => ({
+                id: idx + 1,
+                do_id: t.do_id,
+                product_id: sp.product_id,
+                planned_quantity: sp.quantity,
+                actual_quantity: sp.quantity,
+                product: sp.product,
+              }))
+
+        const products = baseProducts.map((p) => {
           const loadedQty = Number(p.actual_quantity ?? p.planned_quantity) || 0
           const alreadyUnloaded = prodMap?.get(Number(p.product_id)) ?? 0
           return {
@@ -286,8 +319,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Invalid vehicle number: ${vehicleErr}` }, { status: 400 })
     }
 
-    if (taskType === "unloading" && !unloadReason) {
-      return NextResponse.json({ error: "Unloading reason is required" }, { status: 400 })
+    if (taskType === "unloading") {
+      if (!sourceTaskId) {
+        return NextResponse.json(
+          { error: "Select a completed loaded truck to schedule unloading" },
+          { status: 400 },
+        )
+      }
+      if (!unloadReason || !isValidUnloadReason(unloadReason)) {
+        return NextResponse.json(
+          { error: `Select a valid unloading reason (${UNLOAD_REASONS.join(", ")})` },
+          { status: 400 },
+        )
+      }
     }
 
     // Normalize single-DO (`products`) vs multi-DO (`dos: [...]`) input uniformly
@@ -298,6 +342,7 @@ export async function POST(req: NextRequest) {
             {
               doNumber: body.doNumber,
               physicalDoNumber: body.physicalDoNumber,
+              existingDoId: body.existingDoId ? Number(body.existingDoId) : undefined,
               products: Array.isArray(body.products) ? body.products : [],
             },
           ]
@@ -314,16 +359,19 @@ export async function POST(req: NextRequest) {
         index: idx,
         requestedDoNumber: isDoSupervisor ? "" : String(d.doNumber ?? "").trim(),
         physicalDoNumber: String(d.physicalDoNumber ?? "").trim() || null,
+        existingDoId: d.existingDoId ? Number(d.existingDoId) : null,
         items: validItems,
       }
     })
 
-    const missingPhysDo = normalizedDos.find((d) => !d.physicalDoNumber)
-    if (missingPhysDo) {
-      return NextResponse.json(
-        { error: `DO #${missingPhysDo.index + 1}: Physical DO Number is required` },
-        { status: 400 },
-      )
+    if (taskType !== "unloading") {
+      const missingPhysDo = normalizedDos.find((d) => !d.physicalDoNumber)
+      if (missingPhysDo) {
+        return NextResponse.json(
+          { error: `DO #${missingPhysDo.index + 1}: Physical DO Number is required` },
+          { status: 400 },
+        )
+      }
     }
 
     const emptyDo = normalizedDos.find((d) => d.items.length === 0)
@@ -364,22 +412,67 @@ export async function POST(req: NextRequest) {
       }),
     }))
 
-    // Validate linked unloading quantities against source loading task
+    // Validate linked unloading quantities & resolve existing DO IDs (never create a new DO for unloading)
+    const sourceDoMetaMap = new Map<number, { id: number; doNumber: string }>()
+    let sourceDefaultDoId: number | null = null
+
     if (taskType === "unloading" && sourceTaskId) {
       const { data: srcTask, error: srcErr } = await adminClient
         .from("loading_tasks")
-        .select("id, task_type, status, loading_task_products ( product_id, planned_quantity, actual_quantity )")
+        .select(
+          `id, do_id, task_type, status, description,
+           do_master:do_id ( id, do_number, physical_do_number ),
+           loading_task_dos ( do_id, sort_order, do_master:do_id ( id, do_number, physical_do_number ) ),
+           loading_task_products ( product_id, planned_quantity, actual_quantity ),
+           loading_task_submissions ( loading_task_submission_products ( product_id, quantity ) )`,
+        )
         .eq("id", sourceTaskId)
         .single()
 
-      if (srcErr || !srcTask || srcTask.task_type !== "loading" || srcTask.status !== "completed") {
+      const isSourceLoading =
+        srcTask &&
+        (srcTask.task_type === "loading" || srcTask.task_type === null) &&
+        !(typeof srcTask.description === "string" && srcTask.description.startsWith("UNLOADING:")) &&
+        srcTask.status === "completed"
+
+      if (srcErr || !isSourceLoading) {
         return NextResponse.json({ error: "Source loaded truck not found or not yet completed" }, { status: 400 })
       }
 
+      const primaryDm = Array.isArray(srcTask.do_master) ? srcTask.do_master[0] : srcTask.do_master
+      if (srcTask.do_id) {
+        sourceDefaultDoId = Number(srcTask.do_id)
+        const num = String((primaryDm as { physical_do_number?: string; do_number?: string } | null)?.physical_do_number || (primaryDm as { do_number?: string } | null)?.do_number || srcTask.do_id)
+        sourceDoMetaMap.set(sourceDefaultDoId, { id: sourceDefaultDoId, doNumber: num })
+      }
+      const childLinks = (srcTask.loading_task_dos as Array<{
+        do_id: number
+        do_master?: { id?: number; do_number?: string; physical_do_number?: string } | { id?: number; do_number?: string; physical_do_number?: string }[] | null
+      }> | null) ?? []
+      for (const cl of childLinks) {
+        const cid = Number(cl.do_id)
+        if (!cid) continue
+        if (!sourceDefaultDoId) sourceDefaultDoId = cid
+        const cdm = Array.isArray(cl.do_master) ? cl.do_master[0] : cl.do_master
+        const num = String(cdm?.physical_do_number || cdm?.do_number || cid)
+        sourceDoMetaMap.set(cid, { id: cid, doNumber: num })
+      }
+
       const loadedByPid = new Map<number, number>()
-      for (const sp of (srcTask.loading_task_products as Array<{ product_id: number; planned_quantity: number; actual_quantity: number | null }> | null) ?? []) {
-        const pid = Number(sp.product_id)
-        loadedByPid.set(pid, (loadedByPid.get(pid) ?? 0) + (Number(sp.actual_quantity ?? sp.planned_quantity) || 0))
+      const rawSrcProds = (srcTask.loading_task_products as Array<{ product_id: number; planned_quantity: number; actual_quantity: number | null }> | null) ?? []
+      const srcSubs = (srcTask.loading_task_submissions as Array<{ loading_task_submission_products?: Array<{ product_id: number; quantity: number }> }> | null) ?? []
+      const fallbackProds = srcSubs[0]?.loading_task_submission_products ?? []
+
+      if (rawSrcProds.length > 0) {
+        for (const sp of rawSrcProds) {
+          const pid = Number(sp.product_id)
+          loadedByPid.set(pid, (loadedByPid.get(pid) ?? 0) + (Number(sp.actual_quantity ?? sp.planned_quantity) || 0))
+        }
+      } else {
+        for (const fp of fallbackProds) {
+          const pid = Number(fp.product_id)
+          loadedByPid.set(pid, (loadedByPid.get(pid) ?? 0) + (Number(fp.quantity) || 0))
+        }
       }
 
       const { data: priorUnloads } = await adminClient
@@ -472,7 +565,7 @@ export async function POST(req: NextRequest) {
 
     const now = getNowISTParts()
 
-    // 1. Create do_master + do_master_products for each DO block
+    // 1. Resolve existing DOs (for Unloading) OR create new do_master + do_master_products (for Loading)
     const createdDos: Array<{
       doId: number
       doNumber: string
@@ -480,66 +573,86 @@ export async function POST(req: NextRequest) {
       items: Array<{ product_id: number; quantity: number; etc_minutes: number | null }>
     }> = []
 
-    for (let i = 0; i < resolvedDos.length; i++) {
-      const doBlock = resolvedDos[i]
-      let finalDoNumber = doBlock.requestedDoNumber || (await generateNextAutoDoNumber(adminClient))
-      let doRow: { id: number } | null = null
-      let doErr: { message: string; code?: string } | null = null
+    if (taskType === "unloading") {
+      for (let i = 0; i < resolvedDos.length; i++) {
+        const doBlock = resolvedDos[i]
+        const targetDoId =
+          doBlock.existingDoId && sourceDoMetaMap.has(doBlock.existingDoId)
+            ? doBlock.existingDoId
+            : sourceDefaultDoId
+        if (!targetDoId) {
+          throw new Error("Could not resolve source DO for unloading task")
+        }
+        const meta = sourceDoMetaMap.get(targetDoId)
+        createdDos.push({
+          doId: targetDoId,
+          doNumber: meta?.doNumber || doBlock.physicalDoNumber || String(targetDoId),
+          sortOrder: existingDosCount + i,
+          items: doBlock.items,
+        })
+      }
+    } else {
+      for (let i = 0; i < resolvedDos.length; i++) {
+        const doBlock = resolvedDos[i]
+        let finalDoNumber = doBlock.requestedDoNumber || (await generateNextAutoDoNumber(adminClient))
+        let doRow: { id: number } | null = null
+        let doErr: { message: string; code?: string } | null = null
 
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const { data: insDo, error: insErr } = await adminClient
-          .from("do_master")
-          .insert([
-            {
-              do_number: finalDoNumber,
-              physical_do_number: doBlock.physicalDoNumber,
-              do_date: now.istDate,
-              vehicle_no: formattedVehicle,
-              is_assigned: true,
-              ...(clientId ? { client_id: clientId } : {}),
-              ...(transporterId ? { transporter_id: transporterId } : {}),
-            },
-          ])
-          .select("id")
-          .single()
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const { data: insDo, error: insErr } = await adminClient
+            .from("do_master")
+            .insert([
+              {
+                do_number: finalDoNumber,
+                physical_do_number: doBlock.physicalDoNumber,
+                do_date: now.istDate,
+                vehicle_no: formattedVehicle,
+                is_assigned: true,
+                ...(clientId ? { client_id: clientId } : {}),
+                ...(transporterId ? { transporter_id: transporterId } : {}),
+              },
+            ])
+            .select("id")
+            .single()
 
-        if (!insErr && insDo) {
-          doRow = { id: Number(insDo.id) }
-          doErr = null
+          if (!insErr && insDo) {
+            doRow = { id: Number(insDo.id) }
+            doErr = null
+            break
+          }
+          doErr = insErr
+          if (insErr?.code === "23505" && !doBlock.requestedDoNumber) {
+            finalDoNumber = await generateNextAutoDoNumber(adminClient)
+            continue
+          }
           break
         }
-        doErr = insErr
-        if (insErr?.code === "23505" && !doBlock.requestedDoNumber) {
-          finalDoNumber = await generateNextAutoDoNumber(adminClient)
-          continue
+
+        if (doErr || !doRow) {
+          throw new Error(doErr?.message || `Failed to create DO #${i + 1}`)
         }
-        break
+
+        const doId = Number(doRow.id)
+        createdDoIds.push(doId)
+
+        const { error: doProdErr } = await adminClient.from("do_master_products").insert(
+          doBlock.items.map((p) => ({
+            do_master_id: doId,
+            product_id: p.product_id,
+            quantity: p.quantity,
+          })),
+        )
+        if (doProdErr) {
+          throw new Error(`Failed to save DO #${i + 1} products: ${doProdErr.message}`)
+        }
+
+        createdDos.push({
+          doId,
+          doNumber: finalDoNumber,
+          sortOrder: existingDosCount + i,
+          items: doBlock.items,
+        })
       }
-
-      if (doErr || !doRow) {
-        throw new Error(doErr?.message || `Failed to create DO #${i + 1}`)
-      }
-
-      const doId = Number(doRow.id)
-      createdDoIds.push(doId)
-
-      const { error: doProdErr } = await adminClient.from("do_master_products").insert(
-        doBlock.items.map((p) => ({
-          do_master_id: doId,
-          product_id: p.product_id,
-          quantity: p.quantity,
-        })),
-      )
-      if (doProdErr) {
-        throw new Error(`Failed to save DO #${i + 1} products: ${doProdErr.message}`)
-      }
-
-      createdDos.push({
-        doId,
-        doNumber: finalDoNumber,
-        sortOrder: existingDosCount + i,
-        items: doBlock.items,
-      })
     }
 
     // 2. Attach to existing truck task OR create a new parent truck task
@@ -585,14 +698,14 @@ export async function POST(req: NextRequest) {
       createdTaskId = finalTaskId
     }
 
-    // 3. Link child DOs in loading_task_dos
-    const { error: linkErr } = await adminClient.from("loading_task_dos").insert(
-      createdDos.map((d) => ({
-        loading_task_id: finalTaskId,
-        do_id: d.doId,
-        sort_order: d.sortOrder,
-      })),
+    // 3. Link child DOs in loading_task_dos (deduplicated by do_id)
+    const uniqueDoLinks = Array.from(
+      new Map(createdDos.map((d) => [d.doId, { loading_task_id: finalTaskId, do_id: d.doId, sort_order: d.sortOrder }])).values(),
     )
+    const { error: linkErr } = await adminClient.from("loading_task_dos").upsert(uniqueDoLinks, {
+      onConflict: "loading_task_id,do_id",
+      ignoreDuplicates: true,
+    })
     if (linkErr) {
       throw new Error(`Failed to link DOs to truck task: ${linkErr.message}`)
     }

@@ -31,6 +31,7 @@ import {
   type LiveDoTask,
 } from "@/types/live-do-types"
 import { computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
+import { DELAY_REASON_CATEGORIES, isEtcExceeded } from "@/lib/reason-masters"
 
 function formatDurationMinutes(startIso: string | null, endIso: string | null, nowMs: number): string {
   if (!startIso) return "0 min"
@@ -77,8 +78,12 @@ function TaskLiveContent() {
     name: string
     elapsedMin: number
     etcMin: number
+    mode: "end" | "backfill_start" | "backfill_complete"
+    nextStartId?: number
+    nextStartName?: string
   } | null>(null)
-  const [delayReasonText, setDelayReasonText] = useState("")
+  const [delayCategory, setDelayCategory] = useState("")
+  const [delaySubcategory, setDelaySubcategory] = useState("")
   const initializedCollapseTaskIdRef = useRef<number | null>(null)
   const firstQtyInputRef = useRef<HTMLInputElement | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -227,7 +232,23 @@ function TaskLiveContent() {
         method: "POST",
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Could not start product")
+      if (!res.ok) {
+        if (data.requiresDelayReason && data.missingDelayItemId) {
+          setDelayCategory("")
+          setDelaySubcategory("")
+          setDelayModalItem({
+            id: Number(data.missingDelayItemId),
+            name: String(data.missingDelayProductName || "Previous product"),
+            elapsedMin: Number(data.missingDelayElapsedMin) || 0,
+            etcMin: Number(data.missingDelayEtcMin) || 0,
+            mode: "backfill_start",
+            nextStartId: itemId,
+            nextStartName: productName,
+          })
+          return
+        }
+        throw new Error(data.error || "Could not start product")
+      }
       toast.success(`Started: ${productName}`)
       await fetchAllData(String(task.id), true)
     } catch (err) {
@@ -240,21 +261,22 @@ function TaskLiveContent() {
   const handleStopProduct = async (
     itemId: number,
     productName: string,
-    delayReason?: string,
+    delayPayload?: { delayCategory: string; delaySubcategory: string },
     itemEtcMin?: number | null,
     itemStartedAt?: string | null,
   ) => {
     if (!task) return
-    if (itemEtcMin && itemEtcMin > 0 && itemStartedAt && !delayReason) {
-      const sMs = new Date(itemStartedAt.includes("+") || itemStartedAt.endsWith("Z") ? itemStartedAt : `${itemStartedAt}Z`).getTime()
-      const elapsedMin = (Date.now() - sMs) / 60000
-      if (!Number.isNaN(elapsedMin) && elapsedMin > itemEtcMin) {
-        setDelayReasonText("")
+    if (itemEtcMin && itemEtcMin > 0 && itemStartedAt && !delayPayload) {
+      const check = isEtcExceeded(itemStartedAt, itemEtcMin)
+      if (check.exceeded) {
+        setDelayCategory("")
+        setDelaySubcategory("")
         setDelayModalItem({
           id: itemId,
           name: productName,
-          elapsedMin: Math.round(elapsedMin),
+          elapsedMin: Math.round(check.elapsedMin),
           etcMin: Math.round(itemEtcMin),
+          mode: "end",
         })
         return
       }
@@ -265,17 +287,19 @@ function TaskLiveContent() {
       const res = await fetch(`/api/do-tasks/${task.id}/products/${itemId}/end`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(delayReason ? { delayReason } : {}),
+        body: JSON.stringify(delayPayload ? delayPayload : {}),
       })
       const data = await res.json()
       if (!res.ok) {
         if (data.requiresDelayReason) {
-          setDelayReasonText("")
+          setDelayCategory("")
+          setDelaySubcategory("")
           setDelayModalItem({
             id: itemId,
             name: productName,
-            elapsedMin: Math.round(itemEtcMin ?? 0),
-            etcMin: Math.round(itemEtcMin ?? 0),
+            elapsedMin: Number(data.elapsedMin) || Math.round(itemEtcMin ?? 0),
+            etcMin: Number(data.etcMin) || Math.round(itemEtcMin ?? 0),
+            mode: "end",
           })
           return
         }
@@ -334,11 +358,62 @@ function TaskLiveContent() {
         body: JSON.stringify({ loadedQuantities }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Could not submit DO")
+      if (!res.ok) {
+        if (data.requiresDelayReason && data.missingDelayItemId) {
+          setDelayCategory("")
+          setDelaySubcategory("")
+          setDelayModalItem({
+            id: Number(data.missingDelayItemId),
+            name: String(data.missingDelayProductName || "Overdue product"),
+            elapsedMin: Number(data.missingDelayElapsedMin) || 0,
+            etcMin: Number(data.missingDelayEtcMin) || 0,
+            mode: "backfill_complete",
+          })
+          return
+        }
+        throw new Error(data.error || "Could not submit DO")
+      }
       toast.success("DO Submitted Successfully!")
       router.push("/dashboard")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to submit DO")
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSubmitDelayModal = async () => {
+    if (!task || !delayModalItem || !delayCategory || !delaySubcategory) return
+    if (delayModalItem.mode === "end") {
+      await handleStopProduct(delayModalItem.id, delayModalItem.name, {
+        delayCategory,
+        delaySubcategory,
+      })
+      return
+    }
+
+    setBusyAction(`delay-${delayModalItem.id}`)
+    try {
+      const res = await fetch(`/api/do-tasks/${task.id}/products/${delayModalItem.id}/delay-reason`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delayCategory, delaySubcategory }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to save delay reason")
+
+      const modalCopy = delayModalItem
+      setDelayModalItem(null)
+      toast.success("Delay reason recorded")
+      await fetchAllData(String(task.id), true)
+
+      if (modalCopy.mode === "backfill_start" && modalCopy.nextStartId && modalCopy.nextStartName) {
+        await handleStartProduct(modalCopy.nextStartId, modalCopy.nextStartName)
+      } else if (modalCopy.mode === "backfill_complete") {
+        await handleConfirmSubmit()
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save delay reason")
     } finally {
       setBusyAction(null)
     }
@@ -727,11 +802,8 @@ function TaskLiveContent() {
                       const unitWt = Number(item.product?.unit_weight) || 0
                       const plannedWtT = ((item.planned_quantity * unitWt) / 1000).toFixed(2)
                       const etcMin = item.etc_minutes ?? computeProductEtcMinutes(item.product?.unit, item.planned_quantity * unitWt)
-                      const startedMs = item.started_at
-                        ? new Date(item.started_at.includes("+") || item.started_at.endsWith("Z") ? item.started_at : `${item.started_at}Z`).getTime()
-                        : null
                       const isOverEtc = Boolean(
-                        item.status === "in_progress" && etcMin && etcMin > 0 && startedMs && (nowMs - startedMs) / 60000 > etcMin,
+                        item.status === "in_progress" && etcMin && etcMin > 0 && isEtcExceeded(item.started_at, etcMin, nowMs).exceeded,
                       )
                       const { loadedQty, remainingQty, closedRuns } = getProductProgress(item, task.product_runs)
                       const isItemActive = item.status === "in_progress"
@@ -1282,39 +1354,101 @@ function TaskLiveContent() {
           </>
         )}
 
-        {delayModalItem && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-md w-full p-5 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">ETC Exceeded — Delay Reason Required</h3>
-                  <p className="text-xs text-gray-600 mt-0.5">
-                    <strong>{delayModalItem.name}</strong> took {delayModalItem.elapsedMin}m (target ETC: {delayModalItem.etcMin}m).
+        {delayModalItem && (() => {
+          const activeCategorySpec = DELAY_REASON_CATEGORIES.find((c) => c.label === delayCategory) ?? null
+          return (
+            <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900">ETC Exceeded — Select Delay Reason</h3>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      <strong>{delayModalItem.name}</strong> took {delayModalItem.elapsedMin}m (target ETC: {delayModalItem.etcMin}m). Select a category and reason before proceeding.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Step 1: 5 Categories */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                    1. Issue Category *
                   </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {DELAY_REASON_CATEGORIES.map((cat) => {
+                      const isSelected = delayCategory === cat.label
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            setDelayCategory(cat.label)
+                            setDelaySubcategory("")
+                          }}
+                          className={`px-3 py-2 rounded-xl border text-left text-xs font-bold transition-all ${
+                            isSelected
+                              ? "bg-red-600 text-white border-red-600 shadow-sm"
+                              : "bg-gray-50 text-gray-800 border-gray-200 hover:bg-gray-100"
+                          }`}
+                        >
+                          <span>{cat.label}</span>
+                          <span className={`ml-1 text-[10px] font-medium ${isSelected ? "text-red-100" : "text-gray-400"}`}>
+                            ({cat.subcategories.length})
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Step 2: Subcategories for selected category */}
+                {activeCategorySpec && (
+                  <div className="space-y-1.5 pt-1 border-t border-gray-100">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                      2. {activeCategorySpec.label} Reason *
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {activeCategorySpec.subcategories.map((sub, idx) => {
+                        const isSubSelected = delaySubcategory === sub
+                        return (
+                          <button
+                            key={sub}
+                            type="button"
+                            onClick={() => setDelaySubcategory(sub)}
+                            className={`px-3 py-2 rounded-xl border text-left text-xs font-semibold transition-all flex items-center justify-between gap-2 ${
+                              isSubSelected
+                                ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                : "bg-white text-gray-800 border-gray-200 hover:bg-purple-50"
+                            }`}
+                          >
+                            <span className="truncate">
+                              {String(idx + 1).padStart(2, "0")} {sub}
+                            </span>
+                            {isSubSelected && <span className="text-[10px] font-bold">✓</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                  <Button variant="outline" size="sm" onClick={() => setDelayModalItem(null)} disabled={busyAction !== null}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="bg-red-600 hover:bg-red-700 text-white"
+                    disabled={!delayCategory || !delaySubcategory || busyAction !== null}
+                    onClick={handleSubmitDelayModal}
+                  >
+                    {busyAction !== null ? "Saving…" : delayModalItem.mode === "end" ? "Save & Stop Product" : "Save & Continue"}
+                  </Button>
                 </div>
               </div>
-              <Input
-                autoFocus
-                value={delayReasonText}
-                onChange={(e) => setDelayReasonText(e.target.value)}
-                placeholder="Enter reason for delay..."
-                className="h-10 text-xs"
-              />
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={() => setDelayModalItem(null)}>Cancel</Button>
-                <Button
-                  size="sm"
-                  className="bg-red-600 hover:bg-red-700 text-white"
-                  disabled={!delayReasonText.trim() || busyAction !== null}
-                  onClick={() => handleStopProduct(delayModalItem.id, delayModalItem.name, delayReasonText.trim())}
-                >
-                  Submit &amp; Stop
-                </Button>
-              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
       </div>
     </div>
   )

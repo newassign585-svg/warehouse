@@ -40,6 +40,7 @@ function DODashboardContent() {
   const [tasks, setTasks] = useState<LiveDoTask[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
+  const [operationFilter, setOperationFilter] = useState<"loaded" | "unloaded">("loaded")
   const [statusFilter, setStatusFilter] = useState<DoPoolFilter>("all")
   const [deleteTarget, setDeleteTarget] = useState<LiveDoTask | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -89,22 +90,42 @@ function DODashboardContent() {
     }
   }, [loadTasks, supabase])
 
-  const counts = useMemo(() => {
-    const unclaimed = tasks.filter((t) => t.status === "planned" && t.supervisor_id === null).length
-    const active = tasks.filter(
-      (t) => t.status === "in_progress" || (t.status === "planned" && t.supervisor_id !== null),
-    ).length
-    const onHold = tasks.filter((t) => t.status === "on_hold").length
-    const pendingInvoice = tasks.filter(
-      (t) => t.status === "completed" && t.task_type === "loading" && !t.invoice_signed,
-    ).length
-    const completed = tasks.filter((t) => t.status === "completed").length
-    const plannedT = tasks.reduce((sum, t) => sum + computeTaskTonnage(t).totalT, 0)
-    return { all: tasks.length, unclaimed, active, onHold, pendingInvoice, completed, plannedT }
+  const { loadedTasks, unloadedTasks } = useMemo(() => {
+    const loaded: LiveDoTask[] = []
+    const unloaded: LiveDoTask[] = []
+    for (const t of tasks) {
+      if (t.task_type === "unloading") unloaded.push(t)
+      else loaded.push(t)
+    }
+    return { loadedTasks: loaded, unloadedTasks: unloaded }
   }, [tasks])
 
+  const activePool = operationFilter === "loaded" ? loadedTasks : unloadedTasks
+
+  const counts = useMemo(() => {
+    const unclaimed = activePool.filter((t) => t.status === "planned" && t.supervisor_id === null).length
+    const active = activePool.filter(
+      (t) => t.status === "in_progress" || (t.status === "planned" && t.supervisor_id !== null),
+    ).length
+    const onHold = activePool.filter((t) => t.status === "on_hold").length
+    const pendingInvoice = loadedTasks.filter(
+      (t) => t.status === "completed" && !t.invoice_signed,
+    ).length
+    const completed = activePool.filter((t) => t.status === "completed").length
+    const plannedT = activePool.reduce((sum, t) => sum + computeTaskTonnage(t).totalT, 0)
+    return {
+      all: activePool.length,
+      unclaimed,
+      active,
+      onHold,
+      pendingInvoice,
+      completed,
+      plannedT,
+    }
+  }, [activePool, loadedTasks])
+
   const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => {
+    return activePool.filter((t) => {
       if (statusFilter === "unclaimed" && !(t.status === "planned" && t.supervisor_id === null)) return false
       if (
         statusFilter === "active" &&
@@ -115,14 +136,14 @@ function DODashboardContent() {
       if (statusFilter === "on_hold" && t.status !== "on_hold") return false
       if (
         statusFilter === "pending_invoice" &&
-        !(t.status === "completed" && t.task_type === "loading" && !t.invoice_signed)
+        !(t.status === "completed" && t.task_type !== "unloading" && !t.invoice_signed)
       ) {
         return false
       }
       if (statusFilter === "completed" && t.status !== "completed") return false
       return taskMatchesSearch(t, searchQuery)
     })
-  }, [tasks, statusFilter, searchQuery])
+  }, [activePool, statusFilter, searchQuery])
 
   const handleSignInvoice = async (taskId: number) => {
     setSigningId(taskId)
@@ -277,30 +298,64 @@ function DODashboardContent() {
               </div>
               <div>
                 <p className="text-xl font-black text-gray-900 leading-none">{counts.plannedT.toFixed(1)} T</p>
-                <p className="text-[11px] text-gray-500 mt-1">Planned Tonnage</p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {operationFilter === "loaded" ? "Planned Loading (T)" : "Planned Unloading (T)"}
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Search + Status Filters */}
+          {/* Search + Loaded/Unloaded Toggle + Status Filters */}
           <div className="bg-white border border-gray-200 rounded-2xl p-3.5 shadow-sm space-y-3">
-            <div className="relative">
-              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by Physical DO Number or Vehicle Number..."
-                className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200"
-              />
-              {searchQuery && (
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="inline-flex bg-gray-100 p-1 rounded-xl flex-shrink-0 self-start">
                 <button
                   type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  onClick={() => setOperationFilter("loaded")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operationFilter === "loaded"
+                      ? "bg-purple-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
                 >
-                  <X className="h-4 w-4" />
+                  <ArrowUpFromLine className="h-3.5 w-3.5" />
+                  Loaded DOs ({loadedTasks.length})
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOperationFilter("unloaded")
+                    if (statusFilter === "pending_invoice") setStatusFilter("all")
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operationFilter === "unloaded"
+                      ? "bg-orange-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  Unloaded ({unloadedTasks.length})
+                </button>
+              </div>
+
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by Physical DO Number or Vehicle Number..."
+                  className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -310,7 +365,9 @@ function DODashboardContent() {
                   { key: "unclaimed", label: `Unclaimed Pool (${counts.unclaimed})` },
                   { key: "active", label: `In Progress (${counts.active})` },
                   { key: "on_hold", label: `On Hold (${counts.onHold})` },
-                  { key: "pending_invoice", label: `Pending Invoice (${counts.pendingInvoice})` },
+                  ...(operationFilter === "loaded"
+                    ? [{ key: "pending_invoice", label: `Pending Invoice (${counts.pendingInvoice})` } as const]
+                    : []),
                   { key: "completed", label: `Completed (${counts.completed})` },
                 ] as const
               ).map((tab) => (
@@ -347,8 +404,14 @@ function DODashboardContent() {
           ) : filteredTasks.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center space-y-2">
               <Truck className="h-8 w-8 text-gray-300 mx-auto" />
-              <p className="text-sm font-bold text-gray-700">No Dispatch Orders found</p>
-              <p className="text-xs text-gray-500">Create a new DO or adjust your search / date filters.</p>
+              <p className="text-sm font-bold text-gray-700">
+                {operationFilter === "unloaded" ? "No Unloading Activities found" : "No Dispatch Orders found"}
+              </p>
+              <p className="text-xs text-gray-500">
+                {operationFilter === "unloaded"
+                  ? "Schedule unloading from an already completed loaded truck, or adjust your search / date filters."
+                  : "Create a new DO or adjust your search / date filters."}
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -374,9 +437,13 @@ function DODashboardContent() {
                             {doNumbers.map((num) => (
                               <span
                                 key={num}
-                                className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
+                                className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md border ${
+                                  isUnload
+                                    ? "bg-orange-50 text-orange-800 border-orange-200"
+                                    : "bg-blue-50 text-blue-700 border-blue-200"
+                                }`}
                               >
-                                DO: {num}
+                                {isUnload ? `Ref DO: ${num}` : `DO: ${num}`}
                               </span>
                             ))}
                             {task.truck_type && (
@@ -467,18 +534,18 @@ function DODashboardContent() {
                           </div>
                         </div>
                       )}
-                    </div>
-
-                    <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-gray-400">
-                        {task.created_at ? `Created ${formatShortTimeIST(task.created_at)}` : `${totalT.toFixed(2)} T`}
-                      </span>
 
                       {isUnload && task.unload_reason && (
                         <div className="bg-orange-50 border border-orange-100 rounded-lg px-2.5 py-1.5 text-[11px] text-orange-900">
                           <strong>Unload Reason:</strong> {task.unload_reason}
                         </div>
                       )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-gray-400">
+                        {task.created_at ? `Created ${formatShortTimeIST(task.created_at)}` : `${totalT.toFixed(2)} T`}
+                      </span>
 
                       {isUnclaimed ? (
                         <div className="flex items-center gap-1.5">

@@ -7,6 +7,7 @@ import {
   getActiveTeamSessionId,
   createTeamSessionAndSyncAssignments,
   recordTaskEvent,
+  findProductMissingDelayReason,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
 
@@ -101,6 +102,21 @@ export async function POST(
       const activeName = (Array.isArray(activeProdRaw) ? activeProdRaw[0]?.name : activeProdRaw?.name) || "another product"
       return NextResponse.json(
         { error: `End "${activeName}" before starting a new product.` },
+        { status: 409 },
+      )
+    }
+
+    const missingDelay = await findProductMissingDelayReason(adminClient, taskId)
+    if (missingDelay) {
+      return NextResponse.json(
+        {
+          error: `Select delay category & subcategory for "${missingDelay.productName}" before starting the next product.`,
+          requiresDelayReason: true,
+          missingDelayItemId: missingDelay.itemId,
+          missingDelayProductName: missingDelay.productName,
+          missingDelayElapsedMin: missingDelay.elapsedMin,
+          missingDelayEtcMin: missingDelay.etcMin,
+        },
         { status: 409 },
       )
     }

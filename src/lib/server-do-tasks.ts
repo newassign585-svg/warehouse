@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { getOperationalDate } from "@/lib/utils"
+import { isEtcExceeded } from "@/lib/reason-masters"
 
 export interface AuthenticatedDbUser {
   id: number
@@ -730,4 +731,49 @@ export async function activateTaskAndLockResources(
   })
 
   return { now }
+}
+
+/**
+ * Checks whether any completed product on the task exceeded ETC (+ grace period)
+ * without a recorded delay reason. Used to enforce delay capture before starting
+ * the next product or completing the DO.
+ */
+export async function findProductMissingDelayReason(
+  adminClient: SupabaseClient,
+  taskId: number,
+): Promise<{
+  itemId: number
+  productName: string
+  elapsedMin: number
+  etcMin: number
+} | null> {
+  const { data: items } = await adminClient
+    .from("loading_task_products")
+    .select("id, product_id, status, started_at, completed_at, etc_minutes, delay_reason, product:product_id ( name )")
+    .eq("loading_task_id", taskId)
+    .eq("status", "completed")
+    .order("sort_order", { ascending: true })
+
+  for (const row of items ?? []) {
+    if (row.delay_reason && String(row.delay_reason).trim()) continue
+    const etcMin = row.etc_minutes !== null && row.etc_minutes !== undefined ? Number(row.etc_minutes) : 0
+    if (!etcMin || etcMin <= 0 || !row.started_at || !row.completed_at) continue
+
+    const cIso = String(row.completed_at)
+    const cMs = new Date(cIso.includes("+") || cIso.endsWith("Z") ? cIso : `${cIso}Z`).getTime()
+    if (Number.isNaN(cMs)) continue
+
+    const check = isEtcExceeded(String(row.started_at), etcMin, cMs)
+    if (check.exceeded) {
+      const prodRaw = row.product as { name?: string } | { name?: string }[] | null
+      const prodName = (Array.isArray(prodRaw) ? prodRaw[0]?.name : prodRaw?.name) || `Product #${row.product_id}`
+      return {
+        itemId: Number(row.id),
+        productName: prodName,
+        elapsedMin: Math.round(check.elapsedMin),
+        etcMin: Math.round(etcMin),
+      }
+    }
+  }
+  return null
 }

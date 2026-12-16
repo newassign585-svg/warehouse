@@ -6,6 +6,7 @@ import {
   closeActiveProductRun,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
+import { isEtcExceeded, resolveDelayReasonFromPayload } from "@/lib/reason-masters"
 
 export async function POST(
   req: NextRequest,
@@ -69,7 +70,13 @@ export async function POST(
       )
     }
 
-    let body: { actualQuantity?: number; mode?: "complete" | "partial"; delayReason?: string } = {}
+    let body: {
+      actualQuantity?: number
+      mode?: "complete" | "partial"
+      delayReason?: string
+      delayCategory?: string
+      delaySubcategory?: string
+    } = {}
     try {
       body = await req.json()
     } catch {
@@ -77,7 +84,15 @@ export async function POST(
     }
 
     const mode = body.mode === "partial" ? "partial" : "complete"
-    const delayReason = typeof body.delayReason === "string" ? body.delayReason.trim() : ""
+    const hasDelayInput = Boolean(body.delayCategory || body.delaySubcategory || body.delayReason)
+    const parsedDelay = hasDelayInput ? resolveDelayReasonFromPayload(body) : { valid: false, formatted: "" }
+    if (hasDelayInput && !parsedDelay.valid) {
+      return NextResponse.json(
+        { error: parsedDelay.error || "Invalid delay category/subcategory.", requiresDelayReason: true },
+        { status: 400 },
+      )
+    }
+    const delayReason = parsedDelay.valid ? parsedDelay.formatted : ""
 
     // Sum any previously closed runs on this product to calculate remaining planned quantity
     const { data: prevClosed } = await adminClient
@@ -117,13 +132,16 @@ export async function POST(
     const etcMinutes = targetItem.etc_minutes !== null && targetItem.etc_minutes !== undefined
       ? Number(targetItem.etc_minutes)
       : null
-    if (mode === "complete" && etcMinutes && etcMinutes > 0 && targetItem.started_at) {
-      const sIso = String(targetItem.started_at)
-      const sMs = new Date(sIso.includes("+") || sIso.endsWith("Z") ? sIso : `${sIso}Z`).getTime()
-      const elapsedMin = (Date.now() - sMs) / 60000
-      if (!Number.isNaN(elapsedMin) && elapsedMin > etcMinutes && !delayReason) {
+    if (mode === "complete") {
+      const check = isEtcExceeded(targetItem.started_at ? String(targetItem.started_at) : null, etcMinutes)
+      if (check.exceeded && !delayReason) {
         return NextResponse.json(
-          { error: "Estimated time (ETC) exceeded. Please provide a delay reason.", requiresDelayReason: true },
+          {
+            error: "Estimated time (ETC + grace period) exceeded. Select a delay category and subcategory.",
+            requiresDelayReason: true,
+            elapsedMin: Math.round(check.elapsedMin),
+            etcMin: Math.round(etcMinutes ?? 0),
+          },
           { status: 400 },
         )
       }

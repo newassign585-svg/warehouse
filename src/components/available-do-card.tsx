@@ -28,9 +28,13 @@ export function AvailableDoCard({ task }: { task: LiveDoTask }) {
               {doNumbers.slice(0, 2).map((num) => (
                 <span
                   key={num}
-                  className="font-mono text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
+                  className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md border ${
+                    isUnload
+                      ? "bg-orange-50 text-orange-800 border-orange-200"
+                      : "bg-blue-50 text-blue-700 border-blue-200"
+                  }`}
                 >
-                  DO: {num}
+                  {isUnload ? `Ref DO: ${num}` : `DO: ${num}`}
                 </span>
               ))}
               {task.truck_type && (
@@ -89,6 +93,11 @@ export function AvailableDoCard({ task }: { task: LiveDoTask }) {
           </div>
 
           {/* Product Preview */}
+          {isUnload && task.unload_reason && (
+            <p className="text-[11px] text-orange-800 bg-orange-50 border border-orange-100 rounded-lg px-2 py-1 truncate">
+              <strong>Reason:</strong> {task.unload_reason}
+            </p>
+          )}
           {task.loading_task_products.length > 0 && (
             <div className="bg-gray-50 border border-gray-100 rounded-xl px-2.5 py-1.5 space-y-0.5">
               {task.loading_task_products.slice(0, 3).map((item) => (

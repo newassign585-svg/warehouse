@@ -909,6 +909,7 @@ export default function DispatchDashboard() {
   const [searchQuery, setSearchQuery] = useState("")
   const [desktopLeftView, setDesktopLeftView] = useState<"live" | "completed">("live")
   const [mobileTasksView, setMobileTasksView] = useState<"live" | "completed">("live")
+  const [completedTypeFilter, setCompletedTypeFilter] = useState<"dispatched" | "loaded" | "unloaded">("dispatched")
   const [tvFullscreen, setTvFullscreen] = useState(false)
 
   // ── Fetch helpers ─────────────────────────────────────────────────────────
@@ -1164,8 +1165,16 @@ export default function DispatchDashboard() {
     router.push(`/spectator/individual-report?name=${encodeURIComponent(name)}&type=${type}&date=${date}&perfTab=${type}`)
   }
 
-  // Filtered tasks (Completed Trucks list shows actual dispatched trucks with signed invoices)
-  const { shiftFiltered, filtered: filteredTasks, hasQuery } = filterTasks(dispatchedTasks, selectedShift, shiftDefs, searchQuery)
+  // Filtered tasks (Dispatched = invoice-signed loading trucks; Loaded = all loading; Unloaded = unloading activities)
+  const loadedCompletedTasks = tasks.filter((t) => !isUnload(t.description))
+  const unloadedCompletedTasks = tasks.filter((t) => isUnload(t.description))
+  const baseCompletedTasks =
+    completedTypeFilter === "dispatched"
+      ? dispatchedTasks
+      : completedTypeFilter === "loaded"
+        ? loadedCompletedTasks
+        : unloadedCompletedTasks
+  const { shiftFiltered, filtered: filteredTasks, hasQuery } = filterTasks(baseCompletedTasks, selectedShift, shiftDefs, searchQuery)
   const activeShiftName = selectedShift ? shiftDefs.find(s => s.id === selectedShift)?.name : null
   const taskDetailSuffix = searchParams.toString() ? `?${searchParams.toString()}` : ""
 
@@ -1329,8 +1338,33 @@ export default function DispatchDashboard() {
         <LiveBaysBoard />
       ) : (
         <>
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-bold text-gray-800">Completed Tasks</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex bg-gray-100 p-0.5 rounded-lg">
+              {(
+                [
+                  { key: "dispatched", label: `Dispatched (${dispatchedTasks.length})` },
+                  { key: "loaded", label: `Loaded (${loadedCompletedTasks.length})` },
+                  { key: "unloaded", label: `Unloaded (${unloadedCompletedTasks.length})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setCompletedTypeFilter(opt.key)}
+                  className={`px-2 py-1 text-[10px] font-bold rounded-md transition-colors ${
+                    completedTypeFilter === opt.key
+                      ? opt.key === "unloaded"
+                        ? "bg-orange-600 text-white shadow-sm"
+                        : opt.key === "loaded"
+                          ? "bg-purple-600 text-white shadow-sm"
+                          : "bg-emerald-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full font-semibold">
               {filteredTasks.length}{hasQuery ? ` of ${shiftFiltered.length}` : ""}
             </span>
@@ -1639,6 +1673,35 @@ export default function DispatchDashboard() {
                     {activeShiftName}
                     <X className="h-2.5 w-2.5" />
                   </button>
+                )}
+
+                {desktopLeftView === "completed" && (
+                  <div className="inline-flex bg-gray-100 p-0.5 rounded-xl flex-shrink-0">
+                    {(
+                      [
+                        { key: "dispatched", label: `Dispatched (${dispatchedTasks.length})` },
+                        { key: "loaded", label: `Loaded (${loadedCompletedTasks.length})` },
+                        { key: "unloaded", label: `Unloaded (${unloadedCompletedTasks.length})` },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setCompletedTypeFilter(opt.key)}
+                        className={`px-2 py-1 text-[10px] font-bold rounded-lg transition-all ${
+                          completedTypeFilter === opt.key
+                            ? opt.key === "unloaded"
+                              ? "bg-orange-600 text-white shadow-sm"
+                              : opt.key === "loaded"
+                                ? "bg-purple-600 text-white shadow-sm"
+                                : "bg-emerald-600 text-white shadow-sm"
+                            : "text-gray-600 hover:text-gray-900"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
 
                 {desktopLeftView === "completed" && (

@@ -5,6 +5,7 @@ import {
   canManageDoTask,
   closeActiveTeamSession,
   recordTaskEvent,
+  findProductMissingDelayReason,
   getNowISTParts,
 } from "@/lib/server-do-tasks"
 import { getProductRunBreakdownForOwner, type LiveDoProductRun } from "@/types/live-do-types"
@@ -95,6 +96,21 @@ export async function POST(
     if (task.handover_pending) {
       return NextResponse.json(
         { error: "Select your team to resume this transferred DO before completing." },
+        { status: 409 },
+      )
+    }
+
+    const missingDelay = await findProductMissingDelayReason(adminClient, taskId)
+    if (missingDelay) {
+      return NextResponse.json(
+        {
+          error: `Select delay category & subcategory for "${missingDelay.productName}" before completing the DO.`,
+          requiresDelayReason: true,
+          missingDelayItemId: missingDelay.itemId,
+          missingDelayProductName: missingDelay.productName,
+          missingDelayElapsedMin: missingDelay.elapsedMin,
+          missingDelayEtcMin: missingDelay.etcMin,
+        },
         { status: 409 },
       )
     }
