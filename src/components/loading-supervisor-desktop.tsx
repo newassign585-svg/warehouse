@@ -203,7 +203,7 @@ export default function LoadingSupervisorDesktop({
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
             <Input
-              placeholder="Search by Physical DO or vehicle..."
+              placeholder="Search by DO number or vehicle..."
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               className="pl-8 h-9 w-56 lg:w-64 text-xs rounded-xl border-gray-200 bg-gray-50/70 focus:bg-white"
@@ -315,7 +315,7 @@ export default function LoadingSupervisorDesktop({
               <div>
                 <p className="text-base font-extrabold leading-tight">Find &amp; Start DO</p>
                 <p className="text-xs text-purple-100 mt-0.5">
-                  Open DOs tab and enter Truck Number or Physical DO Number
+                  Open DOs tab and enter Truck Number or DO Number
                 </p>
               </div>
             </div>

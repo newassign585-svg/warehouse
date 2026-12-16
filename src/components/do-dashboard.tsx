@@ -849,7 +849,7 @@ function DODashboardContent() {
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Physical DO or Vehicle No..."
+                  placeholder="Search DO Number or Vehicle No..."
                   className="pl-9 pr-8 h-10 text-sm rounded-xl border-gray-200 w-full"
                 />
                 {searchQuery && (

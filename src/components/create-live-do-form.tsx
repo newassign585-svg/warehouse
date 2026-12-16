@@ -23,6 +23,7 @@ import DoSupervisorNav, { readDoSupNavMemory } from "@/components/do-supervisor-
 import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
 interface ProductOption {
+  id: number
   value: string
   label: string
   name: string
@@ -32,6 +33,7 @@ interface ProductOption {
 
 interface ProductRow {
   id: number
+  productId?: number
   productCode: string
   productName: string
   quantity: string
@@ -285,6 +287,7 @@ export default function CreateLiveDoForm({
       const uw = Number(p.product?.unit_weight) || 0
       return {
         id: idx + 1,
+        productId: p.product_id,
         productCode: p.product?.product_code ?? "",
         productName: p.product?.name ?? "",
         quantity: String(rem),
@@ -357,7 +360,7 @@ export default function CreateLiveDoForm({
     setBoptsLoading(true)
 
     const [prodRes, loaderRes, boptRes, activeBayRes, optionsRes] = await Promise.all([
-      supabase.from("product").select("product_code, name, unit, unit_weight").order("name"),
+      supabase.from("product").select("id, product_code, name, unit, unit_weight").order("name"),
       supabase
         .from("loaders")
         .select("id, name, is_active, status, current_task_id")
@@ -384,8 +387,15 @@ export default function CreateLiveDoForm({
 
     if (!prodRes.error && prodRes.data) {
       setProductOptions(
-        prodRes.data.map((p: { product_code: string; name: string; unit: string; unit_weight: number }) => ({
-          value: p.product_code,
+        (prodRes.data as Array<{
+          id: number
+          product_code: string
+          name: string
+          unit: string
+          unit_weight: number
+        }>).map((p) => ({
+          id: Number(p.id),
+          value: String(p.product_code ?? ""),
           label: `${p.product_code} - ${p.name}`,
           name: p.name,
           unit: p.unit || "",
@@ -491,9 +501,9 @@ export default function CreateLiveDoForm({
     )
   }
 
-  const updateProduct = (doKey: number, prodId: number, field: "productCode" | "quantity", value: string) => {
+  const updateProduct = (doKey: number, prodId: number, field: "productId" | "quantity", value: string) => {
     const searchKey = `${doKey}-${prodId}`
-    if (field === "productCode") {
+    if (field === "productId") {
       setProductSearch((prev) => ({ ...prev, [searchKey]: "" }))
     }
     setDoBlocks((prev) =>
@@ -503,13 +513,14 @@ export default function CreateLiveDoForm({
           ...d,
           products: d.products.map((p) => {
             if (p.id !== prodId) return p
-            if (field === "productCode") {
-              const sel = productOptions.find((o) => o.value === value)
+            if (field === "productId") {
+              const sel = productOptions.find((o) => String(o.id) === value)
               const qty = Number(p.quantity) || 0
               const uw = sel?.unit_weight ?? 0
               return {
                 ...p,
-                productCode: value,
+                productId: sel?.id,
+                productCode: sel?.value ?? "",
                 productName: sel?.name ?? "",
                 unit: sel?.unit ?? "",
                 unit_weight: uw,
@@ -567,19 +578,23 @@ export default function CreateLiveDoForm({
     const dosPayload: Array<{
       physicalDoNumber: string
       existingDoId?: number
-      products: Array<{ productCode: string; quantity: number }>
+      products: Array<{ productId?: number; productCode: string; quantity: number }>
     }> = []
 
     if (isUnload) {
       for (const block of doBlocks) {
         const valid = block.products
           .filter((p) => p.selected !== false)
-          .filter((p) => p.productCode && Number(p.quantity) > 0)
+          .filter((p) => (p.productId || p.productCode) && Number(p.quantity) > 0)
         if (valid.length === 0) continue
         dosPayload.push({
           physicalDoNumber: block.physicalDoNumber.trim(),
           ...(block.existingDoId ? { existingDoId: block.existingDoId } : {}),
-          products: valid.map((p) => ({ productCode: p.productCode, quantity: Number(p.quantity) })),
+          products: valid.map((p) => ({
+            ...(p.productId ? { productId: p.productId } : {}),
+            productCode: p.productCode,
+            quantity: Number(p.quantity),
+          })),
         })
       }
       if (dosPayload.length === 0) {
@@ -590,17 +605,21 @@ export default function CreateLiveDoForm({
       for (let i = 0; i < doBlocks.length; i++) {
         const phys = doBlocks[i].physicalDoNumber.trim()
         if (!phys) {
-          toast.error(`DO ${i + 1}: Physical DO Number is required`)
+          toast.error(`DO ${i + 1}: DO Number is required`)
           return
         }
-        const valid = doBlocks[i].products.filter((p) => p.productCode && Number(p.quantity) > 0)
+        const valid = doBlocks[i].products.filter((p) => (p.productId || p.productCode) && Number(p.quantity) > 0)
         if (valid.length === 0) {
           toast.error(`DO ${i + 1}: Add at least one product with quantity > 0`)
           return
         }
         dosPayload.push({
           physicalDoNumber: phys,
-          products: valid.map((p) => ({ productCode: p.productCode, quantity: Number(p.quantity) })),
+          products: valid.map((p) => ({
+            ...(p.productId ? { productId: p.productId } : {}),
+            productCode: p.productCode,
+            quantity: Number(p.quantity),
+          })),
         })
       }
     }
@@ -772,13 +791,13 @@ export default function CreateLiveDoForm({
                   </button>
                 </div>
 
-                {/* Unloading: Search Loaded Truck by Physical DO or Vehicle No (required) */}
+                {/* Unloading: Search Loaded Truck by DO No or Vehicle No (required) */}
                 {isUnload && (
                   <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
                         <Search className="h-3.5 w-3.5 text-orange-600" />
-                        Select Completed Loaded Truck (Physical DO No or Vehicle No)
+                        Select Completed Loaded Truck (DO No or Vehicle No)
                       </span>
                       {selectedSourceTask && (
                         <button type="button" onClick={clearSelectedSource} className="text-[11px] font-semibold text-orange-700 hover:underline">
@@ -791,7 +810,7 @@ export default function CreateLiveDoForm({
                         <Input
                           value={sourceSearch}
                           onChange={(e) => setSourceSearch(e.target.value)}
-                          placeholder="Type Physical DO No or Vehicle No..."
+                          placeholder="Type DO No or Vehicle No..."
                           className="h-9 text-xs bg-white"
                           autoFocus
                         />
@@ -872,7 +891,7 @@ export default function CreateLiveDoForm({
                           <SelectItem value="__none__">Select truck type</SelectItem>
                           {TRUCK_TYPES.map((t) => (
                             <SelectItem key={t.code} value={t.code}>
-                              {t.code} — Max {t.maxWeightT}T · Vol {t.maxVolume.toLocaleString()}
+                              {t.code} — Max {t.maxWeightT}T
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -1079,7 +1098,7 @@ export default function CreateLiveDoForm({
                         <div className="px-3 pb-3 pt-2 border-t border-gray-100 space-y-2">
                           {isUnload ? (
                             <div className="flex items-center justify-between text-[11px] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5">
-                              <span className="text-gray-600 font-semibold">Linked Physical DO No</span>
+                              <span className="text-gray-600 font-semibold">Linked DO No</span>
                               <span className="font-mono font-bold text-gray-900">
                                 {doBlock.physicalDoNumber || "—"}
                               </span>
@@ -1087,7 +1106,7 @@ export default function CreateLiveDoForm({
                           ) : (
                             <div className="flex items-center gap-2">
                               <Label className="text-[11px] font-semibold text-gray-600 whitespace-nowrap">
-                                Physical DO No *
+                                DO No *
                               </Label>
                               <Input
                                 value={doBlock.physicalDoNumber}
@@ -1098,7 +1117,7 @@ export default function CreateLiveDoForm({
                                     ),
                                   )
                                 }
-                                placeholder={`Enter Physical DO No for DO ${doIdx + 1}`}
+                                placeholder={`Enter DO No for DO ${doIdx + 1}`}
                                 required
                                 disabled={isSubmitting}
                                 className="h-8 text-xs font-mono"
@@ -1185,7 +1204,7 @@ export default function CreateLiveDoForm({
                                         index + 1
                                       )}
                                     </td>
-                                    <td className="py-1.5 pr-1">
+                                    <td className="py-1.5 pr-1 max-w-0 overflow-hidden">
                                       {isUnload ? (
                                         <div className="text-xs font-semibold text-gray-800 truncate" title={product.productName}>
                                           {product.productName || product.productCode}
@@ -1197,11 +1216,11 @@ export default function CreateLiveDoForm({
                                         </div>
                                       ) : (
                                       <Select
-                                        value={product.productCode}
-                                        onValueChange={(value) => updateProduct(doBlock.key, product.id, "productCode", value)}
+                                        value={product.productId ? String(product.productId) : ""}
+                                        onValueChange={(value) => updateProduct(doBlock.key, product.id, "productId", value)}
                                         disabled={isSubmitting}
                                       >
-                                        <SelectTrigger className="h-7 text-xs px-2 border-gray-200">
+                                        <SelectTrigger className="w-full max-w-full min-w-0 h-7 text-xs px-2 border-gray-200 overflow-hidden [&>span]:truncate [&>span]:block [&>span]:min-w-0">
                                           <SelectValue placeholder="Select…" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -1234,16 +1253,15 @@ export default function CreateLiveDoForm({
                                               )
                                             })
                                             .map((opt) => (
-                                              <SelectItem key={opt.value} value={opt.value}>
+                                              <SelectItem key={opt.id} value={String(opt.id)}>
                                                 <span className="font-semibold">{opt.name}</span>
-                                                <span className="text-gray-400 text-[10px] ml-1">{opt.value}</span>
                                               </SelectItem>
                                             ))}
                                         </SelectContent>
                                       </Select>
                                       )}
                                     </td>
-                                    <td className="py-1.5 text-center text-[10px] text-gray-500">
+                                    <td className="py-1.5 text-center text-[10px] text-gray-500 truncate">
                                       {product.unit || "—"}
                                     </td>
                                     <td className="py-1.5 px-0.5">

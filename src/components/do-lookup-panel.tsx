@@ -40,7 +40,7 @@ export function DoLookupPanel({
         <Input
           value={lookupQuery}
           onChange={(e) => setLookupQuery(e.target.value)}
-          placeholder="Enter Truck Number or Physical DO Number..."
+          placeholder="Enter Truck Number or DO Number..."
           className="pl-9 pr-9 h-10 text-sm rounded-xl border-2 border-purple-200 focus-visible:ring-purple-400"
         />
         {lookupQuery && (

@@ -655,7 +655,7 @@ function LoadingDashboardContent() {
                 <div>
                   <p className="text-sm font-extrabold leading-tight">Find &amp; Start DO</p>
                   <p className="text-[11px] text-purple-100 mt-0.5">
-                    Enter Truck Number or Physical DO Number
+                    Enter Truck Number or DO Number
                   </p>
                 </div>
               </div>
@@ -1600,7 +1600,7 @@ function LoadingDashboardContent() {
                             ? activeBottomTab === "loader"
                               ? "Search by loader..."
                               : "Search by vehicle or supervisor..."
-                            : "Search by Physical DO or vehicle..."
+                            : "Search by DO number or vehicle..."
                         }
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}

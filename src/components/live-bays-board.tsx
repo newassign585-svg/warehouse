@@ -562,7 +562,7 @@ export default function LiveBaysBoard({
             <p className="text-sm font-semibold text-gray-700">No active or pending DOs</p>
             <p className="text-xs text-gray-400">
               {mineOnly
-                ? "Search by Truck or Physical DO Number above to claim and start a DO."
+                ? "Search by Truck or DO Number above to claim and start a DO."
                 : "No active or pending DOs at the moment."}
             </p>
           </div>

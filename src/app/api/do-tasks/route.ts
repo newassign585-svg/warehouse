@@ -14,6 +14,7 @@ import { UNLOAD_REASONS, isValidUnloadReason } from "@/lib/reason-masters"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 
 interface CreateDoTaskProductInput {
+  productId?: number
   productCode: string
   quantity: number
 }
@@ -421,10 +422,11 @@ export async function POST(req: NextRequest) {
     const normalizedDos = rawDosInput.map((d, idx) => {
       const validItems = (Array.isArray(d.products) ? d.products : [])
         .map((p) => ({
+          productId: p.productId ? Number(p.productId) : null,
           productCode: String(p.productCode ?? "").trim(),
           quantity: Number(p.quantity),
         }))
-        .filter((p) => p.productCode && Number.isFinite(p.quantity) && p.quantity > 0)
+        .filter((p) => ((p.productId && Number.isFinite(p.productId)) || p.productCode) && Number.isFinite(p.quantity) && p.quantity > 0)
 
       return {
         index: idx,
@@ -439,7 +441,7 @@ export async function POST(req: NextRequest) {
       const missingPhysDo = normalizedDos.find((d) => !d.physicalDoNumber)
       if (missingPhysDo) {
         return NextResponse.json(
-          { error: `DO #${missingPhysDo.index + 1}: Physical DO Number is required` },
+          { error: `DO #${missingPhysDo.index + 1}: DO Number is required` },
           { status: 400 },
         )
       }
@@ -453,31 +455,52 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Resolve all unique product codes + unit metadata in a single query
-    const allCodes = Array.from(new Set(normalizedDos.flatMap((d) => d.items.map((p) => p.productCode))))
-    const { data: productRows, error: prodLookupErr } = await adminClient
-      .from("product")
-      .select("id, product_code, unit, unit_weight")
-      .in("product_code", allCodes)
+    // Resolve all unique product IDs / codes + unit metadata
+    const allIds = Array.from(
+      new Set(normalizedDos.flatMap((d) => d.items.map((p) => p.productId).filter((id): id is number => Boolean(id)))),
+    )
+    const allCodes = Array.from(
+      new Set(normalizedDos.flatMap((d) => d.items.map((p) => p.productCode).filter(Boolean))),
+    )
 
-    if (prodLookupErr) {
-      return NextResponse.json({ error: prodLookupErr.message }, { status: 500 })
+    const idToMeta = new Map<number, { id: number; unit: string | null; unitWeight: number }>()
+    const codeToMeta = new Map<string, { id: number; unit: string | null; unitWeight: number }>()
+
+    if (allIds.length > 0) {
+      const { data: rowsById, error: idErr } = await adminClient
+        .from("product")
+        .select("id, product_code, unit, unit_weight")
+        .in("id", allIds)
+      if (idErr) return NextResponse.json({ error: idErr.message }, { status: 500 })
+      for (const row of rowsById ?? []) {
+        idToMeta.set(Number(row.id), {
+          id: Number(row.id),
+          unit: (row.unit as string | null) ?? null,
+          unitWeight: Number(row.unit_weight) || 0,
+        })
+      }
     }
 
-    const codeToMeta = new Map<string, { id: number; unit: string | null; unitWeight: number }>()
-    for (const row of productRows ?? []) {
-      codeToMeta.set(String(row.product_code), {
-        id: Number(row.id),
-        unit: (row.unit as string | null) ?? null,
-        unitWeight: Number(row.unit_weight) || 0,
-      })
+    if (allCodes.length > 0) {
+      const { data: rowsByCode, error: codeErr } = await adminClient
+        .from("product")
+        .select("id, product_code, unit, unit_weight")
+        .in("product_code", allCodes)
+      if (codeErr) return NextResponse.json({ error: codeErr.message }, { status: 500 })
+      for (const row of rowsByCode ?? []) {
+        codeToMeta.set(String(row.product_code), {
+          id: Number(row.id),
+          unit: (row.unit as string | null) ?? null,
+          unitWeight: Number(row.unit_weight) || 0,
+        })
+      }
     }
 
     const resolvedDos = normalizedDos.map((d) => ({
       ...d,
       items: d.items.map((p) => {
-        const meta = codeToMeta.get(p.productCode)
-        if (!meta) throw new Error(`Unknown product code: ${p.productCode}`)
+        const meta = (p.productId ? idToMeta.get(p.productId) : undefined) ?? codeToMeta.get(p.productCode)
+        if (!meta) throw new Error(`Unknown product: ${p.productCode || p.productId}`)
         const etc_minutes = computeProductEtcMinutes(meta.unit, meta.unitWeight * p.quantity)
         return { product_id: meta.id, quantity: p.quantity, etc_minutes }
       }),
