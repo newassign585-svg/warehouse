@@ -19,6 +19,7 @@ import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-
 import { TRUCK_TYPES, getTruckTypeSpec, computeProductEtcMinutes, formatEtcMinutes } from "@/lib/truck-types"
 import { UNLOAD_REASONS } from "@/lib/reason-masters"
 import Sidebar from "@/components/sidebar"
+import DoSupervisorNav from "@/components/do-supervisor-nav"
 import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
 interface ProductOption {
@@ -1584,6 +1585,7 @@ export default function CreateLiveDoForm({
             </form>
           </div>
         </div>
+        {isDOSupervisor && <DoSupervisorNav activeTab="create" />}
       </div>
     </div>
   )

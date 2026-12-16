@@ -8,6 +8,7 @@ import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckC
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
+import DoSupervisorNav from "@/components/do-supervisor-nav"
 import { useUser } from "@/lib/user-context"
 import type { Database } from "@/types/loading-table-types"
 
@@ -165,15 +166,17 @@ function SimpleTaskDetailInner() {
   const searchParams = useSearchParams()
   const id = params?.id as string
   const supabase = createClientComponentClient<Database>()
-  const { user, isAdmin, isSpectator, isLoadingSupervisor } = useUser()
+  const { user, isAdmin, isSpectator, isLoadingSupervisor, isDOSupervisor } = useUser()
 
   // back URL: preserve spectator state params (tab, date, shift) if present
   const spectatorParams = searchParams.toString()
-  const backHref = spectatorParams && !isLoadingSupervisor
+  const backHref = spectatorParams && !isLoadingSupervisor && !isDOSupervisor
     ? `/spectator?${spectatorParams}`
-    : isLoadingSupervisor
-      ? "/dashboard?tab=completed"
-      : "/spectator"
+    : isDOSupervisor
+      ? "/dashboard?tab=dos"
+      : isLoadingSupervisor
+        ? "/dashboard?tab=completed"
+        : "/spectator"
   // active nav tab (default to tasks since we're viewing a task)
   const activeTab = (searchParams.get('tab') ?? 'tasks') as string
 
@@ -1378,8 +1381,9 @@ function SimpleTaskDetailInner() {
           </div>
         )}
 
-        {/* ─── Bottom Nav — loading supervisor (matches loading-supervisor-nav) ── */}
+        {/* ─── Bottom Nav — loading supervisor & DO supervisor ── */}
         {isLoadingSupervisor && <LoadingSupervisorNav />}
+        {isDOSupervisor && <DoSupervisorNav />}
       </div>
     </div>
   )
