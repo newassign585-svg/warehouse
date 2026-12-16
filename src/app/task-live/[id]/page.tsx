@@ -656,7 +656,7 @@ function TaskLiveContent() {
                 <div className="space-y-3 lg:col-span-5 lg:sticky lg:top-20">
                 {/* Summary Banner */}
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-                  <div className="bg-purple-50/80 border-b border-purple-100 px-3.5 py-2.5 space-y-1">
+                  <div className={`bg-purple-50/80 px-3.5 py-2.5 space-y-1${loaderNames || boptNames ? " border-b border-purple-100" : ""}`}>
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Truck className="h-4 w-4 text-purple-600" />
@@ -691,23 +691,29 @@ function TaskLiveContent() {
                     </div>
                   </div>
 
-                  {/* Loaders + BOPT */}
-                  <div className="px-3.5 py-2.5 grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-start gap-1.5 min-w-0">
-                      <Users className="h-3.5 w-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <p className="text-[10px] text-gray-400 font-medium">Current Loaders</p>
-                        <p className="font-semibold text-gray-800 truncate">{loaderNames || "—"}</p>
-                      </div>
+                  {/* Loaders + BOPT (only rendered once assigned) */}
+                  {(loaderNames || boptNames) && (
+                    <div className={`px-3.5 py-2.5 grid gap-2 text-xs ${loaderNames && boptNames ? "grid-cols-2" : "grid-cols-1"}`}>
+                      {loaderNames && (
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <Users className="h-3.5 w-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-gray-400 font-medium">Current Loaders</p>
+                            <p className="font-semibold text-gray-800 truncate">{loaderNames}</p>
+                          </div>
+                        </div>
+                      )}
+                      {boptNames && (
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <HardHat className="h-3.5 w-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-gray-400 font-medium">Current BOPT</p>
+                            <p className="font-semibold text-gray-800 truncate">{boptNames}</p>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-start gap-1.5 min-w-0">
-                      <HardHat className="h-3.5 w-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <p className="text-[10px] text-gray-400 font-medium">Current BOPT</p>
-                        <p className="font-semibold text-gray-800 truncate">{boptNames || "—"}</p>
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Claim Unassigned DO OR Unhold OR Handover Team Setup Card */}
@@ -1127,14 +1133,18 @@ function TaskLiveContent() {
                       <span className="text-gray-500 flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-gray-400" /> Supervisor</span>
                       <span className="font-semibold text-gray-900">{task.users?.name || user?.name || "—"}</span>
                     </div>
-                    <div className="py-1.5 flex items-center justify-between gap-4">
-                      <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><Users className="h-3.5 w-3.5 text-gray-400" /> Loaders</span>
-                      <span className="font-semibold text-gray-900 text-right truncate">{loaderNames || "—"}</span>
-                    </div>
-                    <div className="py-1.5 flex items-center justify-between gap-4">
-                      <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><HardHat className="h-3.5 w-3.5 text-gray-400" /> BOPT Operator</span>
-                      <span className="font-semibold text-gray-900 text-right truncate">{boptNames || "—"}</span>
-                    </div>
+                    {loaderNames && (
+                      <div className="py-1.5 flex items-center justify-between gap-4">
+                        <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><Users className="h-3.5 w-3.5 text-gray-400" /> Loaders</span>
+                        <span className="font-semibold text-gray-900 text-right truncate">{loaderNames}</span>
+                      </div>
+                    )}
+                    {boptNames && (
+                      <div className="py-1.5 flex items-center justify-between gap-4">
+                        <span className="text-gray-500 flex items-center gap-1.5 flex-shrink-0"><HardHat className="h-3.5 w-3.5 text-gray-400" /> BOPT Operator</span>
+                        <span className="font-semibold text-gray-900 text-right truncate">{boptNames}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
