@@ -876,7 +876,7 @@ export default function CreateLiveDoForm({
                     </div>
                     <div>
                       <Label htmlFor="vehicleNo" className="text-xs font-medium text-gray-600 mb-1 block">
-                        Vehicle No * (Common for all DOs)
+                        Vehicle No *
                       </Label>
                       <Input
                         id="vehicleNo"
@@ -1014,21 +1014,6 @@ export default function CreateLiveDoForm({
                         </button>
                       </div>
                     </div>
-                  )}
-
-                  {isDOSupervisor && (
-                    <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2.5 py-1.5 flex items-center justify-between gap-2">
-                      <span>
-                        {isUnload
-                          ? "Select the products & quantities to unload. Loading Supervisors select Bay, Loaders, and BOPT when starting."
-                          : "Enter the Physical DO Number inside each DO block. Loading Supervisors select Bay, Loaders, and BOPT when starting."}
-                      </span>
-                      {totalEtcMinutes > 0 && (
-                        <span className="font-bold whitespace-nowrap inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> ETC {formatEtcMinutes(totalEtcMinutes)}
-                        </span>
-                      )}
-                    </p>
                   )}
 
                   {isAdmin && !attachToTaskId && (
@@ -1529,6 +1514,15 @@ export default function CreateLiveDoForm({
                         <span className={`font-bold text-right ${isUnload ? "text-orange-700" : "text-purple-700"}`}>
                           {totalWeightTonnes.toFixed(2)} T
                         </span>
+                        {totalEtcMinutes > 0 && (
+                          <>
+                            <span>Expected Time (ETC):</span>
+                            <span className="font-bold text-gray-900 text-right inline-flex items-center justify-end gap-1">
+                              <Clock className="h-3 w-3 text-purple-600" />
+                              {formatEtcMinutes(totalEtcMinutes)}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
