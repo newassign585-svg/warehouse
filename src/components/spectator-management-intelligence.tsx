@@ -21,6 +21,9 @@ import {
   ArrowLeft,
   ChevronRight,
   ExternalLink,
+  Target,
+  Clock,
+  BarChart3,
 } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -32,7 +35,7 @@ import {
 } from "@/components/ui/dialog"
 import { getCurrentOperationalDate } from "@/lib/utils"
 import { DELAY_REASON_CATEGORIES } from "@/lib/reason-masters"
-import { computeProductEtcMinutes } from "@/lib/truck-types"
+import { computeProductEtcMinutes, getTruckTypeSpec } from "@/lib/truck-types"
 
 interface RawTaskRow {
   id: number
@@ -41,7 +44,12 @@ interface RawTaskRow {
   bay_number: string | null
   status: string | null
   task_type: string | null
+  truck_type?: string | null
+  created_at?: string | null
   invoice_signed: boolean | null
+  invoice_signed_at?: string | null
+  planned_start_time?: string | null
+  planned_end_time?: string | null
   linked_unloaded_tonnes?: number | null
   do_master?: { do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null } | Array<{ do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null }> | null
   users?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
@@ -1075,6 +1083,150 @@ function computeManpowerProductivity(
   }
 }
 
+interface TruckTonnageSlabStat {
+  key: "10T" | "15T" | "20T" | "25T" | "30T"
+  label: string
+  trucksCount: number
+  totalMin: number
+  avgMin: number
+}
+
+const TONNAGE_SLAB_DEFS: ReadonlyArray<{
+  key: "10T" | "15T" | "20T" | "25T" | "30T"
+  label: string
+  match: (capacityT: number) => boolean
+}> = [
+  { key: "10T", label: "10T", match: (c) => c > 0 && c <= 12.5 },
+  { key: "15T", label: "15T", match: (c) => c > 12.5 && c <= 17.5 },
+  { key: "20T", label: "20T", match: (c) => c > 17.5 && c <= 22.5 },
+  { key: "25T", label: "25T", match: (c) => c > 22.5 && c <= 27.5 },
+  { key: "30T", label: "30T", match: (c) => c > 27.5 },
+]
+
+function getTaskLoadingActiveMin(t: RawTaskRow): number {
+  const runsByProduct = new Map<number, number>()
+  for (const r of t.loading_task_product_runs ?? []) {
+    if (r.status !== "closed" || !r.loading_task_product_id || !r.started_at || !r.ended_at) continue
+    const sMs = parseTsMs(r.started_at)
+    const eMs = parseTsMs(r.ended_at)
+    if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+      const pid = Number(r.loading_task_product_id)
+      runsByProduct.set(pid, (runsByProduct.get(pid) ?? 0) + (eMs - sMs) / 60000)
+    }
+  }
+
+  let totalMin = 0
+  let hasTimedProduct = false
+  for (const p of t.loading_task_products ?? []) {
+    const hasRuns = p.id ? runsByProduct.has(Number(p.id)) : false
+    let min = hasRuns ? (runsByProduct.get(Number(p.id)) ?? 0) : 0
+    if (!hasRuns && p.started_at && p.completed_at) {
+      const sMs = parseTsMs(p.started_at)
+      const eMs = parseTsMs(p.completed_at)
+      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+        min = (eMs - sMs) / 60000
+      }
+    }
+    if (min > 0) {
+      hasTimedProduct = true
+      totalMin += min
+    }
+  }
+
+  if (hasTimedProduct) return totalMin
+
+  if (t.planned_start_time && t.planned_end_time) {
+    const sIso = t.planned_start_time.includes("+") || t.planned_start_time.endsWith("Z")
+      ? t.planned_start_time
+      : `${t.planned_start_time}+05:30`
+    const eIso = t.planned_end_time.includes("+") || t.planned_end_time.endsWith("Z")
+      ? t.planned_end_time
+      : `${t.planned_end_time}+05:30`
+    const sMs = new Date(sIso).getTime()
+    const eMs = new Date(eIso).getTime()
+    if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+      return (eMs - sMs) / 60000
+    }
+  }
+  return 0
+}
+
+function getTaskDoCount(t: RawTaskRow): number {
+  const childDos = t.loading_task_dos ?? []
+  if (childDos.length > 0) return childDos.length
+  return 1
+}
+
+function computeOperationalEfficiency(tasks: RawTaskRow[], bayFilter: string) {
+  const filtered =
+    bayFilter === "all"
+      ? tasks
+      : tasks.filter((t) => String(t.bay_number ?? "").trim() === bayFilter)
+
+  // 1. Avg DO Completion Time (created_at -> invoice_signed_at across invoiced DOs)
+  let weightedDoMinSum = 0
+  let invoicedDosCount = 0
+
+  for (const t of filtered) {
+    if (isUnloadingTask(t)) continue
+    if (!t.invoice_signed || !t.invoice_signed_at || !t.created_at) continue
+
+    const createdMs = parseTsMs(t.created_at)
+    const invoicedMs = parseTsMs(t.invoice_signed_at)
+    if (Number.isNaN(createdMs) || Number.isNaN(invoicedMs) || invoicedMs < createdMs) continue
+
+    const durationMin = (invoicedMs - createdMs) / 60000
+    const doCount = getTaskDoCount(t)
+    weightedDoMinSum += durationMin * doCount
+    invoicedDosCount += doCount
+  }
+
+  const avgDoCompletionMin = invoicedDosCount > 0 ? weightedDoMinSum / invoicedDosCount : 0
+
+  // 2. Truck Loading Time grouped by 10T, 15T, 20T, 25T, 30T truck capacity (from truck_type, fallback to loaded weight)
+  const slabTotals = new Map<
+    "10T" | "15T" | "20T" | "25T" | "30T",
+    { trucksCount: number; totalMin: number }
+  >()
+  for (const def of TONNAGE_SLAB_DEFS) {
+    slabTotals.set(def.key, { trucksCount: 0, totalMin: 0 })
+  }
+
+  for (const t of filtered) {
+    if (isUnloadingTask(t) || !isTaskDone(t)) continue
+    const loadingMin = getTaskLoadingActiveMin(t)
+    if (loadingMin <= 0) continue
+
+    const specCapT = getTruckTypeSpec(t.truck_type)?.maxWeightT ?? 0
+    const effectiveT = specCapT > 0 ? specCapT : computeDoneTonnage(t)
+    if (effectiveT <= 0) continue
+
+    const slab = TONNAGE_SLAB_DEFS.find((d) => d.match(effectiveT))
+    if (!slab) continue
+
+    const entry = slabTotals.get(slab.key)!
+    entry.trucksCount += 1
+    entry.totalMin += loadingMin
+  }
+
+  const slabs: TruckTonnageSlabStat[] = TONNAGE_SLAB_DEFS.map((def) => {
+    const entry = slabTotals.get(def.key)!
+    return {
+      key: def.key,
+      label: def.label,
+      trucksCount: entry.trucksCount,
+      totalMin: entry.totalMin,
+      avgMin: entry.trucksCount > 0 ? entry.totalMin / entry.trucksCount : 0,
+    }
+  })
+
+  return {
+    invoicedDosCount,
+    avgDoCompletionMin,
+    slabs,
+  }
+}
+
 function computeBayUtilisation(
   lossData: { totalPlannedEtcMin: number; totalLossMin: number },
   bayFilter: string,
@@ -1384,6 +1536,29 @@ export default function SpectatorManagementIntelligence({
         : null,
     [selectedMemberKey, activeManpowerRole],
   )
+
+  const todayEff = useMemo(
+    () =>
+      computeOperationalEfficiency(
+        allTasks.filter((t) => t.loading_date === date),
+        bayFilter,
+      ),
+    [allTasks, date, bayFilter],
+  )
+
+  const yesterdayEff = useMemo(
+    () =>
+      computeOperationalEfficiency(
+        allTasks.filter((t) => t.loading_date === prevDate),
+        bayFilter,
+      ),
+    [allTasks, prevDate, bayFilter],
+  )
+
+  const doCompletionMinDelta =
+    yesterdayEff.invoicedDosCount > 0 && todayEff.invoicedDosCount > 0
+      ? Math.round(todayEff.avgDoCompletionMin - yesterdayEff.avgDoCompletionMin)
+      : null
 
   const loadedTruckDelta =
     yesterdaySummary.loadedTrucks > 0
@@ -2056,6 +2231,186 @@ export default function SpectatorManagementIntelligence({
                   </strong>
                 </span>
                 <span>SV 70T · BOPT 70T · Loader 35T</span>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Step 7 & 8: Operational Efficiency + Capacity & Improvement Opportunity */}
+      {!(loading && allTasks.length === 0) && (() => {
+        const bayCount = bayFilter === "all" ? 12 : 1
+        const actualDailyT = todaySummary.invoicedDoneT
+        const theoreticalCapacityT = 14 * bayCount * 10
+        const capacityPct =
+          theoreticalCapacityT > 0
+            ? Math.round((actualDailyT / theoreticalCapacityT) * 100)
+            : 0
+        const additionalPotentialT = Math.max(0, theoreticalCapacityT - actualDailyT)
+        const formatTonCompact = (val: number) =>
+          Math.abs(val - Math.round(val)) < 0.05
+            ? Math.round(val).toLocaleString("en-IN")
+            : val.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Step 7: Operational Efficiency — 2 Compact Squares */}
+            <div className="lg:col-span-6 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                  <Target className="h-4 w-4 text-purple-600" />
+                </div>
+                <h2 className="text-sm sm:text-base font-extrabold text-gray-900">
+                  Operational Efficiency
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 flex-1">
+                {/* Square 1: Avg. DO Completion Time */}
+                <div className="sm:col-span-4 rounded-xl border border-gray-100 bg-gray-50/50 p-3.5 flex flex-col items-center justify-center text-center space-y-1">
+                  <div className="h-7 w-7 rounded-full bg-purple-50 border border-purple-100 flex items-center justify-center">
+                    <Clock className="h-3.5 w-3.5 text-purple-600" />
+                  </div>
+                  <p className="text-xl font-black text-gray-900 tabular-nums leading-tight">
+                    {todayEff.invoicedDosCount > 0
+                      ? formatHmDuration(todayEff.avgDoCompletionMin)
+                      : "—"}
+                  </p>
+                  <p className="text-[11px] font-semibold text-gray-600 leading-tight">
+                    Avg. DO Completion Time
+                  </p>
+                  {doCompletionMinDelta !== null ? (
+                    <p
+                      className={`text-[10px] font-bold flex items-center gap-0.5 ${
+                        doCompletionMinDelta <= 0 ? "text-emerald-600" : "text-rose-600"
+                      }`}
+                    >
+                      {doCompletionMinDelta <= 0 ? (
+                        <ArrowDown className="h-3 w-3" />
+                      ) : (
+                        <ArrowUp className="h-3 w-3" />
+                      )}
+                      <span>
+                        {doCompletionMinDelta > 0 ? "+" : ""}
+                        {doCompletionMinDelta} min
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-gray-400">
+                      {todayEff.invoicedDosCount} DO{todayEff.invoicedDosCount === 1 ? "" : "s"} invoiced
+                    </p>
+                  )}
+                </div>
+
+                {/* Square 2: Truck Loading Time by Tonnage Type (10, 15, 20, 25, 30) */}
+                <div className="sm:col-span-8 rounded-xl border border-gray-100 bg-gray-50/50 p-3.5 flex flex-col justify-between space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <div className="h-6 w-6 rounded-full bg-purple-50 border border-purple-100 flex items-center justify-center">
+                        <Truck className="h-3 w-3 text-purple-600" />
+                      </div>
+                      <p className="text-xs font-bold text-gray-700">Avg. Truck Loading Time</p>
+                    </div>
+                    <span className="text-[10px] font-semibold text-gray-400">By Tonnage</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {todayEff.slabs.map((slab) => (
+                      <div
+                        key={slab.key}
+                        className="rounded-lg bg-white border border-gray-100 px-1.5 py-2 text-center shadow-2xs"
+                        title={`${slab.label} trucks (${slab.trucksCount}) · Total active loading: ${formatLossDur(slab.totalMin)}`}
+                      >
+                        <span className="inline-block text-[10px] font-extrabold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded-full">
+                          {slab.label}
+                        </span>
+                        <p className="text-xs font-black text-gray-900 tabular-nums mt-1 whitespace-nowrap">
+                          {slab.trucksCount > 0 ? formatHmDuration(slab.avgMin) : "—"}
+                        </p>
+                        <p className="text-[9px] text-gray-400 mt-0.5">
+                          {slab.trucksCount} truck{slab.trucksCount === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Step 8: Capacity & Improvement Opportunity */}
+            <div className="lg:col-span-6 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                    <BarChart3 className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-gray-900">
+                    Capacity &amp; Improvement Opportunity
+                  </h2>
+                </div>
+                <span className="text-[10px] font-semibold text-gray-400">
+                  14 × {bayCount} {bayCount === 1 ? "bay" : "bays"} × 10 T
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-12 items-center gap-3 flex-1">
+                <div className="sm:col-span-3 space-y-1">
+                  <p className="text-[11px] font-semibold text-gray-500 leading-tight">
+                    Actual
+                    <br />
+                    Daily Dispatched
+                  </p>
+                  <p className="text-xl font-black text-gray-900 tabular-nums">
+                    {formatTonCompact(actualDailyT)} T
+                  </p>
+                </div>
+
+                <div className="sm:col-span-3 space-y-1">
+                  <p className="text-[11px] font-semibold text-gray-500 leading-tight">
+                    Theoretical
+                    <br />
+                    Capacity
+                  </p>
+                  <p className="text-xl font-black text-gray-900 tabular-nums">
+                    {formatTonCompact(theoreticalCapacityT)} T
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2 flex flex-col items-start sm:items-center space-y-1.5">
+                  <p className="text-[11px] font-semibold text-gray-500 text-left sm:text-center leading-tight">
+                    Capacity
+                    <br />
+                    Utilisation
+                  </p>
+                  <span
+                    className={`inline-flex items-center justify-center px-3 py-1 rounded-xl text-base font-black tabular-nums ${
+                      capacityPct >= 80
+                        ? "bg-emerald-100 text-emerald-700"
+                        : capacityPct >= 50
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-rose-100 text-rose-700"
+                    }`}
+                  >
+                    {capacityPct}%
+                  </span>
+                </div>
+
+                <div className="col-span-2 sm:col-span-4 rounded-xl bg-purple-50/70 border border-purple-200 px-3.5 py-3 flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-full bg-white border border-purple-200 flex items-center justify-center flex-shrink-0">
+                    <Target className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-purple-900 leading-tight">
+                      Additional Dispatch Potential
+                    </p>
+                    <p className="text-lg font-black text-gray-900 tabular-nums leading-tight mt-0.5">
+                      {formatTonCompact(additionalPotentialT)} T / day
+                    </p>
+                    <p className="text-[10px] text-purple-700 leading-tight">
+                      (Theoretical − Dispatched)
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
