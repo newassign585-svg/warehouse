@@ -24,6 +24,8 @@ import {
   Target,
   Clock,
   BarChart3,
+  Gauge,
+  TrendingUp,
 } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
@@ -118,14 +120,24 @@ interface RawTaskRow {
   }> | null
 }
 
-function getPreviousDate(dateStr: string): string {
+function shiftDate(dateStr: string, deltaDays: number): string {
   const [y, m, d] = dateStr.split("-").map(Number)
   const dt = new Date(y, (m || 1) - 1, d || 1)
-  dt.setDate(dt.getDate() - 1)
+  dt.setDate(dt.getDate() + deltaDays)
   const yy = dt.getFullYear()
   const mm = String(dt.getMonth() + 1).padStart(2, "0")
   const dd = String(dt.getDate()).padStart(2, "0")
   return `${yy}-${mm}-${dd}`
+}
+
+function getPreviousDate(dateStr: string): string {
+  return shiftDate(dateStr, -1)
+}
+
+function formatShortDayLabel(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number)
+  const dt = new Date(y, (m || 1) - 1, d || 1)
+  return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
 }
 
 function formatHeaderDateLabel(dateStr: string, todayStr: string): string {
@@ -198,6 +210,7 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
   let loadingDoneT = 0
   let unloadingDoneT = 0
   let invoicedDoneT = 0
+  let totalActiveHrs = 0
 
   for (const t of filtered) {
     const vKey = getNormalizedVehicleKey(t)
@@ -223,6 +236,46 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
       unloadedVehicles.add(vKey)
       unloadingDoneT += computeDoneTonnage(t)
     }
+    if (done) {
+      const closedRuns = (t.loading_task_product_runs ?? []).filter(
+        (r) => r.status === "closed" && r.started_at && r.ended_at,
+      )
+      if (closedRuns.length > 0) {
+        for (const r of closedRuns) {
+          const sMs = parseTsMs(r.started_at)
+          const eMs = parseTsMs(r.ended_at)
+          if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+            totalActiveHrs += (eMs - sMs) / 3600000
+          }
+        }
+      } else {
+        let prodHrs = 0
+        for (const p of t.loading_task_products ?? []) {
+          if (p.started_at && p.completed_at) {
+            const sMs = parseTsMs(p.started_at)
+            const eMs = parseTsMs(p.completed_at)
+            if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+              prodHrs += (eMs - sMs) / 3600000
+            }
+          }
+        }
+        if (prodHrs > 0) {
+          totalActiveHrs += prodHrs
+        } else if (t.planned_start_time && t.planned_end_time) {
+          const sIso = t.planned_start_time.includes("+") || t.planned_start_time.endsWith("Z")
+            ? t.planned_start_time
+            : `${t.planned_start_time}+05:30`
+          const eIso = t.planned_end_time.includes("+") || t.planned_end_time.endsWith("Z")
+            ? t.planned_end_time
+            : `${t.planned_end_time}+05:30`
+          const sMs = new Date(sIso).getTime()
+          const eMs = new Date(eIso).getTime()
+          if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+            totalActiveHrs += (eMs - sMs) / 3600000
+          }
+        }
+      }
+    }
   }
 
   const totalTrucks = totalVehicles.size
@@ -230,6 +283,7 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
   const invoicedTrucks = invoicedVehicles.size
   const unloadedTrucks = unloadedVehicles.size
   const totalTonnage = loadingDoneT + unloadingDoneT
+  const throughputTph = totalActiveHrs > 0 ? totalTonnage / totalActiveHrs : 0
 
   return {
     totalTrucks,
@@ -240,6 +294,8 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
     unloadingDoneT,
     invoicedDoneT,
     totalTonnage,
+    totalActiveHrs,
+    throughputTph,
     loadedPct: totalTrucks > 0 ? Math.round((loadedTrucks / totalTrucks) * 100) : 0,
     invoicedPct: totalTrucks > 0 ? Math.round((invoicedTrucks / totalTrucks) * 100) : 0,
     unloadedPct: totalTrucks > 0 ? Math.round((unloadedTrucks / totalTrucks) * 100) : 0,
@@ -485,8 +541,8 @@ function LossDonutChart({
   activeKey: string | null
   onHoverKey: (key: string | null) => void
 }) {
-  const size = 176
-  const strokeWidth = 26
+  const size = 154
+  const strokeWidth = 22
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
   const nonZero = useMemo(
@@ -1249,11 +1305,357 @@ function computeBayUtilisation(
   }
 }
 
+type ThroughputTrendMode = "tph" | "tday"
+
+interface ThroughputPoint {
+  key: string
+  label: string
+  value: number
+  tonnage: number
+  hrs: number
+  sublabel: string
+}
+
+const TREND_SLOTS: ReadonlyArray<{ label: string; startH: number; endH: number }> = [
+  { label: "06-08", startH: 6, endH: 8 },
+  { label: "08-10", startH: 8, endH: 10 },
+  { label: "10-12", startH: 10, endH: 12 },
+  { label: "12-14", startH: 12, endH: 14 },
+  { label: "14-16", startH: 14, endH: 16 },
+  { label: "16-18", startH: 16, endH: 18 },
+  { label: "18-20", startH: 18, endH: 20 },
+  { label: "20-22", startH: 20, endH: 22 },
+]
+
+function getISTHourFromIso(iso: string | null | undefined): number | null {
+  if (!iso) return null
+  const ms = parseTsMs(iso)
+  if (Number.isNaN(ms)) return null
+  const h = Number(
+    new Date(ms).toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      hour12: false,
+    }),
+  )
+  return Number.isFinite(h) ? h : null
+}
+
+function getSlotIndexForHour(hour: number | null): number {
+  if (hour === null) return -1
+  const idx = TREND_SLOTS.findIndex((s) => hour >= s.startH && hour < s.endH)
+  if (idx >= 0) return idx
+  if (hour >= 22 || hour < 6) return TREND_SLOTS.length - 1
+  return -1
+}
+
+function computeThroughputTrend(
+  allTasks: RawTaskRow[],
+  targetDate: string,
+  bayFilter: string,
+) {
+  const filtered =
+    bayFilter === "all"
+      ? allTasks
+      : allTasks.filter((t) => String(t.bay_number ?? "").trim() === bayFilter)
+
+  const slotAccum = TREND_SLOTS.map((s) => ({
+    label: s.label,
+    tonnage: 0,
+    hrs: 0,
+  }))
+
+  for (const t of filtered) {
+    const uwMap = new Map<number, number>()
+    for (const lp of t.loading_task_products ?? []) {
+      const prod = Array.isArray(lp.product) ? lp.product[0] : lp.product
+      const pid = Number(lp.product_id ?? prod?.id)
+      if (pid) uwMap.set(pid, Number(prod?.unit_weight) || 0)
+    }
+
+    const closedRuns = (t.loading_task_product_runs ?? []).filter(
+      (r) => r.status === "closed" && r.started_at && r.ended_at && (Number(r.quantity_loaded) || 0) > 0,
+    )
+
+    if (closedRuns.length > 0) {
+      for (const r of closedRuns) {
+        const matchesDate = r.operational_date
+          ? String(r.operational_date) === targetDate
+          : t.loading_date === targetDate
+        if (!matchesDate) continue
+        const sMs = parseTsMs(r.started_at)
+        const eMs = parseTsMs(r.ended_at)
+        if (Number.isNaN(sMs) || Number.isNaN(eMs) || eMs <= sMs) continue
+        const idx = getSlotIndexForHour(getISTHourFromIso(r.ended_at))
+        if (idx < 0) continue
+        const uw = uwMap.get(Number(r.product_id)) ?? 0
+        slotAccum[idx].tonnage += ((Number(r.quantity_loaded) || 0) * uw) / 1000
+        slotAccum[idx].hrs += (eMs - sMs) / 3600000
+      }
+      continue
+    }
+
+    if (t.loading_date !== targetDate || !isTaskDone(t)) continue
+    const timedProds = (t.loading_task_products ?? []).filter((p) => p.started_at && p.completed_at)
+    if (timedProds.length > 0) {
+      for (const p of timedProds) {
+        const prod = Array.isArray(p.product) ? p.product[0] : p.product
+        const sMs = parseTsMs(p.started_at)
+        const eMs = parseTsMs(p.completed_at)
+        if (Number.isNaN(sMs) || Number.isNaN(eMs) || eMs <= sMs) continue
+        const idx = getSlotIndexForHour(getISTHourFromIso(p.completed_at))
+        if (idx < 0) continue
+        const qty = Number(p.actual_quantity ?? p.planned_quantity) || 0
+        slotAccum[idx].tonnage += (qty * (Number(prod?.unit_weight) || 0)) / 1000
+        slotAccum[idx].hrs += (eMs - sMs) / 3600000
+      }
+    } else if (t.planned_end_time) {
+      const endIso = t.planned_end_time.includes("+") || t.planned_end_time.endsWith("Z")
+        ? t.planned_end_time
+        : `${t.planned_end_time}+05:30`
+      const startIso = t.planned_start_time
+        ? (t.planned_start_time.includes("+") || t.planned_start_time.endsWith("Z")
+            ? t.planned_start_time
+            : `${t.planned_start_time}+05:30`)
+        : null
+      const h = getISTHourFromIso(endIso)
+      const idx = getSlotIndexForHour(h)
+      if (idx >= 0) {
+        const ton = computeDoneTonnage(t)
+        let hrs = 0
+        if (startIso) {
+          const sMs = new Date(startIso).getTime()
+          const eMs = new Date(endIso).getTime()
+          if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) hrs = (eMs - sMs) / 3600000
+        }
+        slotAccum[idx].tonnage += ton
+        slotAccum[idx].hrs += hrs > 0 ? hrs : 1
+      }
+    }
+  }
+
+  const hourlyPoints: ThroughputPoint[] = slotAccum.map((s) => {
+    const tph = s.hrs > 0 ? s.tonnage / s.hrs : 0
+    return {
+      key: s.label,
+      label: s.label,
+      value: Math.round(tph * 10) / 10,
+      tonnage: s.tonnage,
+      hrs: s.hrs,
+      sublabel: `${s.tonnage.toFixed(1)} T · ${s.hrs.toFixed(1)} hrs`,
+    }
+  })
+
+  const dailyPoints: ThroughputPoint[] = []
+  for (let offset = -6; offset <= 0; offset++) {
+    const dayStr = shiftDate(targetDate, offset)
+    let dayTon = 0
+    let dayTrucks = 0
+    for (const t of filtered) {
+      if (t.loading_date !== dayStr || !isTaskDone(t)) continue
+      dayTon += computeDoneTonnage(t)
+      dayTrucks += 1
+    }
+    dailyPoints.push({
+      key: dayStr,
+      label: formatShortDayLabel(dayStr),
+      value: Math.round(dayTon * 10) / 10,
+      tonnage: dayTon,
+      hrs: dayTrucks,
+      sublabel: `${dayTrucks} task${dayTrucks === 1 ? "" : "s"}`,
+    })
+  }
+
+  return { hourlyPoints, dailyPoints }
+}
+
+function ThroughputTrendChart({
+  points,
+  unitSuffix,
+}: {
+  points: ThroughputPoint[]
+  unitSuffix: "T/hr" | "T"
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+
+  const width = 340
+  const height = 152
+  const padL = 32
+  const padR = 12
+  const padT = 26
+  const padB = 24
+  const plotW = width - padL - padR
+  const plotH = height - padT - padB
+
+  const rawMax = Math.max(...points.map((p) => p.value), 0)
+  const yMax = rawMax > 0 ? Math.ceil((rawMax * 1.2) / 10) * 10 : 80
+  const yTicks = [0, Math.round(yMax * 0.33), Math.round(yMax * 0.66), yMax]
+
+  let peakIdx = -1
+  let peakVal = 0
+  points.forEach((p, idx) => {
+    if (p.value > peakVal) {
+      peakVal = p.value
+      peakIdx = idx
+    }
+  })
+
+  const coords = points.map((p, idx) => {
+    const x = points.length > 1 ? padL + (idx / (points.length - 1)) * plotW : padL + plotW / 2
+    const y = padT + plotH - (yMax > 0 ? (p.value / yMax) * plotH : 0)
+    return { x, y, point: p }
+  })
+
+  const linePath = coords
+    .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+    .join(" ")
+  const areaPath =
+    coords.length > 0
+      ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+      : ""
+
+  const highlightIdx = hoverIdx !== null ? hoverIdx : peakIdx
+  const highlightCoord = highlightIdx >= 0 ? coords[highlightIdx] : null
+
+  return (
+    <div className="relative w-full">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-auto overflow-visible select-none"
+        role="img"
+        aria-label="Throughput trend chart"
+      >
+        <defs>
+          <linearGradient id="throughputAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#9333ea" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#9333ea" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+
+        {yTicks.map((tick) => {
+          const y = padT + plotH - (yMax > 0 ? (tick / yMax) * plotH : 0)
+          return (
+            <g key={tick}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={width - padR}
+                y2={y}
+                stroke="#f3f4f6"
+                strokeWidth="1"
+              />
+              <text
+                x={padL - 5}
+                y={y + 3}
+                textAnchor="end"
+                fontSize="9"
+                fontWeight="600"
+                fill="#9ca3af"
+              >
+                {tick}
+              </text>
+            </g>
+          )
+        })}
+
+        {areaPath && <path d={areaPath} fill="url(#throughputAreaGrad)" />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#9333ea"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {coords.map((c, idx) => {
+          const isHighlight = idx === highlightIdx && c.point.value > 0
+          return (
+            <g key={c.point.key}>
+              <circle
+                cx={c.x}
+                cy={c.y}
+                r={isHighlight ? 4.5 : 3}
+                fill={isHighlight ? "#7e22ce" : "#9333ea"}
+                stroke="#ffffff"
+                strokeWidth="1.5"
+                className="cursor-pointer transition-all"
+                onMouseEnter={() => setHoverIdx(idx)}
+                onMouseLeave={() => setHoverIdx(null)}
+                onClick={() => setHoverIdx((prev) => (prev === idx ? null : idx))}
+              />
+              <text
+                x={c.x}
+                y={height - 6}
+                textAnchor="middle"
+                fontSize="8.5"
+                fontWeight={isHighlight ? "700" : "600"}
+                fill={isHighlight ? "#6b21a8" : "#9ca3af"}
+              >
+                {c.point.label}
+              </text>
+            </g>
+          )
+        })}
+
+        {highlightCoord && highlightCoord.point.value > 0 && (() => {
+          const label = `${highlightCoord.point.value.toFixed(1)} ${unitSuffix}`
+          const boxW = Math.max(54, label.length * 5.6 + 12)
+          const clampedX = Math.max(padL + boxW / 2, Math.min(width - padR - boxW / 2, highlightCoord.x))
+          const boxY = Math.max(2, highlightCoord.y - 24)
+          return (
+            <g className="pointer-events-none">
+              <rect
+                x={clampedX - boxW / 2}
+                y={boxY}
+                width={boxW}
+                height={17}
+                rx={6}
+                fill="#7e22ce"
+              />
+              <text
+                x={clampedX}
+                y={boxY + 11.5}
+                textAnchor="middle"
+                fontSize="8.5"
+                fontWeight="800"
+                fill="#ffffff"
+              >
+                {label}
+              </text>
+            </g>
+          )
+        })()}
+      </svg>
+
+      {hoverIdx !== null && coords[hoverIdx] ? (
+        <p className="text-[11px] text-center text-purple-800 font-semibold mt-1">
+          {coords[hoverIdx].point.label}: {coords[hoverIdx].point.value.toFixed(1)} {unitSuffix} ·{" "}
+          {coords[hoverIdx].point.sublabel}
+        </p>
+      ) : peakVal <= 0 ? (
+        <p className="text-[11px] text-center text-gray-400 mt-1">
+          No active interval throughput data for this view.
+        </p>
+      ) : (
+        <p className="text-[11px] text-center text-gray-500 mt-1">
+          Peak {unitSuffix === "T/hr" ? "window" : "day"}:{" "}
+          <strong className="text-purple-700">
+            {coords[peakIdx].point.label} ({peakVal.toFixed(1)} {unitSuffix})
+          </strong>
+        </p>
+      )}
+    </div>
+  )
+}
+
 function BayUtilisationGauge({ pct }: { pct: number }) {
   const clamped = Math.max(0, Math.min(100, pct))
-  const width = 180
-  const height = 104
-  const strokeWidth = 22
+  const width = 154
+  const height = 90
+  const strokeWidth = 19
   const r = (width - strokeWidth) / 2
   const cx = width / 2
   const cy = height - 10
@@ -1373,11 +1775,13 @@ export default function SpectatorManagementIntelligence({
   const supabase = useMemo(() => createClientComponentClient(), [])
   const todayStr = getCurrentOperationalDate()
   const prevDate = useMemo(() => getPreviousDate(date), [date])
+  const sevenDaysAgo = useMemo(() => shiftDate(date, -6), [date])
 
   const [allTasks, setAllTasks] = useState<RawTaskRow[]>([])
   const [roster, setRoster] = useState<ManpowerRoster>({ supervisors: [], loaders: [], bopts: [] })
   const [bayFilter, setBayFilter] = useState<string>("all")
   const [activeLossCategory, setActiveLossCategory] = useState<string | null>(null)
+  const [trendMode, setTrendMode] = useState<ThroughputTrendMode>("tph")
   const [showAllReasonsModal, setShowAllReasonsModal] = useState<boolean>(false)
   const [showAllProductsModal, setShowAllProductsModal] = useState<boolean>(false)
   const [showAllManpowerModal, setShowAllManpowerModal] = useState<boolean>(false)
@@ -1390,7 +1794,7 @@ export default function SpectatorManagementIntelligence({
     try {
       const [tasksRes, optionsRes] = await Promise.all([
         fetch(
-          `/api/do-tasks?dateFrom=${encodeURIComponent(prevDate)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
+          `/api/do-tasks?dateFrom=${encodeURIComponent(sevenDaysAgo)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
           { cache: "no-store" },
         ),
         fetch("/api/do-tasks/options", { cache: "no-store" }),
@@ -1421,7 +1825,7 @@ export default function SpectatorManagementIntelligence({
     } finally {
       setLoading(false)
     }
-  }, [date, prevDate])
+  }, [date, sevenDaysAgo])
 
   useEffect(() => {
     setLoading(true)
@@ -1580,6 +1984,19 @@ export default function SpectatorManagementIntelligence({
     yesterdaySummary.unloadedTrucks > 0
       ? todaySummary.unloadedTrucks - yesterdaySummary.unloadedTrucks
       : null
+  const throughputDeltaPct =
+    yesterdaySummary.throughputTph > 0
+      ? Math.round(
+          ((todaySummary.throughputTph - yesterdaySummary.throughputTph) /
+            yesterdaySummary.throughputTph) *
+            100,
+        )
+      : null
+
+  const throughputTrend = useMemo(
+    () => computeThroughputTrend(allTasks, date, bayFilter),
+    [allTasks, date, bayFilter],
+  )
 
   return (
     <div className="space-y-4">
@@ -1653,15 +2070,15 @@ export default function SpectatorManagementIntelligence({
         </div>
       </div>
 
-      {/* Step 1: Top 4 KPI Cards */}
+      {/* Step 1: Top 5 KPI Cards (Loaded Trucks, Total Tonnage, Invoices, Unloading Trucks, Throughput) */}
       {loading && allTasks.length === 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          {[1, 2, 3, 4].map((i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+          {[1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="h-28 rounded-2xl bg-white border border-gray-100 animate-pulse" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {/* 1. Loaded Trucks */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -1781,13 +2198,38 @@ export default function SpectatorManagementIntelligence({
             </div>
             <ProgressRing pct={todaySummary.unloadedPct} color="#ea580c" />
           </div>
+
+          {/* 5. Throughput (T/hr) */}
+          <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-11 w-11 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
+                <Gauge className="h-5 w-5 text-emerald-600" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-semibold text-gray-500 truncate">Throughput</p>
+                <p className="text-2xl font-black text-gray-900 leading-tight tabular-nums">
+                  {todaySummary.throughputTph > 0 ? todaySummary.throughputTph.toFixed(1) : "0.0"}
+                  <span className="text-sm font-bold text-gray-700 ml-1">T/hr</span>
+                </p>
+                <DeltaLine
+                  diff={throughputDeltaPct}
+                  unitLabel={`${throughputDeltaPct ?? 0}%`}
+                  fallbackText={
+                    todaySummary.totalActiveHrs > 0
+                      ? `${todaySummary.totalActiveHrs.toFixed(1)} running hrs`
+                      : "Active running T/hr"
+                  }
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Step 2 & 3: Loss Tree – Loading Time Loss + Bay Utilisation */}
+      {/* Step 2, 3 & 9: Loss Tree – Loading Time Loss + Bay Utilisation + Throughput Trend */}
       {!(loading && allTasks.length === 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1.15fr] gap-4">
+          <div className="bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
@@ -1918,7 +2360,7 @@ export default function SpectatorManagementIntelligence({
           </div>
 
           {/* Step 3: Bay Utilisation */}
-          <div className="lg:col-span-5 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
+          <div className="bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
@@ -1935,7 +2377,7 @@ export default function SpectatorManagementIntelligence({
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-5">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex flex-col items-center gap-1.5">
                 <BayUtilisationGauge pct={bayUtil.utilisationPct} />
                 {bayUtilPpDelta !== null ? (
@@ -1961,28 +2403,28 @@ export default function SpectatorManagementIntelligence({
                 )}
               </div>
 
-              <div className="flex-1 w-full space-y-2.5 text-xs sm:text-sm">
+              <div className="flex-1 w-full space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2 py-1 border-b border-gray-50">
                   <span className="text-gray-600 font-medium">Productive Time</span>
-                  <span className="font-extrabold text-gray-900 tabular-nums">
+                  <span className="font-extrabold text-gray-900 tabular-nums whitespace-nowrap">
                     {formatHrs(bayUtil.productiveMin)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 py-1 border-b border-gray-50">
                   <span className="text-gray-600 font-medium">Loss Time</span>
-                  <span className="font-extrabold text-purple-700 tabular-nums">
+                  <span className="font-extrabold text-purple-700 tabular-nums whitespace-nowrap">
                     {formatHrs(bayUtil.lossMin)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 py-1 border-b border-gray-50">
                   <span className="text-gray-600 font-medium">Idle Time</span>
-                  <span className="font-extrabold text-gray-700 tabular-nums">
+                  <span className="font-extrabold text-gray-700 tabular-nums whitespace-nowrap">
                     {formatHrs(bayUtil.idleMin)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="text-gray-900 font-semibold">Available Time</span>
-                  <span className="font-black text-gray-900 tabular-nums">
+                  <span className="font-black text-gray-900 tabular-nums whitespace-nowrap">
                     {formatHrs(bayUtil.availableMin)}
                   </span>
                 </div>
@@ -1993,6 +2435,55 @@ export default function SpectatorManagementIntelligence({
               <span>Idle = Available − (Productive + Loss)</span>
               <span>Excludes Hold &amp; Transfer</span>
             </div>
+          </div>
+
+          {/* Step 9: Throughput Trend (T/hr 2-hour windows | T/day 7-day trend) */}
+          <div className="lg:col-span-2 xl:col-span-1 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                  <TrendingUp className="h-4 w-4 text-purple-600" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
+                    Throughput Trend
+                  </h2>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    {trendMode === "tph" ? "2-hourly rate (T/hr)" : "7-day tonnage (T/day)"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center bg-gray-100 p-0.5 rounded-full flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTrendMode("tph")}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                    trendMode === "tph"
+                      ? "bg-purple-600 text-white shadow-xs"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  T/hr
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTrendMode("tday")}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                    trendMode === "tday"
+                      ? "bg-purple-600 text-white shadow-xs"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  T/day
+                </button>
+              </div>
+            </div>
+
+            <ThroughputTrendChart
+              points={trendMode === "tph" ? throughputTrend.hourlyPoints : throughputTrend.dailyPoints}
+              unitSuffix={trendMode === "tph" ? "T/hr" : "T"}
+            />
           </div>
         </div>
       )}
