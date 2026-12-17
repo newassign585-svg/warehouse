@@ -1478,9 +1478,9 @@ export default function DispatchDashboard() {
   const yesterdayBucket = weekData.length >= 2 ? weekData[weekData.length - 2] : undefined
 
   const desktopView = (
-    <div className="hidden xl:flex xl:flex-col h-full gap-3 p-3.5 min-h-0">
+    <div className={`hidden xl:flex xl:flex-col h-full min-h-0 ${desktopMode === "intelligence" ? "gap-2 p-2.5 overflow-hidden" : "gap-3 p-3.5"}`}>
       {desktopMode === "intelligence" ? (
-        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <SpectatorManagementIntelligence date={date} onDateChange={setDate} />
         </div>
       ) : loading ? (
