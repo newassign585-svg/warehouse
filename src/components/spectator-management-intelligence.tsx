@@ -824,10 +824,13 @@ interface ManpowerRoleRow {
   members: ManpowerMemberStat[]
 }
 
-const ROLE_TARGETS: Record<ManpowerRoleKey, { label: string; shortLabel: string; targetT: number }> = {
-  supervisors: { label: "Supervisors", shortLabel: "Supervisor", targetT: 70 },
-  loaders: { label: "Loaders", shortLabel: "Loader", targetT: 35 },
-  bopts: { label: "BOPT Operators", shortLabel: "BOPT", targetT: 70 },
+const ROLE_TARGETS: Record<
+  ManpowerRoleKey,
+  { label: string; shortLabel: string; targetT: number; fixedHeadcount: number }
+> = {
+  supervisors: { label: "Supervisors", shortLabel: "Supervisor", targetT: 70, fixedHeadcount: 20 },
+  loaders: { label: "Loaders", shortLabel: "Loader", targetT: 35, fixedHeadcount: 48 },
+  bopts: { label: "BOPT Operators", shortLabel: "BOPT", targetT: 70, fixedHeadcount: 20 },
 }
 
 function parseTeamRemarkList(remark: string | null | undefined, key: "Loaders" | "BOPT"): string[] {
@@ -855,7 +858,6 @@ function computeManpowerProductivity(
   tasks: RawTaskRow[],
   targetDate: string,
   bayFilter: string,
-  roster: ManpowerRoster,
 ) {
   const filteredTasks =
     bayFilter === "all"
@@ -885,28 +887,6 @@ function computeManpowerProductivity(
     loaders: new Map(),
     bopts: new Map(),
   }
-
-  const seedRoster = (role: ManpowerRoleKey, list: ManpowerRosterMember[]) => {
-    for (const m of list) {
-      const cleanName = m.name.trim()
-      if (!cleanName) continue
-      const key = `name:${cleanName.toLowerCase()}`
-      nameToCanonicalKey[role].set(cleanName.toLowerCase(), key)
-      if (m.id) idToCanonicalKey[role].set(m.id, key)
-      if (bayFilter === "all" && !accums[role].has(key)) {
-        accums[role].set(key, {
-          name: cleanName,
-          loadingT: 0,
-          unloadingT: 0,
-          taskMap: new Map(),
-        })
-      }
-    }
-  }
-
-  seedRoster("supervisors", roster.supervisors)
-  seedRoster("loaders", roster.loaders)
-  seedRoster("bopts", roster.bopts)
 
   const creditMember = (
     role: ManpowerRoleKey,
@@ -1131,7 +1111,7 @@ function computeManpowerProductivity(
       .sort((a, b) => b.totalT - a.totalT || a.name.localeCompare(b.name))
 
     const activeContributors = members.filter((m) => m.totalT > 0).length
-    const headcount = bayFilter === "all" ? members.length : activeContributors
+    const headcount = bayFilter === "all" ? meta.fixedHeadcount : activeContributors
     const expectedT = headcount * meta.targetT
     const actualT = members.reduce((s, m) => s + m.totalT, 0)
     const pct = expectedT > 0 ? Math.round((actualT / expectedT) * 100) : 0
@@ -1805,7 +1785,6 @@ export default function SpectatorManagementIntelligence({
   const sevenDaysAgo = useMemo(() => shiftDate(date, -6), [date])
 
   const [allTasks, setAllTasks] = useState<RawTaskRow[]>([])
-  const [roster, setRoster] = useState<ManpowerRoster>({ supervisors: [], loaders: [], bopts: [] })
   const [bayFilter, setBayFilter] = useState<string>("all")
   const [activeLossCategory, setActiveLossCategory] = useState<string | null>(null)
   const [trendMode, setTrendMode] = useState<ThroughputTrendMode>("tph")
@@ -1819,25 +1798,14 @@ export default function SpectatorManagementIntelligence({
 
   const fetchIntelligence = useCallback(async () => {
     try {
-      const [tasksRes, optionsRes] = await Promise.all([
-        fetch(
-          `/api/do-tasks?dateFrom=${encodeURIComponent(sevenDaysAgo)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
-          { cache: "no-store" },
-        ),
-        fetch("/api/do-tasks/options", { cache: "no-store" }),
-      ])
+      const tasksRes = await fetch(
+        `/api/do-tasks?dateFrom=${encodeURIComponent(sevenDaysAgo)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
+        { cache: "no-store" },
+      )
 
       if (tasksRes.ok) {
         const json = await tasksRes.json()
         setAllTasks((json.tasks as RawTaskRow[]) ?? [])
-      }
-      if (optionsRes.ok) {
-        const opt = await optionsRes.json()
-        setRoster({
-          supervisors: (opt.supervisors as ManpowerRosterMember[]) ?? [],
-          loaders: (opt.loaders as ManpowerRosterMember[]) ?? [],
-          bopts: (opt.bopts as ManpowerRosterMember[]) ?? [],
-        })
       }
       setLastUpdated(
         new Date().toLocaleTimeString("en-IN", {
@@ -1951,8 +1919,8 @@ export default function SpectatorManagementIntelligence({
   )
 
   const manpowerSummary = useMemo(
-    () => computeManpowerProductivity(allTasks, date, bayFilter, roster),
-    [allTasks, date, bayFilter, roster],
+    () => computeManpowerProductivity(allTasks, date, bayFilter),
+    [allTasks, date, bayFilter],
   )
 
   const activeManpowerRole = useMemo(
