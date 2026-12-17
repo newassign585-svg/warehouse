@@ -1340,14 +1340,16 @@ interface ThroughputPoint {
 }
 
 const TREND_SLOTS: ReadonlyArray<{ label: string; startH: number; endH: number }> = [
-  { label: "06-08", startH: 6, endH: 8 },
-  { label: "08-10", startH: 8, endH: 10 },
-  { label: "10-12", startH: 10, endH: 12 },
-  { label: "12-14", startH: 12, endH: 14 },
-  { label: "14-16", startH: 14, endH: 16 },
-  { label: "16-18", startH: 16, endH: 18 },
-  { label: "18-20", startH: 18, endH: 20 },
-  { label: "20-22", startH: 20, endH: 22 },
+  { label: "07-09", startH: 7, endH: 9 },
+  { label: "09-11", startH: 9, endH: 11 },
+  { label: "11-13", startH: 11, endH: 13 },
+  { label: "13-15", startH: 13, endH: 15 },
+  { label: "15-17", startH: 15, endH: 17 },
+  { label: "17-19", startH: 17, endH: 19 },
+  { label: "19-21", startH: 19, endH: 21 },
+  { label: "21-23", startH: 21, endH: 23 },
+  { label: "23-01", startH: 23, endH: 25 },
+  { label: "01-03", startH: 25, endH: 27 },
 ]
 
 function getISTHourFromIso(iso: string | null | undefined): number | null {
@@ -1366,9 +1368,11 @@ function getISTHourFromIso(iso: string | null | undefined): number | null {
 
 function getSlotIndexForHour(hour: number | null): number {
   if (hour === null) return -1
-  const idx = TREND_SLOTS.findIndex((s) => hour >= s.startH && hour < s.endH)
+  // Operational day runs 07:00 AM through 03:00 AM next day (hours 0..2 map to 24..26)
+  const normHour = hour < 7 ? hour + 24 : hour
+  const idx = TREND_SLOTS.findIndex((s) => normHour >= s.startH && normHour < s.endH)
   if (idx >= 0) return idx
-  if (hour >= 22 || hour < 6) return TREND_SLOTS.length - 1
+  if (hour >= 3 && hour < 7) return TREND_SLOTS.length - 1
   return -1
 }
 
@@ -1501,11 +1505,11 @@ function ThroughputTrendChart({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
 
-  const width = 340
-  const height = 152
+  const width = 500
+  const height = 165
   const padL = 32
-  const padR = 12
-  const padT = 26
+  const padR = 16
+  const padT = 28
   const padB = 24
   const plotW = width - padL - padR
   const plotH = height - padT - padB
@@ -1544,7 +1548,7 @@ function ThroughputTrendChart({
     <div className="relative w-full flex-1 min-h-0 flex flex-col justify-center">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto xl:max-h-[130px] overflow-visible select-none"
+        className="w-full h-auto xl:max-h-[168px] overflow-visible select-none"
         role="img"
         aria-label="Throughput trend chart"
       >
@@ -1571,7 +1575,7 @@ function ThroughputTrendChart({
                 x={padL - 5}
                 y={y + 3}
                 textAnchor="end"
-                fontSize="9"
+                fontSize="10.5"
                 fontWeight="600"
                 fill="#9ca3af"
               >
@@ -2482,8 +2486,8 @@ export default function SpectatorManagementIntelligence({
             </div>
 
             <div className="pt-2.5 xl:pt-1.5 border-t border-gray-100 text-[11px] xl:text-[10px] text-gray-500 flex items-center justify-between gap-2">
-              <span>Idle = Available − (Productive + Loss)</span>
-              <span>Excludes Hold &amp; Transfer</span>
+              {/* <span>Idle = Available − (Productive + Loss)</span> */}
+              {/* <span>Excludes Hold &amp; Transfer</span> */}
             </div>
           </div>
 
@@ -2624,7 +2628,7 @@ export default function SpectatorManagementIntelligence({
                       Product Performance
                     </h2>
                     <p className="text-[11px] text-gray-500 truncate xl:hidden">
-                      Throughput (T/hr) &amp; Avg. Load Time
+                      Throughput (T/hr)
                     </p>
                   </div>
                 </div>
@@ -2647,9 +2651,8 @@ export default function SpectatorManagementIntelligence({
               ) : (
                 <div className="space-y-2 xl:space-y-1 flex-1 flex flex-col justify-center">
                   <div className="grid grid-cols-12 items-center gap-2 text-[11px] font-semibold text-gray-500 pb-1 border-b border-gray-100">
-                    <span className="col-span-4">Product</span>
-                    <span className="col-span-5 text-center">Throughput (T/hr)</span>
-                    <span className="col-span-3 text-right">Avg. Load Time</span>
+                    <span className="col-span-5">Product</span>
+                    <span className="col-span-7 text-right">Throughput (T/hr)</span>
                   </div>
                   {productPerf.displayRows.map((prod) => {
                     const barPct =
@@ -2662,10 +2665,10 @@ export default function SpectatorManagementIntelligence({
                         className="grid grid-cols-12 items-center gap-2 text-xs"
                         title={`${prod.name} · ${prod.weightT.toFixed(2)} T across ${prod.trucksCount} truck${prod.trucksCount === 1 ? "" : "s"}`}
                       >
-                        <div className="col-span-4 min-w-0">
+                        <div className="col-span-5 min-w-0">
                           <p className="font-semibold text-gray-800 truncate">{prod.name}</p>
                         </div>
-                        <div className="col-span-5 flex items-center gap-1.5">
+                        <div className="col-span-7 flex items-center gap-2">
                           <div className="h-2 flex-1 bg-gray-100 rounded-full overflow-hidden">
                             <div
                               className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-500 transition-all duration-500"
@@ -2675,9 +2678,6 @@ export default function SpectatorManagementIntelligence({
                           <span className="font-extrabold text-gray-900 tabular-nums w-10 text-right flex-shrink-0">
                             {prod.throughputTph.toFixed(1)}
                           </span>
-                        </div>
-                        <div className="col-span-3 text-right font-bold text-gray-800 tabular-nums whitespace-nowrap">
-                          {formatHmDuration(prod.avgLoadMin)}
                         </div>
                       </div>
                     )
@@ -3021,11 +3021,10 @@ export default function SpectatorManagementIntelligence({
           </DialogHeader>
           <div className="overflow-y-auto pr-1">
             <div className="grid grid-cols-12 gap-2 px-2 py-2 text-[11px] font-bold text-gray-500 border-b border-gray-200 sticky top-0 bg-white">
-              <span className="col-span-5">Product</span>
+              <span className="col-span-6">Product</span>
               <span className="col-span-2 text-right">Weight</span>
-              <span className="col-span-1 text-right">Trucks</span>
+              <span className="col-span-2 text-right">Trucks</span>
               <span className="col-span-2 text-right">T/hr</span>
-              <span className="col-span-2 text-right">Avg Time</span>
             </div>
             <div className="divide-y divide-gray-100">
               {productPerf.allProducts.map((prod) => (
@@ -3033,7 +3032,7 @@ export default function SpectatorManagementIntelligence({
                   key={prod.key}
                   className="grid grid-cols-12 items-center gap-2 px-2 py-2.5 text-xs hover:bg-gray-50"
                 >
-                  <div className="col-span-5 min-w-0">
+                  <div className="col-span-6 min-w-0">
                     <p className="font-semibold text-gray-900 truncate">{prod.name}</p>
                     {prod.code && (
                       <p className="text-[10px] font-mono text-gray-400 truncate">{prod.code}</p>
@@ -3042,14 +3041,11 @@ export default function SpectatorManagementIntelligence({
                   <span className="col-span-2 text-right font-semibold text-gray-700 tabular-nums">
                     {prod.weightT.toFixed(2)} T
                   </span>
-                  <span className="col-span-1 text-right font-semibold text-gray-700 tabular-nums">
+                  <span className="col-span-2 text-right font-semibold text-gray-700 tabular-nums">
                     {prod.trucksCount}
                   </span>
                   <span className="col-span-2 text-right font-extrabold text-emerald-700 tabular-nums">
                     {prod.throughputTph.toFixed(1)}
-                  </span>
-                  <span className="col-span-2 text-right font-bold text-gray-800 tabular-nums">
-                    {formatHmDuration(prod.avgLoadMin)}
                   </span>
                 </div>
               ))}
