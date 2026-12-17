@@ -147,8 +147,10 @@ function Section({
 
 export default function CreateLiveDoForm({
   initialTaskType,
+  showProductCode = false,
 }: {
   initialTaskType: "loading" | "unloading"
+  showProductCode?: boolean
 }) {
   const { user, isAdmin, isDOSupervisor, isLoadingSupervisor, isLoading: authLoading } = useUser()
   const router = useRouter()
@@ -1204,7 +1206,19 @@ export default function CreateLiveDoForm({
                                     </td>
                                     <td className="py-1.5 pr-1 max-w-0 overflow-hidden">
                                       {isUnload ? (
-                                        <div className="text-xs font-semibold text-gray-800 truncate" title={product.productName}>
+                                        <div
+                                          className="text-xs font-semibold text-gray-800 truncate"
+                                          title={
+                                            showProductCode && product.productCode
+                                              ? `${product.productCode} — ${product.productName || product.productCode}`
+                                              : product.productName
+                                          }
+                                        >
+                                          {showProductCode && product.productCode && product.productName && (
+                                            <span className="font-mono text-[10px] text-purple-700 mr-1">
+                                              {product.productCode}
+                                            </span>
+                                          )}
                                           {product.productName || product.productCode}
                                           {product.maxQuantity !== undefined && (
                                             <span className="block text-[10px] font-normal text-gray-400">
@@ -1237,7 +1251,7 @@ export default function CreateLiveDoForm({
                                                 }))
                                               }
                                               onKeyDown={(e) => e.stopPropagation()}
-                                              placeholder="Search products…"
+                                              placeholder={showProductCode ? "Search by code or name…" : "Search products…"}
                                               className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
                                             />
                                           </div>
@@ -1252,7 +1266,16 @@ export default function CreateLiveDoForm({
                                             })
                                             .map((opt) => (
                                               <SelectItem key={opt.id} value={String(opt.id)}>
-                                                <span className="font-semibold">{opt.name}</span>
+                                                {showProductCode && opt.value ? (
+                                                  <span className="font-semibold">
+                                                    <span className="font-mono text-[11px] font-bold text-purple-700 mr-1.5">
+                                                      {opt.value}
+                                                    </span>
+                                                    <span>{opt.name}</span>
+                                                  </span>
+                                                ) : (
+                                                  <span className="font-semibold">{opt.name}</span>
+                                                )}
                                               </SelectItem>
                                             ))}
                                         </SelectContent>

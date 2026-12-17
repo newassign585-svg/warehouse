@@ -12,7 +12,7 @@ export default function SupervisorCreateDOPage() {
         </div>
       }
     >
-      <CreateLiveDoForm initialTaskType="loading" />
+      <CreateLiveDoForm initialTaskType="loading" showProductCode />
     </Suspense>
   )
 }
