@@ -14,8 +14,17 @@ import {
   GitBranch,
   Info,
   Warehouse,
+  AlertTriangle,
+  ArrowRight,
+  Package,
 } from "lucide-react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { getCurrentOperationalDate } from "@/lib/utils"
 import { DELAY_REASON_CATEGORIES } from "@/lib/reason-masters"
 import { computeProductEtcMinutes } from "@/lib/truck-types"
@@ -44,11 +53,13 @@ interface RawTaskRow {
     delay_reason?: string | null
     product?: {
       id?: number
+      product_code?: string | null
       name?: string | null
       unit?: string | null
       unit_weight?: number | null
     } | Array<{
       id?: number
+      product_code?: string | null
       name?: string | null
       unit?: string | null
       unit_weight?: number | null
@@ -262,6 +273,16 @@ interface LossCategoryBucket {
   reasons: LossSubcategoryItem[]
 }
 
+interface TopLossReasonItem {
+  reason: string
+  categoryKey: string
+  categoryLabel: string
+  color: string
+  minutes: number
+  count: number
+  pct: number
+}
+
 function computeLossTreeSummary(tasks: RawTaskRow[], bayFilter: string) {
   const filtered =
     bayFilter === "all"
@@ -388,6 +409,20 @@ function computeLossTreeSummary(tasks: RawTaskRow[], bayFilter: string) {
     .filter((c) => c.minutes > 0 || c.key !== "Others")
     .sort((a, b) => b.minutes - a.minutes)
 
+  const topReasons: TopLossReasonItem[] = categories
+    .flatMap((cat) =>
+      cat.reasons.map((r) => ({
+        reason: r.reason,
+        categoryKey: cat.key,
+        categoryLabel: cat.label,
+        color: cat.color,
+        minutes: r.minutes,
+        count: r.count,
+        pct: totalLossMin > 0 ? Math.round((r.minutes / totalLossMin) * 100) : 0,
+      })),
+    )
+    .sort((a, b) => b.minutes - a.minutes)
+
   return {
     totalPlannedEtcMin,
     totalActualMin,
@@ -396,6 +431,7 @@ function computeLossTreeSummary(tasks: RawTaskRow[], bayFilter: string) {
     timedTrucksCount,
     delayedTrucksCount,
     categories,
+    topReasons,
   }
 }
 
@@ -479,6 +515,147 @@ function LossDonutChart({
 function formatHrs(minutes: number): string {
   if (!Number.isFinite(minutes) || minutes <= 0) return "0.0 hrs"
   return `${(minutes / 60).toFixed(1)} hrs`
+}
+
+function formatHmDuration(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "00h 00m"
+  const totalSec = Math.round(minutes * 60)
+  if (totalSec < 60) return `${totalSec}s`
+  const totalMin = Math.round(minutes)
+  const h = Math.floor(totalMin / 60)
+  const m = totalMin % 60
+  return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`
+}
+
+interface ProductPerformanceRow {
+  key: string
+  name: string
+  code: string
+  weightT: number
+  totalMin: number
+  trucksCount: number
+  throughputTph: number
+  avgLoadMin: number
+}
+
+function computeProductPerformanceSummary(tasks: RawTaskRow[], bayFilter: string) {
+  const filtered =
+    bayFilter === "all"
+      ? tasks
+      : tasks.filter((t) => String(t.bay_number ?? "").trim() === bayFilter)
+
+  const byProduct = new Map<
+    string,
+    {
+      name: string
+      code: string
+      weightT: number
+      totalMin: number
+      truckKeys: Set<string>
+    }
+  >()
+
+  for (const t of filtered) {
+    // Loading dispatches only so unloading doesn't distort outbound loading speeds
+    if (isUnloadingTask(t)) continue
+    const items = t.loading_task_products ?? []
+    if (items.length === 0) continue
+
+    const vKey = getNormalizedVehicleKey(t)
+    const runsByProduct = new Map<number, number>()
+    for (const r of t.loading_task_product_runs ?? []) {
+      if (r.status !== "closed" || !r.loading_task_product_id || !r.started_at || !r.ended_at) continue
+      const sMs = parseTsMs(r.started_at)
+      const eMs = parseTsMs(r.ended_at)
+      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+        const pid = Number(r.loading_task_product_id)
+        runsByProduct.set(pid, (runsByProduct.get(pid) ?? 0) + (eMs - sMs) / 60000)
+      }
+    }
+
+    for (const p of items) {
+      if (p.status !== "completed" && !p.completed_at) continue
+      const hasRuns = p.id ? runsByProduct.has(Number(p.id)) : false
+      let activeMin = hasRuns ? (runsByProduct.get(Number(p.id)) ?? 0) : 0
+      if (!hasRuns && p.started_at && p.completed_at) {
+        const sMs = parseTsMs(p.started_at)
+        const eMs = parseTsMs(p.completed_at)
+        if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+          activeMin = (eMs - sMs) / 60000
+        }
+      }
+      if (activeMin <= 0) continue
+
+      const prod = Array.isArray(p.product) ? p.product[0] : p.product
+      const prodName = prod?.name?.trim() || prod?.product_code?.trim() || "Unknown Product"
+      const prodCode = prod?.product_code?.trim() || ""
+      const key = prod?.id ? `id:${prod.id}` : `name:${prodName.toLowerCase()}`
+      const qty = Number(p.actual_quantity ?? p.planned_quantity) || 0
+      const weightT = (qty * (Number(prod?.unit_weight) || 0)) / 1000
+
+      const entry = byProduct.get(key) ?? {
+        name: prodName,
+        code: prodCode,
+        weightT: 0,
+        totalMin: 0,
+        truckKeys: new Set<string>(),
+      }
+      entry.weightT += weightT
+      entry.totalMin += activeMin
+      entry.truckKeys.add(vKey)
+      byProduct.set(key, entry)
+    }
+  }
+
+  const allProducts: ProductPerformanceRow[] = Array.from(byProduct.entries())
+    .map(([key, v]) => {
+      const trucksCount = v.truckKeys.size
+      const totalHrs = v.totalMin / 60
+      return {
+        key,
+        name: v.name,
+        code: v.code,
+        weightT: v.weightT,
+        totalMin: v.totalMin,
+        trucksCount,
+        throughputTph: totalHrs > 0 ? v.weightT / totalHrs : 0,
+        avgLoadMin: trucksCount > 0 ? v.totalMin / trucksCount : 0,
+      }
+    })
+    .sort((a, b) => b.weightT - a.weightT)
+
+  const topFour = allProducts.slice(0, 4)
+  const rest = allProducts.slice(4)
+
+  const displayRows: ProductPerformanceRow[] = [...topFour]
+  if (rest.length > 0) {
+    const restWeight = rest.reduce((s, r) => s + r.weightT, 0)
+    const restMin = rest.reduce((s, r) => s + r.totalMin, 0)
+    const restTruckSet = new Set<string>()
+    for (const r of rest) {
+      const raw = byProduct.get(r.key)
+      if (raw) {
+        for (const tk of raw.truckKeys) restTruckSet.add(tk)
+      }
+    }
+    const restTrucks = restTruckSet.size || rest.reduce((s, r) => s + r.trucksCount, 0)
+    const restHrs = restMin / 60
+    displayRows.push({
+      key: "__others__",
+      name: `Others (${rest.length})`,
+      code: "",
+      weightT: restWeight,
+      totalMin: restMin,
+      trucksCount: restTrucks,
+      throughputTph: restHrs > 0 ? restWeight / restHrs : 0,
+      avgLoadMin: restTrucks > 0 ? restMin / restTrucks : 0,
+    })
+  }
+
+  return {
+    allProducts,
+    displayRows,
+  }
 }
 
 function computeBayUtilisation(
@@ -631,6 +808,8 @@ export default function SpectatorManagementIntelligence({
   const [allTasks, setAllTasks] = useState<RawTaskRow[]>([])
   const [bayFilter, setBayFilter] = useState<string>("all")
   const [activeLossCategory, setActiveLossCategory] = useState<string | null>(null)
+  const [showAllReasonsModal, setShowAllReasonsModal] = useState<boolean>(false)
+  const [showAllProductsModal, setShowAllProductsModal] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(true)
   const [lastUpdated, setLastUpdated] = useState<string>("")
 
@@ -744,6 +923,15 @@ export default function SpectatorManagementIntelligence({
     yesterdayBayUtil.productiveMin > 0
       ? bayUtil.utilisationPct - yesterdayBayUtil.utilisationPct
       : null
+
+  const productPerf = useMemo(
+    () =>
+      computeProductPerformanceSummary(
+        allTasks.filter((t) => t.loading_date === date),
+        bayFilter,
+      ),
+    [allTasks, date, bayFilter],
+  )
 
   const loadedTruckDelta =
     yesterdaySummary.loadedTrucks > 0
@@ -1181,6 +1369,257 @@ export default function SpectatorManagementIntelligence({
           </div>
         </div>
       )}
+
+      {/* Step 4 & 5: Top Loss Reasons + Product Performance */}
+      {!(loading && allTasks.length === 0) && (() => {
+        const displayedReasons = lossSummary.topReasons.slice(0, 5)
+        const maxReasonMin = lossSummary.topReasons[0]?.minutes ?? 0
+        const maxProductTph = Math.max(...productPerf.displayRows.map((p) => p.throughputTph), 0)
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                    <AlertTriangle className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-gray-900">
+                    Top Loss Reasons
+                  </h2>
+                </div>
+                {lossSummary.topReasons.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllReasonsModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 transition-colors"
+                  >
+                    <span>View All</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {displayedReasons.length === 0 ? (
+                <div className="py-6 text-center text-xs text-gray-400">
+                  No delay reasons recorded for {formatHeaderDateLabel(date, todayStr)}.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {displayedReasons.map((item) => {
+                    const widthPct =
+                      maxReasonMin > 0
+                        ? Math.max(8, Math.round((item.minutes / maxReasonMin) * 100))
+                        : 0
+                    return (
+                      <div
+                        key={`${item.categoryKey}-${item.reason}`}
+                        className="grid grid-cols-12 items-center gap-2.5 text-xs"
+                        title={`${item.categoryLabel}: ${item.reason} (${item.count} occurrence${item.count === 1 ? "" : "s"})`}
+                      >
+                        <div className="col-span-5 flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="h-2 w-2 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="font-semibold text-gray-800 truncate">
+                            {item.reason}
+                          </span>
+                        </div>
+                        <div className="col-span-4">
+                          <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 via-purple-600 to-violet-600 transition-all duration-500"
+                              style={{ width: `${widthPct}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="col-span-3 text-right font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                          <span>{formatLossDur(item.minutes)}</span>
+                          <span className="text-purple-700 ml-1">({item.pct}%)</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Step 5: Product Performance */}
+            <div className="lg:col-span-7 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                    <Package className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-extrabold text-gray-900">
+                      Product Performance
+                    </h2>
+                    <p className="text-[11px] text-gray-500">
+                      Throughput (T/hr) &amp; Avg. Load Time per truck · Excludes Hold &amp; Transfer
+                    </p>
+                  </div>
+                </div>
+                {productPerf.allProducts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllProductsModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 transition-colors"
+                  >
+                    <span>View All</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {productPerf.displayRows.length === 0 ? (
+                <div className="py-6 text-center text-xs text-gray-400">
+                  No completed product timings recorded for {formatHeaderDateLabel(date, todayStr)}.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-12 items-center gap-2 text-[11px] font-semibold text-gray-500 pb-1 border-b border-gray-100">
+                    <span className="col-span-4">Product</span>
+                    <span className="col-span-5 text-center">Throughput (T/hr)</span>
+                    <span className="col-span-3 text-right">Avg. Load Time</span>
+                  </div>
+                  {productPerf.displayRows.map((prod) => {
+                    const barPct =
+                      maxProductTph > 0
+                        ? Math.max(8, Math.round((prod.throughputTph / maxProductTph) * 100))
+                        : 0
+                    return (
+                      <div
+                        key={prod.key}
+                        className="grid grid-cols-12 items-center gap-2 text-xs"
+                        title={`${prod.name} · ${prod.weightT.toFixed(2)} T across ${prod.trucksCount} truck${prod.trucksCount === 1 ? "" : "s"}`}
+                      >
+                        <div className="col-span-4 min-w-0">
+                          <p className="font-semibold text-gray-800 truncate">{prod.name}</p>
+                        </div>
+                        <div className="col-span-5 flex items-center gap-2">
+                          <div className="h-2.5 flex-1 bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-500 transition-all duration-500"
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
+                          <span className="font-extrabold text-gray-900 tabular-nums w-11 text-right flex-shrink-0">
+                            {prod.throughputTph.toFixed(1)}
+                          </span>
+                        </div>
+                        <div className="col-span-3 text-right font-bold text-gray-800 tabular-nums whitespace-nowrap">
+                          {formatHmDuration(prod.avgLoadMin)}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* All Loss Subreasons Modal */}
+      <Dialog open={showAllReasonsModal} onOpenChange={setShowAllReasonsModal}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-extrabold text-gray-900">
+              <AlertTriangle className="h-4 w-4 text-purple-600" />
+              All Loss Reasons ({lossSummary.topReasons.length})
+            </DialogTitle>
+          </DialogHeader>
+          <div className="overflow-y-auto divide-y divide-gray-100 pr-1">
+            {lossSummary.topReasons.map((item, idx) => {
+              const maxReasonMin = lossSummary.topReasons[0]?.minutes ?? 0
+              const widthPct =
+                maxReasonMin > 0
+                  ? Math.max(8, Math.round((item.minutes / maxReasonMin) * 100))
+                  : 0
+              return (
+                <div
+                  key={`${item.categoryKey}-${item.reason}`}
+                  className="py-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[11px] font-bold text-gray-400 w-4 flex-shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <span className="font-bold text-gray-900 truncate">{item.reason}</span>
+                      <span
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 flex-shrink-0"
+                        style={{ borderLeft: `3px solid ${item.color}` }}
+                      >
+                        {item.categoryKey}
+                      </span>
+                    </div>
+                    <div className="font-bold text-gray-900 tabular-nums whitespace-nowrap flex-shrink-0">
+                      {formatLossDur(item.minutes)}{" "}
+                      <span className="text-purple-700">({item.pct}%)</span>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 via-purple-600 to-violet-600"
+                      style={{ width: `${widthPct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* All Products Performance Modal */}
+      <Dialog open={showAllProductsModal} onOpenChange={setShowAllProductsModal}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-extrabold text-gray-900">
+              <Package className="h-4 w-4 text-purple-600" />
+              All Products Performance ({productPerf.allProducts.length})
+            </DialogTitle>
+          </DialogHeader>
+          <div className="overflow-y-auto pr-1">
+            <div className="grid grid-cols-12 gap-2 px-2 py-2 text-[11px] font-bold text-gray-500 border-b border-gray-200 sticky top-0 bg-white">
+              <span className="col-span-5">Product</span>
+              <span className="col-span-2 text-right">Weight</span>
+              <span className="col-span-1 text-right">Trucks</span>
+              <span className="col-span-2 text-right">T/hr</span>
+              <span className="col-span-2 text-right">Avg Time</span>
+            </div>
+            <div className="divide-y divide-gray-100">
+              {productPerf.allProducts.map((prod) => (
+                <div
+                  key={prod.key}
+                  className="grid grid-cols-12 items-center gap-2 px-2 py-2.5 text-xs hover:bg-gray-50"
+                >
+                  <div className="col-span-5 min-w-0">
+                    <p className="font-semibold text-gray-900 truncate">{prod.name}</p>
+                    {prod.code && (
+                      <p className="text-[10px] font-mono text-gray-400 truncate">{prod.code}</p>
+                    )}
+                  </div>
+                  <span className="col-span-2 text-right font-semibold text-gray-700 tabular-nums">
+                    {prod.weightT.toFixed(2)} T
+                  </span>
+                  <span className="col-span-1 text-right font-semibold text-gray-700 tabular-nums">
+                    {prod.trucksCount}
+                  </span>
+                  <span className="col-span-2 text-right font-extrabold text-emerald-700 tabular-nums">
+                    {prod.throughputTph.toFixed(1)}
+                  </span>
+                  <span className="col-span-2 text-right font-bold text-gray-800 tabular-nums">
+                    {formatHmDuration(prod.avgLoadMin)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
