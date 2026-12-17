@@ -17,7 +17,12 @@ import {
   AlertTriangle,
   ArrowRight,
   Package,
+  Users,
+  ArrowLeft,
+  ChevronRight,
+  ExternalLink,
 } from "lucide-react"
+import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Dialog,
@@ -38,12 +43,14 @@ interface RawTaskRow {
   task_type: string | null
   invoice_signed: boolean | null
   linked_unloaded_tonnes?: number | null
-  do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
+  do_master?: { do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null } | Array<{ do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null }> | null
+  users?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
   loading_task_dos?: Array<{
-    do_master?: { vehicle_no?: string | null } | Array<{ vehicle_no?: string | null }> | null
+    do_master?: { do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null } | Array<{ do_number?: string | null; physical_do_number?: string | null; vehicle_no?: string | null }> | null
   }> | null
   loading_task_products?: Array<{
     id?: number
+    product_id?: number
     status?: string | null
     planned_quantity?: number | null
     actual_quantity?: number | null
@@ -67,11 +74,35 @@ interface RawTaskRow {
   }> | null
   loading_task_product_runs?: Array<{
     loading_task_product_id?: number | null
+    product_id?: number | null
+    supervisor_id?: number | null
+    team_session_id?: number | null
+    operational_date?: string | null
+    quantity_loaded?: number | null
     started_at?: string | null
     ended_at?: string | null
     status?: string | null
+    supervisor?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
+  }> | null
+  loading_task_team_sessions?: Array<{
+    id?: number
+    supervisor_id?: number | null
+    loader_ids?: number[] | null
+    loader_names?: string[] | null
+    bopt_ids?: number[] | null
+    bopt_names?: string[] | null
+    supervisor?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
+  }> | null
+  loading_task_assignments?: Array<{
+    loader_id?: number | null
+    loaders?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
+  }> | null
+  loading_task_bopt_assignments?: Array<{
+    bopt_id?: number | null
+    bopts?: { id?: number; name?: string | null } | Array<{ id?: number; name?: string | null }> | null
   }> | null
   loading_task_submissions?: Array<{
+    remark?: string | null
     loading_task_submission_products?: Array<{
       quantity?: number | null
       product?: { unit_weight?: number | null } | Array<{ unit_weight?: number | null }> | null
@@ -658,6 +689,392 @@ function computeProductPerformanceSummary(tasks: RawTaskRow[], bayFilter: string
   }
 }
 
+type ManpowerRoleKey = "supervisors" | "loaders" | "bopts"
+
+interface ManpowerRosterMember {
+  id: number
+  name: string
+}
+
+interface ManpowerRoster {
+  supervisors: ManpowerRosterMember[]
+  loaders: ManpowerRosterMember[]
+  bopts: ManpowerRosterMember[]
+}
+
+interface ManpowerTaskContribution {
+  taskId: number
+  vehicleNo: string
+  bayNumber: string
+  isUnload: boolean
+  contributedT: number
+  activeMin: number
+}
+
+interface ManpowerMemberStat {
+  key: string
+  name: string
+  role: ManpowerRoleKey
+  targetT: number
+  loadingT: number
+  unloadingT: number
+  totalT: number
+  pct: number
+  tasksCount: number
+  contributions: ManpowerTaskContribution[]
+}
+
+interface ManpowerRoleRow {
+  role: ManpowerRoleKey
+  label: string
+  shortLabel: string
+  targetPerPersonT: number
+  headcount: number
+  activeContributors: number
+  expectedT: number
+  actualT: number
+  pct: number
+  members: ManpowerMemberStat[]
+}
+
+const ROLE_TARGETS: Record<ManpowerRoleKey, { label: string; shortLabel: string; targetT: number }> = {
+  supervisors: { label: "Supervisors", shortLabel: "Supervisor", targetT: 70 },
+  loaders: { label: "Loaders", shortLabel: "Loader", targetT: 35 },
+  bopts: { label: "BOPT Operators", shortLabel: "BOPT", targetT: 70 },
+}
+
+function parseTeamRemarkList(remark: string | null | undefined, key: "Loaders" | "BOPT"): string[] {
+  if (!remark) return []
+  const match = remark.match(new RegExp(`${key}:\\s*([^|]+)`))
+  if (!match) return []
+  const val = match[1].trim()
+  if (!val || val === "None") return []
+  return val.split(",").map((s) => s.trim()).filter(Boolean)
+}
+
+function getVehicleDisplay(t: RawTaskRow): string {
+  const dm = Array.isArray(t.do_master) ? t.do_master[0] : t.do_master
+  const childDmRaw = t.loading_task_dos?.[0]?.do_master
+  const childDm = Array.isArray(childDmRaw) ? childDmRaw[0] : childDmRaw
+  return (
+    dm?.vehicle_no ||
+    childDm?.vehicle_no ||
+    (t.description ? t.description.replace(/^UNLOADING:/, "").trim() : "") ||
+    `Task #${t.id}`
+  )
+}
+
+function computeManpowerProductivity(
+  tasks: RawTaskRow[],
+  targetDate: string,
+  bayFilter: string,
+  roster: ManpowerRoster,
+) {
+  const filteredTasks =
+    bayFilter === "all"
+      ? tasks
+      : tasks.filter((t) => String(t.bay_number ?? "").trim() === bayFilter)
+
+  type MemberAccum = {
+    name: string
+    loadingT: number
+    unloadingT: number
+    taskMap: Map<number, ManpowerTaskContribution>
+  }
+
+  const accums: Record<ManpowerRoleKey, Map<string, MemberAccum>> = {
+    supervisors: new Map(),
+    loaders: new Map(),
+    bopts: new Map(),
+  }
+
+  const nameToCanonicalKey: Record<ManpowerRoleKey, Map<string, string>> = {
+    supervisors: new Map(),
+    loaders: new Map(),
+    bopts: new Map(),
+  }
+  const idToCanonicalKey: Record<ManpowerRoleKey, Map<number, string>> = {
+    supervisors: new Map(),
+    loaders: new Map(),
+    bopts: new Map(),
+  }
+
+  const seedRoster = (role: ManpowerRoleKey, list: ManpowerRosterMember[]) => {
+    for (const m of list) {
+      const cleanName = m.name.trim()
+      if (!cleanName) continue
+      const key = `name:${cleanName.toLowerCase()}`
+      nameToCanonicalKey[role].set(cleanName.toLowerCase(), key)
+      if (m.id) idToCanonicalKey[role].set(m.id, key)
+      if (bayFilter === "all" && !accums[role].has(key)) {
+        accums[role].set(key, {
+          name: cleanName,
+          loadingT: 0,
+          unloadingT: 0,
+          taskMap: new Map(),
+        })
+      }
+    }
+  }
+
+  seedRoster("supervisors", roster.supervisors)
+  seedRoster("loaders", roster.loaders)
+  seedRoster("bopts", roster.bopts)
+
+  const creditMember = (
+    role: ManpowerRoleKey,
+    id: number | null | undefined,
+    rawName: string | null | undefined,
+    task: RawTaskRow,
+    ton: number,
+    activeMin: number,
+    isUnload: boolean,
+  ) => {
+    const cleanName = (rawName ?? "").trim()
+    const canonicalById = id ? idToCanonicalKey[role].get(Number(id)) : undefined
+    const canonicalByName = cleanName ? nameToCanonicalKey[role].get(cleanName.toLowerCase()) : undefined
+    const key =
+      canonicalById ||
+      canonicalByName ||
+      (cleanName ? `name:${cleanName.toLowerCase()}` : id ? `id:${id}` : "")
+    if (!key) return
+
+    const existing = accums[role].get(key) ?? {
+      name: cleanName || `User #${id}`,
+      loadingT: 0,
+      unloadingT: 0,
+      taskMap: new Map<number, ManpowerTaskContribution>(),
+    }
+
+    if (isUnload) existing.unloadingT += ton
+    else existing.loadingT += ton
+
+    const prevTask = existing.taskMap.get(task.id) ?? {
+      taskId: task.id,
+      vehicleNo: getVehicleDisplay(task),
+      bayNumber: String(task.bay_number ?? "").trim(),
+      isUnload,
+      contributedT: 0,
+      activeMin: 0,
+    }
+    prevTask.contributedT += ton
+    prevTask.activeMin += activeMin
+    existing.taskMap.set(task.id, prevTask)
+    accums[role].set(key, existing)
+  }
+
+  for (const t of filteredTasks) {
+    const unload = isUnloadingTask(t)
+    const uwMap = new Map<number, number>()
+    for (const lp of t.loading_task_products ?? []) {
+      const prod = Array.isArray(lp.product) ? lp.product[0] : lp.product
+      const pid = Number(lp.product_id ?? prod?.id)
+      if (pid) uwMap.set(pid, Number(prod?.unit_weight) || 0)
+    }
+
+    const sessionById = new Map<
+      number,
+      NonNullable<RawTaskRow["loading_task_team_sessions"]>[number]
+    >()
+    for (const s of t.loading_task_team_sessions ?? []) {
+      if (s.id) sessionById.set(Number(s.id), s)
+    }
+
+    const fallbackSupObj = Array.isArray(t.users) ? t.users[0] : t.users
+    const remarkText = t.loading_task_submissions?.[0]?.remark
+
+    const fallbackLoaders: Array<{ id?: number | null; name: string }> = []
+    for (const a of t.loading_task_assignments ?? []) {
+      const l = Array.isArray(a.loaders) ? a.loaders[0] : a.loaders
+      if (l?.name) fallbackLoaders.push({ id: l.id ?? a.loader_id, name: l.name })
+    }
+    if (fallbackLoaders.length === 0 && (t.loading_task_team_sessions?.length ?? 0) > 0) {
+      const s = t.loading_task_team_sessions![0]
+      const lNames = s.loader_names ?? []
+      const lIds = s.loader_ids ?? []
+      lNames.forEach((n, idx) => {
+        if (n) fallbackLoaders.push({ id: lIds[idx] ?? null, name: n })
+      })
+    }
+    if (fallbackLoaders.length === 0) {
+      for (const n of parseTeamRemarkList(remarkText, "Loaders")) {
+        fallbackLoaders.push({ name: n })
+      }
+    }
+
+    const fallbackBopts: Array<{ id?: number | null; name: string }> = []
+    for (const b of t.loading_task_bopt_assignments ?? []) {
+      const bo = Array.isArray(b.bopts) ? b.bopts[0] : b.bopts
+      if (bo?.name) fallbackBopts.push({ id: bo.id ?? b.bopt_id, name: bo.name })
+    }
+    if (fallbackBopts.length === 0 && (t.loading_task_team_sessions?.length ?? 0) > 0) {
+      const s = t.loading_task_team_sessions![0]
+      const bNames = s.bopt_names ?? []
+      const bIds = s.bopt_ids ?? []
+      bNames.forEach((n, idx) => {
+        if (n) fallbackBopts.push({ id: bIds[idx] ?? null, name: n })
+      })
+    }
+    if (fallbackBopts.length === 0) {
+      for (const n of parseTeamRemarkList(remarkText, "BOPT")) {
+        fallbackBopts.push({ name: n })
+      }
+    }
+
+    const closedRuns = (t.loading_task_product_runs ?? []).filter(
+      (r) => r.status === "closed" && (Number(r.quantity_loaded) || 0) > 0,
+    )
+
+    if (closedRuns.length > 0) {
+      for (const r of closedRuns) {
+        const matchesDate = r.operational_date
+          ? String(r.operational_date) === targetDate
+          : t.loading_date === targetDate
+        if (!matchesDate) continue
+
+        const uw = uwMap.get(Number(r.product_id)) ?? 0
+        const ton = ((Number(r.quantity_loaded) || 0) * uw) / 1000
+        if (ton <= 0) continue
+
+        let runMin = 0
+        if (r.started_at && r.ended_at) {
+          const sMs = parseTsMs(r.started_at)
+          const eMs = parseTsMs(r.ended_at)
+          if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+            runMin = (eMs - sMs) / 60000
+          }
+        }
+
+        const runSupObj = Array.isArray(r.supervisor) ? r.supervisor[0] : r.supervisor
+        const sess = r.team_session_id ? sessionById.get(Number(r.team_session_id)) : undefined
+        const sessSupObj = sess ? (Array.isArray(sess.supervisor) ? sess.supervisor[0] : sess.supervisor) : null
+
+        const supId = r.supervisor_id ?? sess?.supervisor_id ?? fallbackSupObj?.id
+        const supName = runSupObj?.name ?? sessSupObj?.name ?? fallbackSupObj?.name
+        if (supId || supName) {
+          creditMember("supervisors", supId, supName, t, ton, runMin, unload)
+        }
+
+        let runLoaders: Array<{ id?: number | null; name: string }> = []
+        if (sess && (sess.loader_names?.length ?? 0) > 0) {
+          const lIds = sess.loader_ids ?? []
+          runLoaders = (sess.loader_names ?? [])
+            .map((name, idx) => ({ id: lIds[idx] ?? null, name }))
+            .filter((x) => Boolean(x.name))
+        } else {
+          runLoaders = fallbackLoaders
+        }
+        if (runLoaders.length > 0) {
+          const shareT = ton / runLoaders.length
+          for (const l of runLoaders) {
+            creditMember("loaders", l.id, l.name, t, shareT, runMin, unload)
+          }
+        }
+
+        let runBopts: Array<{ id?: number | null; name: string }> = []
+        if (sess && (sess.bopt_names?.length ?? 0) > 0) {
+          const bIds = sess.bopt_ids ?? []
+          runBopts = (sess.bopt_names ?? [])
+            .map((name, idx) => ({ id: bIds[idx] ?? null, name }))
+            .filter((x) => Boolean(x.name))
+        } else {
+          runBopts = fallbackBopts
+        }
+        if (runBopts.length > 0) {
+          const shareT = ton / runBopts.length
+          for (const b of runBopts) {
+            creditMember("bopts", b.id, b.name, t, shareT, runMin, unload)
+          }
+        }
+      }
+      continue
+    }
+
+    // Legacy tasks without runs: attribute on loading_date if completed
+    if (t.loading_date !== targetDate || !isTaskDone(t)) continue
+    const ton = computeDoneTonnage(t)
+    if (ton <= 0) continue
+
+    let taskMin = 0
+    for (const p of t.loading_task_products ?? []) {
+      if (p.started_at && p.completed_at) {
+        const sMs = parseTsMs(p.started_at)
+        const eMs = parseTsMs(p.completed_at)
+        if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+          taskMin += (eMs - sMs) / 60000
+        }
+      }
+    }
+
+    if (fallbackSupObj?.id || fallbackSupObj?.name) {
+      creditMember("supervisors", fallbackSupObj.id, fallbackSupObj.name, t, ton, taskMin, unload)
+    }
+    if (fallbackLoaders.length > 0) {
+      const shareT = ton / fallbackLoaders.length
+      for (const l of fallbackLoaders) {
+        creditMember("loaders", l.id, l.name, t, shareT, taskMin, unload)
+      }
+    }
+    if (fallbackBopts.length > 0) {
+      const shareT = ton / fallbackBopts.length
+      for (const b of fallbackBopts) {
+        creditMember("bopts", b.id, b.name, t, shareT, taskMin, unload)
+      }
+    }
+  }
+
+  const roles: ManpowerRoleRow[] = (["supervisors", "loaders", "bopts"] as const).map((role) => {
+    const meta = ROLE_TARGETS[role]
+    const members: ManpowerMemberStat[] = Array.from(accums[role].entries())
+      .map(([key, v]) => {
+        const totalT = v.loadingT + v.unloadingT
+        return {
+          key,
+          name: v.name,
+          role,
+          targetT: meta.targetT,
+          loadingT: v.loadingT,
+          unloadingT: v.unloadingT,
+          totalT,
+          pct: meta.targetT > 0 ? Math.round((totalT / meta.targetT) * 100) : 0,
+          tasksCount: v.taskMap.size,
+          contributions: Array.from(v.taskMap.values()).sort((a, b) => b.contributedT - a.contributedT),
+        }
+      })
+      .sort((a, b) => b.totalT - a.totalT || a.name.localeCompare(b.name))
+
+    const activeContributors = members.filter((m) => m.totalT > 0).length
+    const headcount = bayFilter === "all" ? members.length : activeContributors
+    const expectedT = headcount * meta.targetT
+    const actualT = members.reduce((s, m) => s + m.totalT, 0)
+    const pct = expectedT > 0 ? Math.round((actualT / expectedT) * 100) : 0
+
+    return {
+      role,
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      targetPerPersonT: meta.targetT,
+      headcount,
+      activeContributors,
+      expectedT,
+      actualT,
+      pct,
+      members,
+    }
+  })
+
+  const totalExpectedT = roles.reduce((s, r) => s + r.expectedT, 0)
+  const totalActualT = roles.reduce((s, r) => s + r.actualT, 0)
+  const overallPct = totalExpectedT > 0 ? Math.round((totalActualT / totalExpectedT) * 100) : 0
+
+  return {
+    roles,
+    totalExpectedT,
+    totalActualT,
+    overallPct,
+  }
+}
+
 function computeBayUtilisation(
   lossData: { totalPlannedEtcMin: number; totalLossMin: number },
   bayFilter: string,
@@ -806,22 +1223,39 @@ export default function SpectatorManagementIntelligence({
   const prevDate = useMemo(() => getPreviousDate(date), [date])
 
   const [allTasks, setAllTasks] = useState<RawTaskRow[]>([])
+  const [roster, setRoster] = useState<ManpowerRoster>({ supervisors: [], loaders: [], bopts: [] })
   const [bayFilter, setBayFilter] = useState<string>("all")
   const [activeLossCategory, setActiveLossCategory] = useState<string | null>(null)
   const [showAllReasonsModal, setShowAllReasonsModal] = useState<boolean>(false)
   const [showAllProductsModal, setShowAllProductsModal] = useState<boolean>(false)
+  const [showAllManpowerModal, setShowAllManpowerModal] = useState<boolean>(false)
+  const [manpowerRoleTab, setManpowerRoleTab] = useState<ManpowerRoleKey>("supervisors")
+  const [selectedMemberKey, setSelectedMemberKey] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [lastUpdated, setLastUpdated] = useState<string>("")
 
   const fetchIntelligence = useCallback(async () => {
     try {
-      const res = await fetch(
-        `/api/do-tasks?dateFrom=${encodeURIComponent(prevDate)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
-        { cache: "no-store" },
-      )
-      if (!res.ok) return
-      const json = await res.json()
-      setAllTasks((json.tasks as RawTaskRow[]) ?? [])
+      const [tasksRes, optionsRes] = await Promise.all([
+        fetch(
+          `/api/do-tasks?dateFrom=${encodeURIComponent(prevDate)}&dateTo=${encodeURIComponent(date)}&status=all&includeOpen=false&includeSubmissions=true`,
+          { cache: "no-store" },
+        ),
+        fetch("/api/do-tasks/options", { cache: "no-store" }),
+      ])
+
+      if (tasksRes.ok) {
+        const json = await tasksRes.json()
+        setAllTasks((json.tasks as RawTaskRow[]) ?? [])
+      }
+      if (optionsRes.ok) {
+        const opt = await optionsRes.json()
+        setRoster({
+          supervisors: (opt.supervisors as ManpowerRosterMember[]) ?? [],
+          loaders: (opt.loaders as ManpowerRosterMember[]) ?? [],
+          bopts: (opt.bopts as ManpowerRosterMember[]) ?? [],
+        })
+      }
       setLastUpdated(
         new Date().toLocaleTimeString("en-IN", {
           hour: "2-digit",
@@ -931,6 +1365,24 @@ export default function SpectatorManagementIntelligence({
         bayFilter,
       ),
     [allTasks, date, bayFilter],
+  )
+
+  const manpowerSummary = useMemo(
+    () => computeManpowerProductivity(allTasks, date, bayFilter, roster),
+    [allTasks, date, bayFilter, roster],
+  )
+
+  const activeManpowerRole = useMemo(
+    () => manpowerSummary.roles.find((r) => r.role === manpowerRoleTab) ?? manpowerSummary.roles[0],
+    [manpowerSummary.roles, manpowerRoleTab],
+  )
+
+  const selectedManpowerMember = useMemo(
+    () =>
+      selectedMemberKey && activeManpowerRole
+        ? activeManpowerRole.members.find((m) => m.key === selectedMemberKey) ?? null
+        : null,
+    [selectedMemberKey, activeManpowerRole],
   )
 
   const loadedTruckDelta =
@@ -1370,14 +1822,14 @@ export default function SpectatorManagementIntelligence({
         </div>
       )}
 
-      {/* Step 4 & 5: Top Loss Reasons + Product Performance */}
+      {/* Step 4, 5 & 6: Top Loss Reasons + Product Performance + Manpower Productivity */}
       {!(loading && allTasks.length === 0) && (() => {
         const displayedReasons = lossSummary.topReasons.slice(0, 5)
         const maxReasonMin = lossSummary.topReasons[0]?.minutes ?? 0
         const maxProductTph = Math.max(...productPerf.displayRows.map((p) => p.throughputTph), 0)
         return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+            <div className="lg:col-span-4 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
@@ -1413,7 +1865,7 @@ export default function SpectatorManagementIntelligence({
                     return (
                       <div
                         key={`${item.categoryKey}-${item.reason}`}
-                        className="grid grid-cols-12 items-center gap-2.5 text-xs"
+                        className="grid grid-cols-12 items-center gap-2 text-xs"
                         title={`${item.categoryLabel}: ${item.reason} (${item.count} occurrence${item.count === 1 ? "" : "s"})`}
                       >
                         <div className="col-span-5 flex items-center gap-1.5 min-w-0">
@@ -1425,7 +1877,7 @@ export default function SpectatorManagementIntelligence({
                             {item.reason}
                           </span>
                         </div>
-                        <div className="col-span-4">
+                        <div className="col-span-3">
                           <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
                             <div
                               className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 via-purple-600 to-violet-600 transition-all duration-500"
@@ -1433,7 +1885,7 @@ export default function SpectatorManagementIntelligence({
                             />
                           </div>
                         </div>
-                        <div className="col-span-3 text-right font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                        <div className="col-span-4 text-right font-bold text-gray-900 tabular-nums whitespace-nowrap">
                           <span>{formatLossDur(item.minutes)}</span>
                           <span className="text-purple-700 ml-1">({item.pct}%)</span>
                         </div>
@@ -1445,7 +1897,7 @@ export default function SpectatorManagementIntelligence({
             </div>
 
             {/* Step 5: Product Performance */}
-            <div className="lg:col-span-7 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+            <div className="lg:col-span-4 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
@@ -1455,8 +1907,8 @@ export default function SpectatorManagementIntelligence({
                     <h2 className="text-sm sm:text-base font-extrabold text-gray-900">
                       Product Performance
                     </h2>
-                    <p className="text-[11px] text-gray-500">
-                      Throughput (T/hr) &amp; Avg. Load Time per truck · Excludes Hold &amp; Transfer
+                    <p className="text-[11px] text-gray-500 truncate">
+                      Throughput (T/hr) &amp; Avg. Load Time
                     </p>
                   </div>
                 </div>
@@ -1464,7 +1916,7 @@ export default function SpectatorManagementIntelligence({
                   <button
                     type="button"
                     onClick={() => setShowAllProductsModal(true)}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 transition-colors"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 transition-colors flex-shrink-0"
                   >
                     <span>View All</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -1497,14 +1949,14 @@ export default function SpectatorManagementIntelligence({
                         <div className="col-span-4 min-w-0">
                           <p className="font-semibold text-gray-800 truncate">{prod.name}</p>
                         </div>
-                        <div className="col-span-5 flex items-center gap-2">
+                        <div className="col-span-5 flex items-center gap-1.5">
                           <div className="h-2.5 flex-1 bg-gray-100 rounded-full overflow-hidden">
                             <div
                               className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-500 transition-all duration-500"
                               style={{ width: `${barPct}%` }}
                             />
                           </div>
-                          <span className="font-extrabold text-gray-900 tabular-nums w-11 text-right flex-shrink-0">
+                          <span className="font-extrabold text-gray-900 tabular-nums w-10 text-right flex-shrink-0">
                             {prod.throughputTph.toFixed(1)}
                           </span>
                         </div>
@@ -1516,6 +1968,95 @@ export default function SpectatorManagementIntelligence({
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Step 6: Manpower Productivity */}
+            <div className="lg:col-span-4 bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-8 w-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                    <Users className="h-4 w-4 text-purple-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
+                      Manpower Productivity
+                    </h2>
+                    <p className="text-[11px] text-gray-500 truncate">
+                      Load + Unload vs Target · Overall {manpowerSummary.overallPct}%
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMemberKey(null)
+                    setShowAllManpowerModal(true)
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-purple-600 hover:text-purple-800 transition-colors flex-shrink-0"
+                >
+                  <span>View All</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-12 items-center gap-2 text-[11px] font-semibold text-gray-500 pb-1 border-b border-gray-100">
+                  <span className="col-span-5">Role</span>
+                  <span className="col-span-3 text-right">Output / Exp</span>
+                  <span className="col-span-4 text-right">Productivity</span>
+                </div>
+                {manpowerSummary.roles.map((r) => {
+                  const barW = Math.min(100, Math.max(0, r.pct))
+                  return (
+                    <button
+                      key={r.role}
+                      type="button"
+                      onClick={() => {
+                        setManpowerRoleTab(r.role)
+                        setSelectedMemberKey(null)
+                        setShowAllManpowerModal(true)
+                      }}
+                      title={`${r.label}: ${r.actualT.toFixed(1)} T done vs ${r.expectedT} T expected (${r.headcount} × ${r.targetPerPersonT}T) · Active today: ${r.activeContributors}`}
+                      className="w-full grid grid-cols-12 items-center gap-2 text-xs text-left hover:bg-gray-50 rounded-lg py-1 transition-colors"
+                    >
+                      <div className="col-span-5 min-w-0">
+                        <span className="font-semibold text-gray-800 truncate block">
+                          {r.label} ({r.headcount})
+                        </span>
+                      </div>
+                      <div className="col-span-3 text-right font-bold text-gray-900 tabular-nums whitespace-nowrap text-[11px]">
+                        <span>{r.actualT.toFixed(1)}</span>
+                        <span className="text-gray-400 font-medium">/{r.expectedT}T</span>
+                      </div>
+                      <div className="col-span-4 flex items-center gap-1.5">
+                        <div className="h-2.5 flex-1 bg-gray-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              r.pct >= 100
+                                ? "bg-gradient-to-r from-emerald-500 to-green-600"
+                                : "bg-gradient-to-r from-emerald-400 to-green-500"
+                            }`}
+                            style={{ width: `${barW}%` }}
+                          />
+                        </div>
+                        <span className="font-extrabold text-gray-900 tabular-nums w-9 text-right flex-shrink-0">
+                          {r.pct}%
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                <span>
+                  Total:{" "}
+                  <strong className="text-gray-900">
+                    {manpowerSummary.totalActualT.toFixed(1)} / {manpowerSummary.totalExpectedT} T
+                  </strong>
+                </span>
+                <span>SV 70T · BOPT 70T · Loader 35T</span>
+              </div>
             </div>
           </div>
         )
@@ -1618,6 +2159,232 @@ export default function SpectatorManagementIntelligence({
               ))}
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manpower Productivity View All + Individual Sub-Profile Modal */}
+      <Dialog
+        open={showAllManpowerModal}
+        onOpenChange={(open) => {
+          setShowAllManpowerModal(open)
+          if (!open) setSelectedMemberKey(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-extrabold text-gray-900">
+              {selectedManpowerMember ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberKey(null)}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-purple-600 hover:text-purple-800"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>{activeManpowerRole?.label}</span>
+                </button>
+              ) : (
+                <>
+                  <Users className="h-4 w-4 text-purple-600" />
+                  <span>Manpower Productivity — {formatHeaderDateLabel(date, todayStr)}</span>
+                </>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedManpowerMember ? (
+            /* Individual Sub-Profile View */
+            <div className="overflow-y-auto space-y-4 pr-1">
+              <div className="bg-gradient-to-br from-purple-50 to-indigo-50/70 border border-purple-100 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-purple-700 border border-purple-200">
+                    {ROLE_TARGETS[selectedManpowerMember.role].shortLabel} · Target {selectedManpowerMember.targetT} T
+                  </span>
+                  <h3 className="text-lg font-black text-gray-900 mt-1">
+                    {selectedManpowerMember.name}
+                  </h3>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    Load:{" "}
+                    <strong className="text-emerald-700">
+                      {selectedManpowerMember.loadingT.toFixed(2)} T
+                    </strong>{" "}
+                    · Unload:{" "}
+                    <strong className="text-orange-600">
+                      {selectedManpowerMember.unloadingT.toFixed(2)} T
+                    </strong>{" "}
+                    · Tasks:{" "}
+                    <strong className="text-gray-900">{selectedManpowerMember.tasksCount}</strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <div className="text-right">
+                    <p className="text-xs text-gray-500 font-medium">Total Contributed</p>
+                    <p className="text-xl font-black text-gray-900">
+                      {selectedManpowerMember.totalT.toFixed(2)}{" "}
+                      <span className="text-xs font-bold text-gray-400">
+                        / {selectedManpowerMember.targetT} T
+                      </span>
+                    </p>
+                  </div>
+                  <ProgressRing
+                    pct={selectedManpowerMember.pct}
+                    color={selectedManpowerMember.pct >= 100 ? "#16a34a" : "#9333ea"}
+                  />
+                </div>
+              </div>
+
+              {selectedManpowerMember.contributions.length === 0 ? (
+                <div className="py-8 text-center text-xs text-gray-400 border border-dashed border-gray-200 rounded-xl">
+                  No loading or unloading tasks recorded for {selectedManpowerMember.name} on this date.
+                </div>
+              ) : (
+                <div className="border border-gray-100 rounded-xl overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-gray-50 border-b border-gray-100 text-[11px] font-bold text-gray-500">
+                    <span className="col-span-4">Truck</span>
+                    <span className="col-span-2">Type</span>
+                    <span className="col-span-2">Bay</span>
+                    <span className="col-span-2 text-right">Time</span>
+                    <span className="col-span-2 text-right">Contributed</span>
+                  </div>
+                  <div className="divide-y divide-gray-100">
+                    {selectedManpowerMember.contributions.map((c) => (
+                      <Link
+                        key={c.taskId}
+                        href={`/simple-task-detail/${c.taskId}`}
+                        className="grid grid-cols-12 items-center gap-2 px-3 py-2.5 text-xs hover:bg-purple-50/40 transition-colors"
+                      >
+                        <span className="col-span-4 font-bold text-gray-900 truncate flex items-center gap-1">
+                          <span className="truncate">{c.vehicleNo}</span>
+                          <ExternalLink className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                        </span>
+                        <span className="col-span-2">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                              c.isUnload
+                                ? "bg-orange-100 text-orange-700"
+                                : "bg-blue-100 text-blue-700"
+                            }`}
+                          >
+                            {c.isUnload ? "UNLOAD" : "LOAD"}
+                          </span>
+                        </span>
+                        <span className="col-span-2 text-gray-600 truncate">
+                          {c.bayNumber ? `Bay ${c.bayNumber.padStart(2, "0")}` : "—"}
+                        </span>
+                        <span className="col-span-2 text-right text-gray-600 tabular-nums">
+                          {c.activeMin > 0 ? formatLossDur(c.activeMin) : "—"}
+                        </span>
+                        <span className="col-span-2 text-right font-extrabold text-gray-900 tabular-nums">
+                          {c.contributedT.toFixed(2)} T
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Role Tabs & Member List View */
+            <div className="flex flex-col min-h-0 flex-1 space-y-3">
+              <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
+                {manpowerSummary.roles.map((r) => (
+                  <button
+                    key={r.role}
+                    type="button"
+                    onClick={() => {
+                      setManpowerRoleTab(r.role)
+                      setSelectedMemberKey(null)
+                    }}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all ${
+                      manpowerRoleTab === r.role
+                        ? "bg-white text-purple-700 shadow-sm"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    {r.label} ({r.headcount}) · {r.pct}%
+                  </button>
+                ))}
+              </div>
+
+              {activeManpowerRole && (
+                <>
+                  <div className="bg-purple-50/60 border border-purple-100 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-purple-950">
+                      Expected: <strong>{activeManpowerRole.expectedT} T</strong> ({activeManpowerRole.headcount} × {activeManpowerRole.targetPerPersonT}T)
+                    </span>
+                    <span className="font-semibold text-purple-950">
+                      Done: <strong className="text-emerald-700">{activeManpowerRole.actualT.toFixed(1)} T</strong> ·{" "}
+                      <strong className="text-purple-700">{activeManpowerRole.pct}%</strong>
+                    </span>
+                  </div>
+
+                  <div className="overflow-y-auto divide-y divide-gray-100 pr-1">
+                    {activeManpowerRole.members.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-gray-400">
+                        No members found for this role.
+                      </div>
+                    ) : (
+                      activeManpowerRole.members.map((m) => {
+                        const barPct = Math.min(100, Math.max(0, m.pct))
+                        return (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => setSelectedMemberKey(m.key)}
+                            className="w-full py-2.5 px-2 flex items-center justify-between gap-3 text-left hover:bg-gray-50 rounded-lg transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                  {m.name}
+                                </span>
+                                <span className="text-[10px] text-gray-500 font-medium">
+                                  {m.tasksCount} truck{m.tasksCount === 1 ? "" : "s"}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-gray-500 mt-0.5">
+                                Load <strong className="text-emerald-700">{m.loadingT.toFixed(1)} T</strong>
+                                {m.unloadingT > 0 && (
+                                  <>
+                                    {" "}
+                                    · Unload <strong className="text-orange-600">{m.unloadingT.toFixed(1)} T</strong>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-3 flex-shrink-0">
+                              <div className="text-right">
+                                <p className="text-xs font-extrabold text-gray-900 tabular-nums">
+                                  {m.totalT.toFixed(1)} / {m.targetT} T
+                                </p>
+                                <div className="w-20 h-1.5 bg-gray-100 rounded-full overflow-hidden mt-1">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-500"
+                                    style={{ width: `${barPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                              <span
+                                className={`text-xs font-black tabular-nums w-10 text-right ${
+                                  m.pct >= 100
+                                    ? "text-emerald-600"
+                                    : m.pct > 0
+                                      ? "text-gray-900"
+                                      : "text-gray-400"
+                                }`}
+                              >
+                                {m.pct}%
+                              </span>
+                              <ChevronRight className="h-4 w-4 text-gray-300" />
+                            </div>
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>
