@@ -196,6 +196,17 @@ function computeDoneTonnage(t: RawTaskRow): number {
   )
 }
 
+function computePlannedTonnage(t: RawTaskRow): number {
+  const ltp = t.loading_task_products ?? []
+  return (
+    ltp.reduce((sum, lp) => {
+      const prod = Array.isArray(lp.product) ? lp.product[0] : lp.product
+      const qty = Number(lp.planned_quantity ?? lp.actual_quantity) || 0
+      return sum + qty * (Number(prod?.unit_weight) || 0)
+    }, 0) / 1000
+  )
+}
+
 function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
   const filtered =
     bayFilter === "all"
@@ -210,6 +221,8 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
   let loadingDoneT = 0
   let unloadingDoneT = 0
   let invoicedDoneT = 0
+  let expectedLoadingT = 0
+  let expectedUnloadingT = 0
   let totalActiveHrs = 0
 
   for (const t of filtered) {
@@ -218,6 +231,12 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
 
     const unload = isUnloadingTask(t)
     const done = isTaskDone(t)
+
+    if (!unload) {
+      expectedLoadingT += computePlannedTonnage(t)
+    } else {
+      expectedUnloadingT += computePlannedTonnage(t)
+    }
 
     if (!unload && done) {
       loadedVehicles.add(vKey)
@@ -283,6 +302,7 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
   const invoicedTrucks = invoicedVehicles.size
   const unloadedTrucks = unloadedVehicles.size
   const totalTonnage = loadingDoneT + unloadingDoneT
+  const expectedTotalT = expectedLoadingT + expectedUnloadingT
   const throughputTph = totalActiveHrs > 0 ? totalTonnage / totalActiveHrs : 0
 
   return {
@@ -293,6 +313,9 @@ function computeKpiSummary(tasks: RawTaskRow[], bayFilter: string) {
     loadingDoneT,
     unloadingDoneT,
     invoicedDoneT,
+    expectedLoadingT,
+    expectedUnloadingT,
+    expectedTotalT,
     totalTonnage,
     totalActiveHrs,
     throughputTph,
@@ -563,7 +586,7 @@ function LossDonutChart({
   }, [nonZero, totalLossMin, circumference])
 
   return (
-    <div className="relative flex items-center justify-center flex-shrink-0 w-[144px] h-[144px] xl:w-[132px] xl:h-[132px]">
+    <div className="relative flex items-center justify-center flex-shrink-0 w-[132px] h-[132px] xl:w-[116px] xl:h-[116px]">
       <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90 w-full h-full">
         <circle
           cx={size / 2}
@@ -1663,7 +1686,7 @@ function BayUtilisationGauge({ pct }: { pct: number }) {
   const filledLen = (clamped / 100) * halfCirc
 
   return (
-    <div className="relative flex flex-col items-center justify-end flex-shrink-0 w-[150px] h-[86px] xl:w-[138px] xl:h-[80px]">
+    <div className="relative flex flex-col items-center justify-end flex-shrink-0 w-[144px] h-[82px] xl:w-[126px] xl:h-[74px]">
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full">
         <path
           d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
@@ -1709,7 +1732,7 @@ function ProgressRing({
   const dashOffset = circumference - (clamped / 100) * circumference
 
   return (
-    <div className="relative flex items-center justify-center flex-shrink-0 w-[144px] h-[144px] xl:w-[132px] xl:h-[132px]">
+    <div className="relative flex items-center justify-center flex-shrink-0 w-14 h-14 xl:w-12 xl:h-12">
       <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90 w-full h-full">
         <circle
           cx={size / 2}
@@ -1732,7 +1755,7 @@ function ProgressRing({
           className="transition-all duration-500"
         />
       </svg>
-      <span className="absolute text-[11px] font-extrabold text-gray-800">{clamped}%</span>
+      <span className="absolute text-xs xl:text-[11px] font-extrabold text-gray-800">{clamped}%</span>
     </div>
   )
 }
@@ -1747,12 +1770,12 @@ function DeltaLine({
   fallbackText: string
 }) {
   if (diff === null) {
-    return <p className="text-[11px] text-gray-500 font-medium truncate">{fallbackText}</p>
+    return <p className="text-xs xl:text-[11px] text-gray-500 font-medium truncate">{fallbackText}</p>
   }
   const positive = diff >= 0
   return (
     <p
-      className={`text-[11px] font-semibold flex items-center gap-0.5 truncate ${
+      className={`text-xs xl:text-[11px] font-semibold flex items-center gap-0.5 truncate ${
         positive ? "text-emerald-600" : "text-rose-600"
       }`}
     >
@@ -2082,22 +2105,26 @@ export default function SpectatorManagementIntelligence({
           {/* 1. Loaded Trucks */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 xl:px-3.5 xl:py-2.5 shadow-sm flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-11 w-11 xl:h-9 xl:w-9 rounded-2xl xl:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center flex-shrink-0">
-                <Truck className="h-5 w-5 xl:h-4 xl:w-4 text-blue-600" />
+              <div className="h-11 w-11 xl:h-10 xl:w-10 rounded-2xl xl:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center flex-shrink-0">
+                <Truck className="h-5 w-5 text-blue-600" />
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs xl:text-[11px] font-semibold text-gray-500 truncate">Loaded Trucks</p>
-                <p className="text-2xl xl:text-xl font-black text-gray-900 leading-tight">
+                <p className="text-xs xl:text-xs font-semibold text-gray-500 truncate">Loaded Trucks</p>
+                <p className="text-2xl xl:text-2xl font-black text-gray-900 leading-tight">
                   {todaySummary.loadedTrucks}
                   <span className="text-base xl:text-sm font-bold text-gray-400">
                     {" "}
                     / {todaySummary.totalTrucks}
                   </span>
                 </p>
-                <p className="text-[11px] xl:text-[10px] font-medium text-gray-500 truncate">
+                <p className="text-xs xl:text-xs font-medium text-gray-500 truncate">
                   Loaded:{" "}
                   <span className="font-bold text-blue-600">
-                    {todaySummary.loadingDoneT.toFixed(1)} T
+                    {todaySummary.loadingDoneT.toFixed(1)}
+                  </span>
+                  <span className="font-semibold text-gray-400">
+                    {" "}
+                    / {todaySummary.expectedLoadingT.toFixed(1)} T
                   </span>
                 </p>
                 <DeltaLine
@@ -2113,16 +2140,19 @@ export default function SpectatorManagementIntelligence({
           {/* 2. Total Tonnage (Loading + Unloading) */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 xl:px-3.5 xl:py-2.5 shadow-sm flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-11 w-11 xl:h-9 xl:w-9 rounded-2xl xl:rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center flex-shrink-0">
-                <Weight className="h-5 w-5 xl:h-4 xl:w-4 text-amber-600" />
+              <div className="h-11 w-11 xl:h-10 xl:w-10 rounded-2xl xl:rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center flex-shrink-0">
+                <Weight className="h-5 w-5 text-amber-600" />
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs xl:text-[11px] font-semibold text-gray-500 truncate">Total Tonnage</p>
-                <p className="text-2xl xl:text-xl font-black text-gray-900 leading-tight">
+                <p className="text-xs xl:text-xs font-semibold text-gray-500 truncate">Total Tonnage</p>
+                <p className="text-2xl xl:text-2xl font-black text-gray-900 leading-tight">
                   {todaySummary.totalTonnage.toFixed(1)}
-                  <span className="text-sm xl:text-xs font-bold text-gray-400 ml-1">T</span>
+                  <span className="text-base xl:text-sm font-bold text-gray-400">
+                    {" "}
+                    / {todaySummary.expectedTotalT.toFixed(1)} T
+                  </span>
                 </p>
-                <p className="text-[11px] xl:text-[10px] font-medium text-gray-500 truncate">
+                <p className="text-xs xl:text-xs font-medium text-gray-500 truncate">
                   Load{" "}
                   <span className="font-bold text-emerald-600">
                     {todaySummary.loadingDoneT.toFixed(1)} T
@@ -2146,22 +2176,26 @@ export default function SpectatorManagementIntelligence({
           {/* 3. Invoices (Dispatched Trucks) */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 xl:px-3.5 xl:py-2.5 shadow-sm flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-11 w-11 xl:h-9 xl:w-9 rounded-2xl xl:rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
-                <FileCheck2 className="h-5 w-5 xl:h-4 xl:w-4 text-purple-600" />
+              <div className="h-11 w-11 xl:h-10 xl:w-10 rounded-2xl xl:rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
+                <FileCheck2 className="h-5 w-5 text-purple-600" />
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs xl:text-[11px] font-semibold text-gray-500 truncate">Invoices</p>
-                <p className="text-2xl xl:text-xl font-black text-gray-900 leading-tight">
+                <p className="text-xs xl:text-xs font-semibold text-gray-500 truncate">Invoices</p>
+                <p className="text-2xl xl:text-2xl font-black text-gray-900 leading-tight">
                   {todaySummary.invoicedTrucks}
                   <span className="text-base xl:text-sm font-bold text-gray-400">
                     {" "}
                     / {todaySummary.totalTrucks}
                   </span>
                 </p>
-                <p className="text-[11px] xl:text-[10px] font-medium text-gray-500 truncate">
+                <p className="text-xs xl:text-xs font-medium text-gray-500 truncate">
                   Invoiced:{" "}
                   <span className="font-bold text-purple-600">
-                    {todaySummary.invoicedDoneT.toFixed(1)} T
+                    {todaySummary.invoicedDoneT.toFixed(1)}
+                  </span>
+                  <span className="font-semibold text-gray-400">
+                    {" "}
+                    / {todaySummary.expectedLoadingT.toFixed(1)} T
                   </span>
                 </p>
                 <DeltaLine
@@ -2177,12 +2211,12 @@ export default function SpectatorManagementIntelligence({
           {/* 4. Unloading Trucks */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 xl:px-3.5 xl:py-2.5 shadow-sm flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-11 w-11 xl:h-9 xl:w-9 rounded-2xl xl:rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center flex-shrink-0">
-                <PackageMinus className="h-5 w-5 xl:h-4 xl:w-4 text-orange-600" />
+              <div className="h-11 w-11 xl:h-10 xl:w-10 rounded-2xl xl:rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center flex-shrink-0">
+                <PackageMinus className="h-5 w-5 text-orange-600" />
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs xl:text-[11px] font-semibold text-gray-500 truncate">Unloading Trucks</p>
-                <p className="text-2xl xl:text-xl font-black text-gray-900 leading-tight">
+                <p className="text-xs xl:text-xs font-semibold text-gray-500 truncate">Unloading Trucks</p>
+                <p className="text-2xl xl:text-2xl font-black text-gray-900 leading-tight">
                   {todaySummary.unloadedTrucks}
                   <span className="text-base xl:text-sm font-bold text-gray-400">
                     {" "}
@@ -2202,14 +2236,14 @@ export default function SpectatorManagementIntelligence({
           {/* 5. Throughput (T/hr) */}
           <div className="bg-white border border-gray-100 rounded-2xl p-4 xl:px-3.5 xl:py-2.5 shadow-sm flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-11 w-11 xl:h-9 xl:w-9 rounded-2xl xl:rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
-                <Gauge className="h-5 w-5 xl:h-4 xl:w-4 text-emerald-600" />
+              <div className="h-11 w-11 xl:h-10 xl:w-10 rounded-2xl xl:rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
+                <Gauge className="h-5 w-5 text-emerald-600" />
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs xl:text-[11px] font-semibold text-gray-500 truncate">Throughput</p>
-                <p className="text-2xl xl:text-xl font-black text-gray-900 leading-tight tabular-nums">
+                <p className="text-xs xl:text-xs font-semibold text-gray-500 truncate">Throughput</p>
+                <p className="text-2xl xl:text-2xl font-black text-gray-900 leading-tight tabular-nums">
                   {todaySummary.throughputTph > 0 ? todaySummary.throughputTph.toFixed(1) : "0.0"}
-                  <span className="text-sm xl:text-xs font-bold text-gray-700 ml-1">T/hr</span>
+                  <span className="text-sm xl:text-sm font-bold text-gray-700 ml-1">T/hr</span>
                 </p>
                 <DeltaLine
                   diff={throughputDeltaPct}
@@ -2229,7 +2263,7 @@ export default function SpectatorManagementIntelligence({
       {/* Step 2, 3 & 9: Loss Tree – Loading Time Loss + Bay Utilisation + Throughput Trend */}
       {!(loading && allTasks.length === 0) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1.15fr] gap-4 xl:gap-2.5 xl:flex-[1.08] xl:min-h-0">
-          <div className="bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 xl:p-3 shadow-sm flex flex-col justify-between space-y-4 xl:space-y-1.5 min-h-0">
+          <div className="relative bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 xl:p-3 shadow-sm flex flex-col justify-between space-y-4 xl:space-y-1.5 min-h-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="h-8 w-8 xl:h-7 xl:w-7 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center flex-shrink-0">
@@ -2316,21 +2350,37 @@ export default function SpectatorManagementIntelligence({
               </div>
             </div>
 
-            {/* Supervisor Subcategory Detail Strip (when a category with reasons is hovered/tapped) */}
+            {/* Floating Subcategory Detail Modal/Popover (keeps parent card height constant) */}
             {selectedLossCat && selectedLossCat.reasons.length > 0 && (
-              <div className="bg-purple-50/50 border border-purple-100 rounded-xl px-3 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-bold text-purple-900 mr-1">
-                  {selectedLossCat.label}:
-                </span>
-                {selectedLossCat.reasons.map((r) => (
-                  <span
-                    key={r.reason}
-                    className="inline-flex items-center gap-1 bg-white border border-purple-200 text-gray-800 px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                  >
-                    <span>{r.reason}</span>
-                    <span className="text-purple-700 font-bold">{formatLossDur(r.minutes)}</span>
+              <div
+                role="tooltip"
+                className="pointer-events-none absolute left-3 right-3 bottom-10 z-30 bg-white/95 backdrop-blur-sm border border-purple-200 rounded-xl px-3.5 py-2.5 shadow-xl"
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2.5 w-2.5 rounded-[3px] flex-shrink-0"
+                      style={{ backgroundColor: selectedLossCat.color }}
+                    />
+                    <span className="text-xs font-extrabold text-gray-900 truncate">
+                      {selectedLossCat.label}
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-purple-700 flex-shrink-0">
+                    {formatLossDur(selectedLossCat.minutes)} ({selectedLossCat.pct}%)
                   </span>
-                ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedLossCat.reasons.map((r) => (
+                    <span
+                      key={r.reason}
+                      className="inline-flex items-center gap-1.5 bg-purple-50/80 border border-purple-200 text-gray-800 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    >
+                      <span>{r.reason}</span>
+                      <span className="text-purple-700 font-bold">{formatLossDur(r.minutes)}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
