@@ -3169,7 +3169,7 @@ export default function SpectatorManagementIntelligence({
                 <>
                   <div className="bg-purple-50/60 border border-purple-100 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-purple-950">
-                      Expected: <strong>{activeManpowerRole.expectedT} T</strong> ({activeManpowerRole.headcount} × {activeManpowerRole.targetPerPersonT}T)
+                      {/* Expected: <strong>{activeManpowerRole.expectedT} T</strong> ({activeManpowerRole.headcount} × {activeManpowerRole.targetPerPersonT}T) */}
                     </span>
                     <span className="font-semibold text-purple-950">
                       Done: <strong className="text-emerald-700">{activeManpowerRole.actualT.toFixed(1)} T</strong> ·{" "}
