@@ -778,17 +778,6 @@ function computeProductPerformanceSummary(tasks: RawTaskRow[], bayFilter: string
 
 type ManpowerRoleKey = "supervisors" | "loaders" | "bopts"
 
-interface ManpowerRosterMember {
-  id: number
-  name: string
-}
-
-interface ManpowerRoster {
-  supervisors: ManpowerRosterMember[]
-  loaders: ManpowerRosterMember[]
-  bopts: ManpowerRosterMember[]
-}
-
 interface ManpowerTaskContribution {
   taskId: number
   vehicleNo: string
@@ -2755,7 +2744,45 @@ export default function SpectatorManagementIntelligence({
           theoreticalCapacityT > 0
             ? Math.round((actualDailyT / theoreticalCapacityT) * 100)
             : 0
-        const additionalPotentialT = Math.max(0, theoreticalCapacityT - actualDailyT)
+
+        // Operational day: 09:00 AM to 11:00 PM IST (14h = 840m)
+        const startMin = 7 * 60
+        const endMin = 23 * 60
+        const totalDayMin = endMin - startMin
+        let elapsedMin = totalDayMin
+        let remainingMin = 0
+
+        if (date === todayStr) {
+          const istParts = new Intl.DateTimeFormat("en-GB", {
+            timeZone: "Asia/Kolkata",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }).formatToParts(new Date())
+          const hh = Number(istParts.find((p) => p.type === "hour")?.value ?? 0)
+          const mm = Number(istParts.find((p) => p.type === "minute")?.value ?? 0)
+          const nowMin = (Number.isFinite(hh) ? hh : 0) * 60 + (Number.isFinite(mm) ? mm : 0)
+          elapsedMin = Math.max(0, Math.min(totalDayMin, nowMin - startMin))
+          remainingMin = Math.max(0, endMin - Math.max(startMin, nowMin))
+        } else if (date > todayStr) {
+          elapsedMin = 0
+          remainingMin = totalDayMin
+        }
+
+        const elapsedHrs = elapsedMin / 60
+        const remainingHrs = remainingMin / 60
+        const possibleDispatchT = actualDailyT + remainingHrs * bayCount * 10
+        const currentRateTph = elapsedHrs > 0 ? actualDailyT / elapsedHrs : 0
+        const requiredRateTph =
+          remainingHrs > 0 ? Math.max(0, theoreticalCapacityT - actualDailyT) / remainingHrs : 0
+
+        const formatClockHm = (mins: number) => {
+          const m = Math.max(0, Math.round(mins))
+          const h = Math.floor(m / 60)
+          const rem = m % 60
+          return `${String(h).padStart(2, "0")}h ${String(rem).padStart(2, "0")}m`
+        }
+
         const formatTonCompact = (val: number) =>
           Math.abs(val - Math.round(val)) < 0.05
             ? Math.round(val).toLocaleString("en-IN")
@@ -2862,63 +2889,116 @@ export default function SpectatorManagementIntelligence({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-12 items-center gap-3 xl:gap-2 flex-1">
-                <div className="sm:col-span-3 space-y-0.5">
-                  <p className="text-[11px] xl:text-[10px] font-semibold text-gray-500 leading-tight">
-                    Actual
-                    <br />
-                    Daily Dispatched
-                  </p>
-                  <p className="text-xl xl:text-lg font-black text-gray-900 tabular-nums">
-                    {formatTonCompact(actualDailyT)} T
-                  </p>
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-stretch gap-2.5 xl:gap-2 flex-1">
+                {/* Left: Actual, Theoretical, Achievement */}
+                <div className="sm:col-span-6 grid grid-cols-3 items-center gap-2 rounded-xl border border-gray-100 bg-gray-50/40 px-2.5 py-1.5">
+                  <div className="space-y-0.5">
+                    <p className="text-[10px] font-semibold text-gray-500 leading-tight">
+                      Actual Tonnage
+                      <span className="block text-[9px] text-gray-400">(Till Now)</span>
+                    </p>
+                    <p className="text-lg xl:text-base font-black text-gray-900 tabular-nums">
+                      {formatTonCompact(actualDailyT)} T
+                    </p>
+                  </div>
+
+                  <div className="space-y-0.5 border-l border-gray-200 pl-2">
+                    <p className="text-[10px] font-semibold text-gray-500 leading-tight">
+                      Theoretical Capacity
+                      <span className="block text-[9px] text-gray-400">(Full Day)</span>
+                    </p>
+                    <p className="text-lg xl:text-base font-black text-gray-900 tabular-nums">
+                      {formatTonCompact(theoreticalCapacityT)} T
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col items-center space-y-0.5 border-l border-gray-200 pl-2">
+                    <p className="text-[10px] font-semibold text-gray-500 text-center leading-tight">
+                      Capacity
+                      <span className="block">Achievement</span>
+                    </p>
+                    <span
+                      className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-lg text-sm font-black tabular-nums ${
+                        capacityPct >= 80
+                          ? "bg-emerald-100 text-emerald-700"
+                          : capacityPct >= 50
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-rose-100 text-rose-700"
+                      }`}
+                    >
+                      {capacityPct}%
+                    </span>
+                  </div>
                 </div>
 
-                <div className="sm:col-span-3 space-y-0.5">
-                  <p className="text-[11px] xl:text-[10px] font-semibold text-gray-500 leading-tight">
-                    Theoretical
-                    <br />
-                    Capacity
-                  </p>
-                  <p className="text-xl xl:text-lg font-black text-gray-900 tabular-nums">
-                    {formatTonCompact(theoreticalCapacityT)} T
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2 flex flex-col items-start sm:items-center space-y-1">
-                  <p className="text-[11px] xl:text-[10px] font-semibold text-gray-500 text-left sm:text-center leading-tight">
-                    Capacity
-                    <br />
-                    Utilisation
-                  </p>
-                  <span
-                    className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-xl text-base xl:text-sm font-black tabular-nums ${
-                      capacityPct >= 80
-                        ? "bg-emerald-100 text-emerald-700"
-                        : capacityPct >= 50
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-rose-100 text-rose-700"
-                    }`}
-                  >
-                    {capacityPct}%
-                  </span>
-                </div>
-
-                <div className="col-span-2 sm:col-span-4 rounded-xl bg-purple-50/70 border border-purple-200 px-3 py-2 flex items-center gap-2">
+                {/* Right: Possible & Ideal Dispatch Potential */}
+                <div className="sm:col-span-6 rounded-xl bg-purple-50/70 border border-purple-200 px-3 py-1.5 flex items-center gap-2.5">
                   <div className="h-8 w-8 xl:h-7 xl:w-7 rounded-full bg-white border border-purple-200 flex items-center justify-center flex-shrink-0">
                     <Target className="h-4 w-4 xl:h-3.5 xl:w-3.5 text-purple-600" />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold text-purple-900 leading-tight">
-                      Additional Dispatch Potential
-                    </p>
-                    <p className="text-lg xl:text-base font-black text-gray-900 tabular-nums leading-tight mt-0.5">
-                      {formatTonCompact(additionalPotentialT)} T / day
-                    </p>
-                    <p className="text-[10px] text-purple-700 leading-tight">
-                      (Theoretical − Dispatched)
-                    </p>
+                  <div className="flex-1 grid grid-cols-2 gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold text-purple-900 leading-tight">
+                        Possible Dispatch Potential
+                        <span className="block text-[9px] font-medium text-purple-700">
+                          (Rem. hrs × {bayCount} × 10T)
+                        </span>
+                      </p>
+                      <p className="text-lg xl:text-base font-black text-gray-900 tabular-nums leading-tight mt-0.5">
+                        {formatTonCompact(possibleDispatchT)} T
+                      </p>
+                    </div>
+                    <div className="min-w-0 border-l border-purple-200 pl-2">
+                      <p className="text-[10px] font-bold text-purple-900 leading-tight">
+                        Ideal Dispatch Potential
+                        <span className="block text-[9px] font-medium text-purple-700">
+                          (Full Day Target)
+                        </span>
+                      </p>
+                      <p className="text-lg xl:text-base font-black text-gray-900 tabular-nums leading-tight mt-0.5">
+                        {formatTonCompact(theoreticalCapacityT)} T
+                      </p>
+                    </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Bottom Strip: Elapsed / Remaining Time + Current / Required Throughput */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2.5 xl:gap-2">
+                <div className="sm:col-span-5 rounded-xl border border-gray-100 bg-gray-50/50 px-2.5 py-1.5 flex items-center gap-2.5">
+                  <div className="h-7 w-7 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
+                    <Clock className="h-3.5 w-3.5 text-purple-700" />
+                  </div>
+                  <div className="flex-1 grid grid-cols-2 gap-2">
+                    <div>
+                      <p className="text-[9px] font-semibold text-gray-500">Elapsed Time</p>
+                      <p className="text-xs font-extrabold text-gray-900 tabular-nums">
+                        {formatClockHm(elapsedMin)}
+                      </p>
+                    </div>
+                    <div className="border-l border-gray-200 pl-2">
+                      <p className="text-[9px] font-semibold text-gray-500">Remaining (till 11 PM)</p>
+                      <p className="text-xs font-extrabold text-gray-900 tabular-nums">
+                        {formatClockHm(remainingMin)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-7 rounded-xl bg-purple-50/60 border border-purple-100 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-gray-700">
+                    Current Throughput:{" "}
+                    <strong className="text-gray-900 tabular-nums">
+                      {currentRateTph.toFixed(1)} T/hr
+                    </strong>
+                  </span>
+                  <span className="text-purple-300 hidden sm:inline">|</span>
+                  <span className="font-semibold text-gray-700">
+                    Required for Ideal:{" "}
+                    <strong className="text-purple-800 tabular-nums">
+                      {requiredRateTph.toFixed(1)} T/hr
+                    </strong>
+                  </span>
                 </div>
               </div>
             </div>
