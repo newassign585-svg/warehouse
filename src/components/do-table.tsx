@@ -18,6 +18,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Edit, Trash2, AlertTriangle } from "lucide-react"
+import { dateUtils } from "@/lib/utils"
 
 interface DOEntry {
   id: number
@@ -66,12 +67,12 @@ interface LoadingTask {
   is_active: boolean
   bay_number?: string
   users?:
-    | {
-        name: string
-      }
-    | Array<{
-        name: string
-      }>
+  | {
+    name: string
+  }
+  | Array<{
+    name: string
+  }>
   loading_snapshots?: Array<{
     product_id: number
     quantity: number
@@ -239,12 +240,14 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             )
           `)
 
-      // Add date filter based on created_at if provided
       if (dateFilter) {
-        const filterDate = new Date(dateFilter)
-        const startOfDay = new Date(filterDate.setHours(0, 0, 0, 0)).toISOString()
-        const endOfDay = new Date(filterDate.setHours(23, 59, 59, 999)).toISOString()
-        query = query.gte("created_at", startOfDay).lte("created_at", endOfDay)
+        const startUTC = dateUtils.getDateStartUTC(dateFilter)
+        const endUTC = dateUtils.getDateEndUTC(dateFilter)
+
+        // OR (do_date is null AND created_at is on the same day)
+        query = query.or(
+          `do_date.eq."${startUTC}",and(do_date.is.null,created_at.gte."${startUTC}T00:00:00",created_at.lt."${startUTC}T23:59:59.999")`,
+        )
       }
 
       // Execute the query with ordering by created_at
@@ -307,7 +310,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
 
               current_tonnage = Object.values(latestSnapshots).reduce((sum: number, snapshot: SnapshotData) => {
                 const weight = snapshot.product?.unit_weight || 0
-                return sum + snapshot.quantity * weight
+                return sum + snapshot.quantity * weight / 1000
               }, 0)
             }
           } else if (latestTask.is_active === false) {
@@ -320,7 +323,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 current_tonnage = submission.loading_task_submission_products.reduce(
                   (sum: number, product: SubmissionProductData) => {
                     const weight = product.product?.unit_weight || 0
-                    return sum + product.quantity * weight
+                    return sum + product.quantity * weight / 1000
                   },
                   0,
                 )
@@ -350,7 +353,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             const name = productItem.product?.name || "Unknown Product"
 
             total_quantity += quantity
-            total_tonnage += quantity * unit_weight
+            total_tonnage += quantity * unit_weight / 1000
             product_count += 1
 
             products.push({
@@ -543,7 +546,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             </Badge>
             <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
               <CheckCircle2 className="h-3 w-3 mr-1" />
-              {row.current_tonnage} tons shipped
+              {(row.current_tonnage || 0).toFixed(2)} T shipped
             </Badge>
           </div>
         )
@@ -582,7 +585,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 <div key={index} className="text-xs flex justify-between gap-2">
                   <span className="truncate">{product.name}</span>
                   <span className="text-gray-500 whitespace-nowrap">
-                    {product.quantity} × {product.unit_weight}kg
+                    {product.quantity} × {(product.unit_weight / 1000).toFixed(2)}T
                   </span>
                 </div>
               ))}
@@ -687,7 +690,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                 {row.loading_status === "in-progress" ? (
                   <div className="space-y-1">
                     <div className="text-sm font-medium">
-                      {row.current_tonnage}/{row.total_tonnage} tons
+                      {(row.current_tonnage || 0).toFixed(2)}/{row.total_tonnage.toFixed(2)} T
                     </div>
                     <div className="w-full bg-gray-200 rounded-full h-2">
                       <div
@@ -700,7 +703,7 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                   </div>
                 ) : (
                   <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold w-fit">
-                    {row.loading_status === "completed" ? row.current_tonnage : row.total_tonnage} tons
+                    {(row.loading_status === "completed" ? (row.current_tonnage || 0) : row.total_tonnage).toFixed(2)} T
                   </Badge>
                 )}
               </div>
@@ -846,12 +849,12 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
                         ></div>
                       </div>
                       <span className="text-sm font-medium whitespace-nowrap">
-                        {row.current_tonnage}/{row.total_tonnage} tons
+                        {(row.current_tonnage || 0).toFixed(2)}/{row.total_tonnage.toFixed(2)} T
                       </span>
                     </div>
                   ) : (
                     <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 font-semibold">
-                      {row.loading_status === "completed" ? row.current_tonnage : row.total_tonnage} tons
+                      {(row.loading_status === "completed" ? (row.current_tonnage || 0) : row.total_tonnage).toFixed(2)} T
                     </Badge>
                   )}
                 </TableCell>
@@ -927,7 +930,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <Package className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">All</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-gray-100 text-gray-800 border-gray-200"
+              >
                 {allCount}
               </Badge>
             </TabsTrigger>
@@ -937,7 +943,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <AlertCircle className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Pending</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-amber-100 text-amber-800 border-amber-200"
+              >
                 {pendingCount}
               </Badge>
             </TabsTrigger>
@@ -947,7 +956,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <Activity className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Active</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-blue-100 text-blue-800 border-blue-200"
+              >
                 {activeCount}
               </Badge>
             </TabsTrigger>
@@ -957,7 +969,10 @@ export default function EnhancedDOTable({ dateFilter }: DOTableProps) {
             >
               <CheckCircle className="h-3.5 w-3.5 mb-1" />
               <span className="text-[10px] font-medium">Done</span>
-              <Badge variant="secondary" className="mt-1 h-4 px-1.5 text-[8px] bg-emerald-100 text-emerald-800 border-emerald-200">
+              <Badge
+                variant="secondary"
+                className="mt-1 h-4 px-1.5 text-[8px] bg-emerald-100 text-emerald-800 border-emerald-200"
+              >
                 {completedCount}
               </Badge>
             </TabsTrigger>

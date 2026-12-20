@@ -1,0 +1,217 @@
+"use client"
+
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { useUser } from "@/lib/user-context"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
+import Link from "next/link"
+import { useEffect, useState } from "react"
+import { User } from "lucide-react"
+
+type LoadingTableProps = {
+  filterStatus?: "all" | "unassigned" | "assigned" | "new" | "in-progress" | "completed"
+  searchQuery?: string
+  assignedSubFilter?: "all" | "not-picked" | "progress" | "completed"
+  dateFilter?: string
+}
+
+export default function LoadingTable({
+  filterStatus = "all",
+  searchQuery = "",
+  assignedSubFilter = "all",
+  dateFilter,
+}: LoadingTableProps) {
+  const { isWareHouseIncharge } = useUser()
+  const [filteredData, setFilteredData] = useState<any[]>([])
+
+  // ... existing state and functions ...
+
+  return (
+    <div className="relative">
+      {isWareHouseIncharge ? (
+        <div className="divide-y divide-gray-100">
+          {(filteredData as DOEntry[]).map((row) => {
+            // Enhanced color scheme for different statuses
+            let dotColor = "bg-blue-500" // default
+            let statusText = "Assigned"
+
+            if (!row.is_assigned) {
+              dotColor = "bg-amber-500"
+              statusText = "Unassigned"
+            } else if (row.task_status) {
+              switch (row.task_status) {
+                case "not-picked":
+                  dotColor = "bg-blue-500"
+                  statusText = "Assigned"
+                  break
+                case "in-progress":
+                  dotColor = "bg-orange-500"
+                  statusText = "Active"
+                  break
+                case "completed":
+                  dotColor = "bg-green-500"
+                  statusText = "Done"
+                  break
+                default:
+                  dotColor = row.is_assigned ? "bg-blue-500" : "bg-amber-500"
+                  statusText = row.is_assigned ? "Assigned" : "Unassigned"
+              }
+            }
+
+            return (
+              <div key={row.id}>
+                {!row.is_assigned && isWareHouseIncharge ? (
+                  // For unassigned DOs, show assignable card
+                  <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                    {/* Enhanced Status Dot */}
+                    <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+
+                    {/* Main Content */}
+                    <div className="flex-1 min-w-0">
+                      <div className="grid grid-cols-3 gap-x-6 gap-y-1.5">
+                        {/* Row 1: DO Number, Vehicle Number, Status */}
+                        <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
+                        <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                        <div className="flex justify-end">
+                          <Badge className={`text-xs px-2 py-0.5 ${
+                            !row.is_assigned 
+                              ? "bg-amber-100 text-amber-700" 
+                              : row.task_status === "completed"
+                                ? "bg-green-100 text-green-700"
+                                : row.task_status === "in-progress"
+                                  ? "bg-orange-100 text-orange-700"
+                                  : "bg-blue-100 text-blue-700"
+                          }`}>
+                            {statusText}
+                          </Badge>
+                        </div>
+
+                        {/* Row 2: Client Name, Supervisor Name, Weight */}
+                        <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                        <p className="text-xs text-purple-600 truncate text-center">
+                          {row.supervisor_name || "Not assigned"}
+                        </p>
+                        <p className="text-xs text-indigo-600 truncate text-right">
+                          {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight
+                            ? `${row.actual_weight} tons`
+                            : "Weight: N/A"}
+                        </p>
+
+                        {/* Row 3: Bay No, Overdue, ETC */}
+                        <p className="text-xs text-gray-600 truncate">
+                          {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                        </p>
+                        <p className="text-xs text-red-600 truncate text-center">
+                          {row.time_remaining?.includes("Overdue") ? row.time_remaining : ""}
+                        </p>
+                        <div className="flex flex-col items-end">
+                          {row.task_status === "in-progress" && row.estimated_completion && (
+                            <p className="text-xs text-orange-600 truncate">
+                              ETC: {row.estimated_completion}
+                            </p>
+                          )}
+                          {row.task_status === "completed" && row.actual_duration && (
+                            <p className="text-xs text-green-600 truncate">
+                              {row.actual_duration}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                      {/* Assign Button */}
+                      <div className="absolute right-3 top-2">
+                        <Button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleAssignClick(row)
+                          }}
+                          variant="outline"
+                          size="sm"
+                          className="h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
+                        >
+                          <User className="h-3 w-3 mr-1" />
+                          Assign
+                        </Button>
+                      </div>
+                    </div>
+                ) : (
+                  // For assigned DOs, keep clickable link
+                  <Link
+                    href={
+                      row.task_status === "in-progress"
+                        ? `/loading-progress?id=${row.loading_task_id}`
+                        : row.task_status === "completed"
+                          ? `/loading-details?id=${row.loading_task_id}`
+                          : `/loading-progress?id=${row.loading_task_id || row.id}`
+                    }
+                  >
+                    <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                      {/* Enhanced Status Dot */}
+                      <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+
+                      {/* Main Content */}
+                      <div className="flex-1 min-w-0">
+                        <div className="grid grid-cols-3 gap-x-6 gap-y-1.5">
+                          {/* Row 1: DO Number, Vehicle Number, Status */}
+                          <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
+                          <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                          <div className="flex justify-end">
+                            <Badge className={`text-xs px-2 py-0.5 ${
+                              !row.is_assigned 
+                                ? "bg-amber-100 text-amber-700" 
+                                : row.task_status === "completed"
+                                  ? "bg-green-100 text-green-700"
+                                  : row.task_status === "in-progress"
+                                    ? "bg-orange-100 text-orange-700"
+                                    : "bg-blue-100 text-blue-700"
+                            }`}>
+                              {statusText}
+                            </Badge>
+                          </div>
+
+                          {/* Row 2: Client Name, Supervisor Name, Weight */}
+                          <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                          <p className="text-xs text-purple-600 truncate text-center">
+                            {row.supervisor_name || "Not assigned"}
+                          </p>
+                          <p className="text-xs text-indigo-600 truncate text-right">
+                            {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight
+                              ? `${row.actual_weight} tons`
+                              : "Weight: N/A"}
+                          </p>
+
+                          {/* Row 3: Bay No, Overdue, ETC */}
+                          <p className="text-xs text-gray-600 truncate">
+                            {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                          </p>
+                          <p className="text-xs text-red-600 truncate text-center">
+                            {row.time_remaining?.includes("Overdue") ? row.time_remaining : ""}
+                          </p>
+                          <div className="flex flex-col items-end">
+                            {row.task_status === "in-progress" && row.estimated_completion && (
+                              <p className="text-xs text-orange-600 truncate">
+                                ETC: {row.estimated_completion}
+                              </p>
+                            )}
+                            {row.task_status === "completed" && row.actual_duration && (
+                              <p className="text-xs text-green-600 truncate">
+                                {row.actual_duration}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        // ... existing loading supervisor view ...
+      )}
+    </div>
+  )
+} 

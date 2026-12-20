@@ -30,6 +30,11 @@ interface DoMasterProduct {
   product_id: Product
 }
 
+interface Client {
+  id: number
+  name: string
+}
+
 function EditDOPageContent() {
   const router = useRouter()
   const params = useParams()
@@ -39,6 +44,7 @@ function EditDOPageContent() {
   const [doData, setDoData] = useState<DOData | null>(null)
   const [availableProducts, setAvailableProducts] = useState<Product[]>([])
   const [availableTransporters, setAvailableTransporters] = useState<Transporter[]>([])
+  const [availableClients, setAvailableClients] = useState<Client[]>([])
   const [error, setError] = useState<string | null>(null)
   const [addProductDialogOpen, setAddProductDialogOpen] = useState<boolean>(false)
 
@@ -47,8 +53,7 @@ function EditDOPageContent() {
     do_number: "",
     do_date: "",
     vehicle_no: "",
-    client_name: "",
-    invoice_number: "",
+    client_id: "",
     transporter_id: "",
   })
 
@@ -83,6 +88,10 @@ function EditDOPageContent() {
         .from("do_master")
         .select(`
           *,
+          client (
+            id,
+            name
+          ),
           transporter (
             id,
             name,
@@ -119,17 +128,25 @@ function EditDOPageContent() {
 
       if (transportersError) throw transportersError
 
+      // Fetch all available clients
+      const { data: clientsData, error: clientsError } = await supabase
+        .from("client")
+        .select("*")
+        .order("name")
+
+      if (clientsError) throw clientsError
+
       setDoData(doData as DOData)
       setAvailableProducts(productsData || [])
       setAvailableTransporters(transportersData || [])
+      setAvailableClients(clientsData || [])
 
       // Populate form data
       setFormData({
         do_number: doData.do_number || "",
-        do_date: doData.do_date ? new Date(doData.do_date).toISOString().split("T")[0] : "",
+        do_date: doData.do_date ? new Date(doData.do_date).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "",
         vehicle_no: doData.vehicle_no || "",
-        client_name: doData.client_name || "",
-        invoice_number: doData.invoice_number || "",
+        client_id: doData.client_id ? doData.client_id.toString() : "",
         transporter_id: doData.transporter_id ? doData.transporter_id.toString() : "",
       })
 
@@ -235,8 +252,10 @@ function EditDOPageContent() {
         do_number: formData.do_number.trim(),
         do_date: formData.do_date || null,
         vehicle_no: formData.vehicle_no.trim() || null,
-        client_name: formData.client_name.trim() || null,
-        invoice_number: formData.invoice_number.trim() || null,
+        client_id:
+          formData.client_id && formData.client_id !== "" && formData.client_id !== "none"
+            ? Number.parseInt(formData.client_id)
+            : null,
         transporter_id:
           formData.transporter_id && formData.transporter_id !== "" && formData.transporter_id !== "none"
             ? Number.parseInt(formData.transporter_id)
@@ -284,7 +303,7 @@ function EditDOPageContent() {
 
   const getProductName = (productId: number): string => {
     const product = availableProducts.find((p) => p.id === productId)
-    return product ? product.name : "Unknown Product"
+    return product ? `${product.product_code} - ${product.name}` : "Unknown Product"
   }
 
   const getProductWeight = (productId: number): number => {
@@ -342,18 +361,10 @@ function EditDOPageContent() {
         <div className="h-full overflow-y-auto">
           <div className="container mx-auto px-6 py-8 max-w-6xl">
             {/* Header */}
-            <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center space-x-4">
-                <Button variant="outline" size="sm" onClick={() => navigateWithDateFilter("/dashboard")}>
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back
-                </Button>
-                <div>
-                  <h1 className="text-3xl font-bold text-gray-900">Edit Delivery Order</h1>
-                  <p className="text-gray-600">Update DO details and products</p>
-                </div>
-              </div>
-              <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+            <div className="mb-6">
+              <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Edit Delivery Order</h1>
+              <p className="text-sm md:text-base text-gray-600 mt-1">Update DO details and products</p>
+              <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 mt-2">
                 DO ID: {doId}
               </Badge>
             </div>
@@ -400,25 +411,23 @@ function EditDOPageContent() {
                         />
                       </div>
                       <div>
-                        <Label htmlFor="client_name">Client Name</Label>
-                        <Input
-                          id="client_name"
-                          value={formData.client_name}
-                          onChange={(e) => handleInputChange("client_name", e.target.value)}
-                          placeholder="Enter client name"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <Label htmlFor="invoice_number">Invoice Number</Label>
-                        <Input
-                          id="invoice_number"
-                          value={formData.invoice_number}
-                          onChange={(e) => handleInputChange("invoice_number", e.target.value)}
-                          placeholder="Enter invoice number"
-                        />
+                        <Label htmlFor="client">Client Name</Label>
+                        <Select
+                          value={formData.client_id || ""}
+                          onValueChange={(value) => handleInputChange("client_id", value)}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select client" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">No Client</SelectItem>
+                            {availableClients.map((client) => (
+                              <SelectItem key={client.id} value={client.id.toString()}>
+                                {client.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                       <div>
                         <Label htmlFor="transporter">Transporter</Label>
@@ -477,7 +486,7 @@ function EditDOPageContent() {
                                     .filter((product) => !products.some((p) => p.product_id === product.id))
                                     .map((product) => (
                                       <SelectItem key={product.id} value={product.id.toString()}>
-                                        {product.name} ({product.unit_weight}kg)
+                                        {product.product_code} - {product.name}
                                       </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -519,7 +528,7 @@ function EditDOPageContent() {
                             <div className="flex-1">
                               <div className="font-medium">{getProductName(product.product_id)}</div>
                               <div className="text-sm text-gray-500">
-                                Unit Weight: {getProductWeight(product.product_id)}kg
+                                Unit Weight: {(getProductWeight(product.product_id) / 1000).toFixed(2)}T
                               </div>
                             </div>
                             <div className="w-32">
@@ -537,7 +546,7 @@ function EditDOPageContent() {
                               />
                             </div>
                             <div className="text-sm text-gray-600 w-20 text-right">
-                              {(product.quantity * getProductWeight(product.product_id)).toFixed(2)}kg
+                              {(product.quantity * getProductWeight(product.product_id) / 1000).toFixed(2)}T
                             </div>
                             <Button
                               variant="outline"
@@ -572,11 +581,11 @@ function EditDOPageContent() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-gray-600">Total Weight:</span>
-                      <span className="font-medium">{calculateTotalTonnage().toFixed(2)} kg</span>
+                      <span className="font-medium">{(calculateTotalTonnage() / 1000).toFixed(2)} T</span>
                     </div>
                     <div className="flex justify-between border-t pt-4">
-                      <span className="text-gray-600">Total Tonnage:</span>
-                      <span className="font-bold text-lg">{(calculateTotalTonnage() / 1000).toFixed(2)} tons</span>
+                      <span className="text-gray-600">Total Items:</span>
+                      <span className="font-bold text-lg">{products.reduce((sum, p) => sum + p.quantity, 0)}</span>
                     </div>
                   </CardContent>
                 </Card>

@@ -4,7 +4,7 @@ import type React from "react"
 
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import { ArrowLeft, X, Plus, Users, Bell, User } from "lucide-react"
+import { ArrowLeft, X, Plus, Users, Bell, User, Package, Clock, PlayCircle, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,6 +17,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import { toast } from "sonner"
 import { useUser } from "@/lib/user-context"
+import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
+import { getOperationalDate } from "@/lib/utils"
 
 interface Loader {
   id: number
@@ -24,6 +26,8 @@ interface Loader {
   phone?: string
   email?: string
   is_active: boolean
+  status?: string
+  current_task_id?: number | null
 }
 
 interface DoData {
@@ -36,13 +40,20 @@ interface DoData {
   [key: string]: unknown // For any additional fields
 }
 
+interface DoProduct {
+  product_id: number
+  quantity: number
+  product: {
+    unit: string
+    unit_weight: number
+  }
+}
+
 interface FormData {
   doNumber: string
   // invoiceNumber: string
   vehicleNo: string
   bayNumber: string
-  plannedStartTime: string
-  plannedEndTime: string
 }
 
 export default function LoadingFormContent() {
@@ -54,6 +65,8 @@ export default function LoadingFormContent() {
   const [doData, setDoData] = useState<DoData | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [dbUser, setDbUser] = useState<number | null>(null)
+  const [doProducts, setDoProducts] = useState<DoProduct[]>([])
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState<number | null>(null)
 
   // Loaders state
   const [loaders, setLoaders] = useState<Loader[]>([])
@@ -67,8 +80,6 @@ export default function LoadingFormContent() {
     // invoiceNumber: "",
     vehicleNo: "",
     bayNumber: "",
-    plannedStartTime: "",
-    plannedEndTime: "",
   })
   const supabase = createClientComponentClient()
 
@@ -79,7 +90,7 @@ export default function LoadingFormContent() {
   //   year: "numeric",
   // })
 
-  // Fetch DO data with useCallback to avoid dependency issues
+  // Fetch DO data and its products for duration calculation
   const fetchDO = useCallback(async () => {
     if (!doId) return
 
@@ -90,13 +101,45 @@ export default function LoadingFormContent() {
       console.error("Error fetching DO data:", error.message)
     } else {
       setDoData(data as DoData)
-      // Pre-fill form data when DO data is loaded
       setFormData((prev) => ({
         ...prev,
         doNumber: data.do_number || "",
         vehicleNo: data.vehicle_no || "",
-        // invoiceNumber: data.invoice_number || "",
       }))
+
+      // Fetch products for this DO to calculate estimated loading duration
+      const { data: productRows, error: productError } = await supabase
+        .from("do_master_products")
+        .select(`
+          product_id,
+          quantity,
+          product:product_id (unit, unit_weight)
+        `)
+        .eq("do_master_id", data.id)
+
+      if (productError) {
+        console.error("Error fetching DO products:", productError.message)
+      } else if (productRows) {
+        const products = productRows.map((row) => ({
+          product_id: row.product_id,
+          quantity: row.quantity,
+          product: Array.isArray(row.product) ? row.product[0] : row.product,
+        })) as DoProduct[]
+
+        setDoProducts(products)
+
+        // Calculate estimated duration
+        // Box: 3 min/ton, Bag: 4.5 min/ton
+        const totalMins = products.reduce((sum, p) => {
+          if (!p.product) return sum
+          const tons = (p.quantity * p.product.unit_weight) / 1000
+          const unit = (p.product.unit || "").toLowerCase()
+          const rate = unit === "bag" || unit === "bags" ? 4.5 : 3 // default Box rate
+          return sum + tons * rate
+        }, 0)
+
+        setEstimatedDurationMins(Math.ceil(totalMins))
+      }
     }
     setLoading(false)
   }, [doId, supabase])
@@ -122,15 +165,24 @@ export default function LoadingFormContent() {
     fetchDbUser()
   }, [fetchDbUser])
 
-  // Fetch loaders with useCallback
+  // Fetch loaders with useCallback - only show available loaders
   const fetchLoaders = useCallback(async () => {
     setLoadersLoading(true)
-    const { data, error } = await supabase.from("loaders").select("*").eq("is_active", true).order("name")
+    
+    // Only fetch loaders that are active and available (not busy)
+    const { data, error } = await supabase
+      .from("loaders")
+      .select("*")
+      .eq("is_active", true)
+      .eq("status", "available") // Only available loaders
+      .is("current_task_id", null) // Not assigned to any current task
+      .order("name")
 
     if (error) {
-      console.error("Error fetching loaders:", error)
-      toast.error("Failed to load team members")
+      console.error("Error fetching available loaders:", error)
+      toast.error("Failed to load available team members")
     } else {
+      console.log("Available loaders fetched:", data?.length)
       setLoaders(data || [])
     }
     setLoadersLoading(false)
@@ -138,6 +190,20 @@ export default function LoadingFormContent() {
 
   useEffect(() => {
     fetchLoaders()
+
+    // Listen for loader status changes and refresh available loaders
+    const handleLoaderStatusChange = (event: Event) => {
+      console.log('Loader status change event received:', event.type, (event as CustomEvent).detail)
+      fetchLoaders() // Refresh available loaders when any loader status changes
+    }
+
+    // Add listeners for loader status change events
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
+
+    return () => {
+      // Cleanup event listeners
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleLoaderStatusChange)
+    }
   }, [fetchLoaders])
 
   const handleInputChange = (field: keyof FormData, value: string) => {
@@ -168,12 +234,12 @@ export default function LoadingFormContent() {
     e.preventDefault()
 
     // Validate required fields
-    if (!formData.bayNumber || !formData.plannedStartTime || !formData.plannedEndTime || selectedLoaders.length === 0) {
+    if (!formData.bayNumber || selectedLoaders.length === 0) {
       toast.error("Validation Error", {
         description:
           selectedLoaders.length === 0
             ? "Please select at least one team member."
-            : "Please fill in all required fields.",
+            : "Please select a bay.",
       })
       return
     }
@@ -188,11 +254,23 @@ export default function LoadingFormContent() {
     setIsSubmitting(true)
     let loadingTaskId: number | null = null
     try {
-      const today = new Date()
-      const startTime = new Date(today.toDateString() + " " + formData.plannedStartTime)
-      const startDateTime = new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000)
-      const endTime = new Date(today.toDateString() + " " + formData.plannedEndTime)
-      const endDateTime = new Date(endTime.getTime() - endTime.getTimezoneOffset() * 60000)
+      // Start time = now in IST (Asia/Kolkata, UTC+5:30)
+      const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
+      // Store as UTC ISO string (offset already baked in via toLocaleString conversion)
+      const startDateTime = new Date(nowIST.getTime() - nowIST.getTimezoneOffset() * 60000)
+
+      // End time = start + estimated duration
+      const durationMins = estimatedDurationMins ?? 0
+      const endDateTime = new Date(startDateTime.getTime() + durationMins * 60 * 1000)
+
+      // Compute IST calendar date and time for operational date logic
+      const istCalendarDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+      const istTimeStr = new Date().toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
 
       // Step 1: Create loading task without team
       const { data: loadingTaskData, error: loadingTaskError } = await supabase
@@ -200,7 +278,7 @@ export default function LoadingFormContent() {
         .insert([
           {
             do_id: Number(doId),
-            loading_date: new Date(),
+            loading_date: getOperationalDate(istCalendarDate, istTimeStr),
             // invoice_number: formData.invoiceNumber,
             bay_number: formData.bayNumber,
             planned_start_time: startDateTime.toISOString(),
@@ -217,8 +295,7 @@ export default function LoadingFormContent() {
       }
       loadingTaskId = loadingTaskData.id
 
-      // Step 2: Insert selected loaders into loading_task_assignments table
-      // IMPORTANT: Changed table from 'loading_task_loaders' to 'loading_task_assignments'
+      // Step 2: Insert selected loaders into loading_task_assignments table and update loader status
       const loaderAssignments = selectedLoaders.map((loader) => ({
         loading_task_id: loadingTaskId,
         loader_id: loader.id,
@@ -236,6 +313,32 @@ export default function LoadingFormContent() {
           duration: 8000,
         })
       } else {
+        // Step 2b: Update loader status to 'busy' and set current_task_id
+        const loaderUpdates = selectedLoaders.map((loader) => 
+          supabase
+            .from("loaders")
+            .update({ 
+              status: "busy", 
+              current_task_id: loadingTaskId 
+            })
+            .eq("id", loader.id)
+        )
+
+        // Execute all loader updates
+        const updateResults = await Promise.allSettled(loaderUpdates)
+        
+        // Check for any failed updates
+        const failedUpdates = updateResults.filter(result => result.status === 'rejected')
+        if (failedUpdates.length > 0) {
+          console.error("Some loader status updates failed:", failedUpdates)
+          toast.error("Warning", {
+            description: "Team members assigned but some status updates failed. Please check manually.",
+            duration: 5000,
+          })
+        } else {
+          console.log(`Successfully updated status for ${selectedLoaders.length} loaders to busy`)
+        }
+
         toast.success("Loading task created successfully", {
           description: `Assigned ${selectedLoaders.length} team member(s). Redirecting to loading timer...`,
         })
@@ -248,7 +351,18 @@ export default function LoadingFormContent() {
         .eq("do_id", Number(doId))
       if (notificationReadError) {
         console.error("Failed to mark notification as read:", notificationReadError.message)
+      } else {
+        // Emit notification read event for real-time updates
+        dataSyncEmitter.emit(DATA_REFRESH_EVENTS.NOTIFICATION_READ, { doId: Number(doId) })
       }
+
+      // Emit loading task created event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, { 
+        loadingTaskId, 
+        doId: Number(doId),
+        supervisorId: dbUser,
+        loadersCount: selectedLoaders.length
+      })
 
       setTimeout(() => {
         router.push(`/loading-timer?id=${loadingTaskId}`)
@@ -264,7 +378,7 @@ export default function LoadingFormContent() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 pb-20 md:pb-0">
       <div className="relative max-w-md mx-auto p-4">
         <div className="absolute -top-16 left-1/2 -translate-x-1/2">
           <div className="flex items-center justify-center w-16 h-16 rounded-full border-2 border-gray-300 bg-white">
@@ -343,36 +457,51 @@ export default function LoadingFormContent() {
                     <SelectValue placeholder="Select Bay" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="bay-1">Bay 1</SelectItem>
-                    <SelectItem value="bay-2">Bay 2</SelectItem>
-                    <SelectItem value="bay-3">Bay 3</SelectItem>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((bay) => (
+                      <SelectItem key={bay} value={String(bay)}>
+                        {bay}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="plannedStartTime">Planned Start Time</Label>
-                  <Input
-                    id="plannedStartTime"
-                    type="time"
-                    value={formData.plannedStartTime}
-                    onChange={(e) => handleInputChange("plannedStartTime", e.target.value)}
-                    disabled={isSubmitting}
-                    required
-                  />
+              {/* Estimated Duration Info Card */}
+              {estimatedDurationMins !== null && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm">
+                  <div className="flex items-center gap-2 text-blue-800">
+                    <span>⏱️</span>
+                    <span className="font-medium">Estimated Loading Duration:</span>
+                    <span className="font-bold">
+                      {estimatedDurationMins >= 60
+                        ? `${Math.floor(estimatedDurationMins / 60)}h ${estimatedDurationMins % 60}m`
+                        : `${estimatedDurationMins} min`}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-blue-600">
+                    Start time will be set automatically when you click &quot;Start&quot;.
+                  </p>
+                  {doProducts.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      {doProducts.map((p) => {
+                        if (!p.product) return null
+                        const tons = (p.quantity * p.product.unit_weight) / 1000
+                        const unit = (p.product.unit || "").toLowerCase()
+                        const rate = unit === "bag" || unit === "bags" ? 4.5 : 3
+                        return (
+                          <div key={p.product_id} className="text-xs text-blue-700">
+                            {p.quantity} {p.product.unit} ({tons.toFixed(2)} T) × {rate} min/ton
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <Label htmlFor="plannedEndTime">Planned End Time</Label>
-                  <Input
-                    id="plannedEndTime"
-                    type="time"
-                    value={formData.plannedEndTime}
-                    onChange={(e) => handleInputChange("plannedEndTime", e.target.value)}
-                    disabled={isSubmitting}
-                    required
-                  />
+              )}
+              {estimatedDurationMins === null && !loading && doProducts.length === 0 && doData && (
+                <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+                  ⚠️ No products found for this DO. Duration will default to 0 minutes.
                 </div>
-              </div>
+              )}
               {/* Team Selection */}
               <div>
                 <Label className="flex items-center gap-2">
@@ -467,6 +596,40 @@ export default function LoadingFormContent() {
               </Button>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Supervisor Mobile Footer Nav — same style as dashboard */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
+        <div className="flex justify-around items-center max-w-full mx-auto gap-1">
+          <Link
+            href="/dashboard?tab=all"
+            className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <Package className="h-4 w-4 mb-1" />
+            <span className="text-[9px] font-medium leading-tight">All</span>
+          </Link>
+          <Link
+            href="/dashboard?tab=pending"
+            className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] bg-gradient-to-t from-amber-500 to-amber-600 text-white shadow-lg scale-105"
+          >
+            <Clock className="h-4 w-4 mb-1" />
+            <span className="text-[9px] font-medium leading-tight">Pending</span>
+          </Link>
+          <Link
+            href="/dashboard?tab=active"
+            className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <PlayCircle className="h-4 w-4 mb-1" />
+            <span className="text-[9px] font-medium leading-tight">Active</span>
+          </Link>
+          <Link
+            href="/dashboard?tab=completed"
+            className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          >
+            <CheckCircle className="h-4 w-4 mb-1" />
+            <span className="text-[9px] font-medium leading-tight">Completed</span>
+          </Link>
         </div>
       </div>
     </div>

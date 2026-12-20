@@ -157,7 +157,10 @@ export interface LoadingTaskEntry {
   tonage: number
   status: "pending" | "in-progress" | "completed" | "inactive" | "assigned-not-picked"
   clientName: string
+  plannedEndTime?: string  // ISO string — used to show expected completion for active tasks
+  completedAt?: string     // ISO string — the actual submit_time for completed tasks
 }
+
 
 export interface Supervisor {
   id: number
@@ -440,6 +443,7 @@ export interface LoadingTaskAssignmentData {
 export interface LoadingTaskSubmissionData {
   id: string
   submit_time: string
+  remark?: string | null
   loading_task_submission_products: SupabaseSubmissionProduct[]
 }
 
@@ -458,13 +462,16 @@ export interface LoadingTaskWithRelations {
 export interface AllLoadingTasksResponse {
   id: number
   supervisor_id: number
-  do_id: number
+  do_id: number | null
+  loading_date: string
   planned_start_time: string
   planned_end_time: string
   is_active: boolean
-  do_master: SupabaseDoMaster[] | SupabaseDoMaster
+  description: string | null       // vehicle number for simple (no-DO) tasks
+  do_master: SupabaseDoMaster[] | SupabaseDoMaster | null
   loading_task_submissions: LoadingTaskSubmissionData[]
   loading_task_assignments: LoadingTaskAssignmentData[]
+  users: { id: number; name: string } | { id: number; name: string }[] | null // supervisor info
 }
 
 export interface ProductEntry {

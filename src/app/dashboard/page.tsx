@@ -1,12 +1,17 @@
 "use client"
-import { Suspense } from "react"
-import LoadingDashboard from "@/components/loading-dashboard"
-import DODashboard from "@/components/do-dashboard"
+
+import AdminDashboard from "@/components/admin-dashboard"
+import DODashboard from "@/components/do-dashboard" // Added import for DODashboard
+import LoadingDashboard from "@/components/loading-dashboard" // Added import for LoadingDashboard
 import { useUser } from "@/lib/user-context"
+import { Suspense } from "react" // Added import for Suspense
 
 function DashboardContent() {
-  const { isDOSupervisor } = useUser()
-  console.log("the user data is ", useUser())
+  const { isDOSupervisor, isAdmin } = useUser()
+
+  if (isAdmin) {
+    return <AdminDashboard />
+  }
 
   if (isDOSupervisor) {
     return <DODashboard />

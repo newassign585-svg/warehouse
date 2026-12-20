@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useSearchParams } from "next/navigation"
-import { Plus, Users, X, Camera, History, ChevronDown } from "lucide-react"
+import { Plus, Users, X, Camera, History, ChevronDown, Package, Clock, PlayCircle, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import Sidebar from "@/components/sidebar"
 import SubmissionReportModal from "@/components/submission-report-modal"
+import { dataSyncEmitter, DATA_REFRESH_EVENTS } from "@/utils/loading-data-fetcher"
 
 // Database interfaces
 interface LoadingSnapshot {
@@ -108,7 +109,8 @@ interface Snapshot {
 export default function LoadingTimerContent() {
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
-  const [elapsedTime, setElapsedTime] = useState("00:00:00")
+  const [remainingTime, setRemainingTime] = useState("00:00:00")
+  const [isOvertime, setIsOvertime] = useState(false)
   const [loading, setLoading] = useState(true)
   const params = useSearchParams()
   const taskId = params.get("id")
@@ -158,12 +160,12 @@ export default function LoadingTimerContent() {
   // Fetch cumulative loaded amounts from database
   const fetchCumulativeLoaded = useCallback(async () => {
     if (!taskId) return {}
-    
+
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select("product_id, quantity")
       .eq("loading_task_id", taskId)
-      
+
     if (error) {
       console.error("Error fetching cumulative loaded:", error)
       return {}
@@ -180,7 +182,7 @@ export default function LoadingTimerContent() {
   // Fetch snapshots and calculate cumulative loaded amounts
   const fetchSnapshots = useCallback(async () => {
     if (!taskId) return
-    
+
     const { data, error } = await supabase
       .from("loading_snapshots")
       .select(`
@@ -195,7 +197,7 @@ export default function LoadingTimerContent() {
       `)
       .eq("loading_task_id", taskId)
       .order("snapshot_time", { ascending: false })
-      
+
     if (error) {
       console.error("Error fetching snapshots:", error)
       return
@@ -203,14 +205,14 @@ export default function LoadingTimerContent() {
 
     // Group snapshots by snapshot_time and shift_id
     const groupedSnapshots: Record<string, Snapshot> = {}
-    
+
     data?.forEach((item) => {
       const key = `${item.snapshot_time}_${item.shift_id}`
       const normalizedProduct = normalizeRelation(item.product)
       const normalizedShift = normalizeRelation(item.shifts)
-      
+
       if (!normalizedProduct) return
-      
+
       if (!groupedSnapshots[key]) {
         groupedSnapshots[key] = {
           id: item.id,
@@ -220,7 +222,7 @@ export default function LoadingTimerContent() {
           products: []
         }
       }
-      
+
       groupedSnapshots[key].products.push({
         product_id: item.product_id,
         quantity: item.quantity,
@@ -228,11 +230,11 @@ export default function LoadingTimerContent() {
         product: normalizedProduct
       })
     })
-    
+
     setSnapshots(Object.values(groupedSnapshots))
     const productCumulatives = await fetchCumulativeLoaded()
 
-    setProducts(prevProducts => 
+    setProducts(prevProducts =>
       prevProducts.map(product => ({
         ...product,
         cumulativeLoaded: productCumulatives[product.product_id] || 0
@@ -244,7 +246,7 @@ export default function LoadingTimerContent() {
   const fetchLoadingDetails = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
-    
+
     const { data: task, error } = await supabase
       .from("loading_tasks")
       .select(`
@@ -256,7 +258,7 @@ export default function LoadingTimerContent() {
       `)
       .eq("id", taskId)
       .single()
-      
+
     if (error) {
       console.error("Task fetch error", error)
       setLoading(false)
@@ -283,7 +285,7 @@ export default function LoadingTimerContent() {
         product:product_id (id, name, unit_weight, unit)
       `)
       .eq("do_master_id", doMaster.id)
-      
+
     if (prodError) {
       console.error("Products fetch error", prodError)
       setLoading(false)
@@ -292,11 +294,11 @@ export default function LoadingTimerContent() {
 
     const productCumulatives = await fetchCumulativeLoaded()
     const initialProducts: ProductState[] = []
-    
+
     productRows?.forEach((row) => {
       const normalizedProduct = normalizeRelation(row.product)
       if (!normalizedProduct) return
-      
+
       initialProducts.push({
         id: String(row.product_id),
         product_id: row.product_id,
@@ -308,7 +310,7 @@ export default function LoadingTimerContent() {
         product: normalizedProduct
       })
     })
-    
+
     setProducts(initialProducts)
     setLoading(false)
   }, [taskId, fetchCumulativeLoaded])
@@ -316,7 +318,7 @@ export default function LoadingTimerContent() {
   // Fetch assigned loaders and their contributions
   const fetchAssignedLoaders = useCallback(async () => {
     if (!taskId) return
-    
+
     const { data: assignmentsData, error: assignmentsError } = await supabase
       .from("loading_task_assignments")
       .select(`
@@ -328,7 +330,7 @@ export default function LoadingTimerContent() {
         loader:loaders (id, name, is_active, status, current_task_id)
       `)
       .eq("loading_task_id", taskId)
-      
+
     if (assignmentsError) {
       console.error("Error fetching assigned loaders:", assignmentsError)
       return
@@ -342,20 +344,20 @@ export default function LoadingTimerContent() {
         product:product_id (unit_weight)
       `)
       .eq("loading_task_id", taskId)
-      
+
     if (contributionsError) {
       console.error("Error fetching loader contributions:", contributionsError)
       return
     }
 
     const loaderTonnageMap: Record<number, number> = {}
-    
+
     contributionsData?.forEach((contribution) => {
       const normalizedProduct = normalizeRelation(contribution.product)
       if (!normalizedProduct || !normalizedProduct.unit_weight) return
-      
+
       const current = loaderTonnageMap[contribution.loader_id] || 0
-      loaderTonnageMap[contribution.loader_id] = 
+      loaderTonnageMap[contribution.loader_id] =
         current + contribution.quantity_loaded * normalizedProduct.unit_weight
     })
 
@@ -388,30 +390,41 @@ export default function LoadingTimerContent() {
   // Fetch available loaders when selector is opened
   const fetchAvailableLoaders = async () => {
     setLoadersLoading(true)
-    const { data: allLoaders, error } = await supabase
-      .from("loaders")
-      .select("*")
-      .eq("is_active", true)
-      .eq("status", "available")
-      .order("name")
-      
-    if (error) {
-      console.error("Error fetching loaders:", error)
-      toast.error("Failed to load available team members")
-      setLoadersLoading(false)
-      return
-    }
 
-    const assignedActiveLoaderIds = assignedLoaders
-      .filter(al => al.status === "active")
-      .map(al => al.loader_id)
-      
-    const available = (allLoaders || []).filter(
-      loader => !assignedActiveLoaderIds.includes(loader.id)
-    )
-    
-    setAvailableLoaders(available)
-    setLoadersLoading(false)
+    try {
+      // Only fetch loaders that are active, available, and not assigned to any task
+      const { data: allLoaders, error } = await supabase
+        .from("loaders")
+        .select("*")
+        .eq("is_active", true)
+        .eq("status", "available")
+        .is("current_task_id", null) // Not assigned to any current task
+        .order("name")
+
+      if (error) {
+        console.error("Error fetching available loaders:", error)
+        toast.error("Failed to load available team members")
+        setLoadersLoading(false)
+        return
+      }
+
+      // Additional filter to exclude loaders already assigned to this task
+      const assignedActiveLoaderIds = assignedLoaders
+        .filter(al => al.status === "active")
+        .map(al => al.loader_id)
+
+      const available = (allLoaders || []).filter(
+        loader => !assignedActiveLoaderIds.includes(loader.id)
+      )
+
+      console.log(`Available loaders for task: ${available.length}`)
+      setAvailableLoaders(available)
+    } catch (error) {
+      console.error("Error in fetchAvailableLoaders:", error)
+      toast.error("Failed to load available team members")
+    } finally {
+      setLoadersLoading(false)
+    }
   }
 
   // Handle opening loader selector
@@ -431,7 +444,7 @@ export default function LoadingTimerContent() {
           loader_id: loader.id,
           status: "active",
         })
-        
+
       if (assignmentError) {
         console.error("Error adding loader assignment:", assignmentError)
         toast.error("Failed to add team member")
@@ -446,7 +459,7 @@ export default function LoadingTimerContent() {
           current_task_id: Number(taskId),
         })
         .eq("id", loader.id)
-        
+
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -460,7 +473,7 @@ export default function LoadingTimerContent() {
           activity_type: "assigned",
           notes: `Assigned to loading task ${taskId}`,
         })
-        
+
       if (logError) {
         console.error("Error logging activity:", logError)
       }
@@ -468,6 +481,13 @@ export default function LoadingTimerContent() {
       toast.success(`${loader.name} added to the team`)
       setShowLoaderSelector(false)
       fetchAssignedLoaders()
+
+      // Emit loader assignment event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+        action: 'loader_assigned',
+        loaderId: loader.id,
+        taskId: Number(taskId)
+      })
     } catch (error) {
       console.error("Unexpected error adding loader:", error)
       toast.error("Failed to add team member")
@@ -488,7 +508,7 @@ export default function LoadingTimerContent() {
         .eq("loading_task_id", Number(taskId))
         .eq("loader_id", loaderId)
         .eq("status", "active")
-        
+
       if (assignmentError) {
         console.error("Error removing loader assignment:", assignmentError)
         toast.error("Failed to remove team member")
@@ -503,7 +523,7 @@ export default function LoadingTimerContent() {
           current_task_id: null,
         })
         .eq("id", loaderId)
-        
+
       if (statusError) {
         console.error("Error updating loader status:", statusError)
       }
@@ -517,7 +537,7 @@ export default function LoadingTimerContent() {
           activity_type: "unassigned",
           notes: `Removed from loading task ${taskId}`,
         })
-        
+
       if (logError) {
         console.error("Error logging activity:", logError)
       }
@@ -527,6 +547,13 @@ export default function LoadingTimerContent() {
         toast.success(`${removedLoader.loader.name} removed from the team`)
       }
       fetchAssignedLoaders()
+
+      // Emit loader removal event for real-time updates
+      dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+        action: 'loader_removed',
+        loaderId: loaderId,
+        taskId: Number(taskId)
+      })
     } catch (error) {
       console.error("Unexpected error removing loader:", error)
       toast.error("Failed to remove team member")
@@ -542,32 +569,35 @@ export default function LoadingTimerContent() {
       .slice(0, 2)
   }
 
-  // Timer effect
+  // Countdown timer effect — counts down to planned_end_time; shows overtime when past
   useEffect(() => {
-    if (!taskData?.planned_start_time) return
-    
-    const timer = setInterval(() => {
-      const startTime = new Date(taskData.planned_start_time)
-      const currentTime = new Date()
-      const diffMs = currentTime.getTime() - startTime.getTime()
-      
-      if (diffMs > 0) {
-        const hours = Math.floor(diffMs / (1000 * 60 * 60))
-        const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
-        const seconds = Math.floor((diffMs % (1000 * 60)) / 1000)
-        
-        setElapsedTime(
-          `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds
-            .toString()
-            .padStart(2, "0")}`
-        )
+    if (!taskData?.planned_end_time) return
+
+    const tick = () => {
+      const endTime = new Date(taskData.planned_end_time).getTime()
+      const now = Date.now()
+      const diffMs = endTime - now
+      const absDiff = Math.abs(diffMs)
+
+      const hours = Math.floor(absDiff / (1000 * 60 * 60))
+      const minutes = Math.floor((absDiff % (1000 * 60 * 60)) / (1000 * 60))
+      const seconds = Math.floor((absDiff % (1000 * 60)) / 1000)
+
+      const formatted = `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
+
+      if (diffMs <= 0) {
+        setIsOvertime(true)
+        setRemainingTime(`+${formatted}`)
       } else {
-        setElapsedTime("00:00:00")
+        setIsOvertime(false)
+        setRemainingTime(formatted)
       }
-    }, 1000)
-    
+    }
+
+    tick() // run immediately to avoid 1-second blank
+    const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
-  }, [taskData?.planned_start_time])
+  }, [taskData?.planned_end_time])
 
   // Handle current input change
   const handleCurrentInputChange = (productId: string, newInput: number) => {
@@ -581,7 +611,7 @@ export default function LoadingTimerContent() {
   // Handle shift change for individual product
   const handleProductShiftChange = (productId: string, shiftId: string) => {
     setProducts(prevProducts =>
-      prevProducts.map(product => 
+      prevProducts.map(product =>
         product.id === productId ? { ...product, selectedShift: shiftId } : product
       )
     )
@@ -590,7 +620,7 @@ export default function LoadingTimerContent() {
   // Handle date change for individual product
   const handleProductDateChange = (productId: string, date: string) => {
     setProducts(prevProducts =>
-      prevProducts.map(product => 
+      prevProducts.map(product =>
         product.id === productId ? { ...product, selectedDate: date } : product
       )
     )
@@ -598,15 +628,15 @@ export default function LoadingTimerContent() {
 
   // Calculate total tonnage (cumulative + current inputs)
   const totalTonnage = products.reduce((total, product) => {
-    return total + (product.cumulativeLoaded + product.currentInput) * product.product.unit_weight
+    return total + (product.cumulativeLoaded + product.currentInput) * product.product.unit_weight / 1000
   }, 0)
 
   // Check if individual product can take snapshot
   const canTakeProductSnapshot = (product: ProductState) => {
-    return product.currentInput > 0 && 
-           !!product.selectedShift && 
-           !!product.selectedDate && 
-           assignedLoaders.length > 0
+    return product.currentInput > 0 &&
+      !!product.selectedShift &&
+      !!product.selectedDate &&
+      assignedLoaders.length > 0
   }
 
   // Handle taking snapshot for individual product
@@ -616,12 +646,12 @@ export default function LoadingTimerContent() {
       toast.error("Product or task data not available")
       return
     }
-    
+
     if (!canTakeProductSnapshot(product)) {
       toast.error("Please enter quantity, select shift and date, and ensure team members are assigned")
       return
     }
-    
+
     const activeLoaders = assignedLoaders.filter(al => al.status === "active")
     if (activeLoaders.length === 0) {
       toast.error("No active team members assigned to this task")
@@ -643,11 +673,11 @@ export default function LoadingTimerContent() {
         shift_id: Number(product.selectedShift),
         snapshot_date: product.selectedDate,
       }
-      
+
       const { error: snapshotError } = await supabase
         .from("loading_snapshots")
         .insert([snapshotData])
-        
+
       if (snapshotError) {
         console.error("Snapshot error:", snapshotError)
         toast.error("Snapshot Failed", {
@@ -669,11 +699,11 @@ export default function LoadingTimerContent() {
         shift_id: Number(product.selectedShift),
         notes: `Snapshot contribution - equally divided among ${activeLoaders.length} active loaders`,
       }))
-      
+
       const { error: contributionsError } = await supabase
         .from("loader_contributions")
         .insert(loaderContributions)
-        
+
       if (contributionsError) {
         console.error("Contributions error:", contributionsError)
         toast.error("Failed to record loader contributions")
@@ -687,11 +717,11 @@ export default function LoadingTimerContent() {
         activity_type: "screenshot_taken",
         notes: `Snapshot taken for ${product.product.name} - ${contributionPerLoader + (activeLoaders.indexOf(assignment) < remainder ? 1 : 0)} ${product.product.unit} contributed`,
       }))
-      
+
       const { error: activityError } = await supabase
         .from("loader_activity_logs")
         .insert(activityLogs)
-        
+
       if (activityError) {
         console.error("Activity log error:", activityError)
       }
@@ -706,16 +736,16 @@ export default function LoadingTimerContent() {
         prevProducts.map(p =>
           p.id === productId
             ? {
-                ...p,
-                cumulativeLoaded: newCumulativeLoaded,
-                currentInput: 0,
-                selectedShift: null,
-                selectedDate: null,
-              }
+              ...p,
+              cumulativeLoaded: newCumulativeLoaded,
+              currentInput: 0,
+              selectedShift: null,
+              selectedDate: null,
+            }
             : p
         )
       )
-      
+
       // Refresh data
       fetchSnapshots()
       fetchAssignedLoaders()
@@ -749,9 +779,9 @@ export default function LoadingTimerContent() {
       toast.error("No task data available")
       return
     }
-    
+
     setIsSubmitting(true)
-    
+
     try {
       // Create submission record
       const { data: submission, error: submissionError } = await supabase
@@ -763,7 +793,7 @@ export default function LoadingTimerContent() {
         }])
         .select()
         .single()
-        
+
       if (submissionError) {
         console.error("Submission error:", submissionError)
         toast.error("Submission Failed", {
@@ -779,11 +809,11 @@ export default function LoadingTimerContent() {
         product_id: product.product_id,
         quantity: product.cumulativeLoaded + product.currentInput,
       }))
-      
+
       const { error: productsError } = await supabase
         .from("loading_task_submission_products")
         .insert(productSubmissions)
-        
+
       if (productsError) {
         console.error("Products submission error:", productsError)
         toast.error("Products Submission Failed", {
@@ -798,7 +828,7 @@ export default function LoadingTimerContent() {
         .from("loading_tasks")
         .update({ is_active: false })
         .eq("id", taskData.id)
-        
+
       if (updateError) {
         console.error("Failed to update task status:", updateError)
         toast.error("Task Status Update Failed", {
@@ -812,16 +842,16 @@ export default function LoadingTimerContent() {
       const activeLoaderIds = assignedLoaders
         .filter(al => al.status === "active")
         .map(al => al.loader_id)
-        
+
       if (activeLoaderIds.length > 0) {
         const { error: releaseError } = await supabase
           .from("loaders")
-          .update({ 
-            status: "available", 
-            current_task_id: null 
+          .update({
+            status: "available",
+            current_task_id: null
           })
           .in("id", activeLoaderIds)
-          
+
         if (releaseError) {
           console.error("Failed to release loaders:", releaseError)
         }
@@ -836,7 +866,7 @@ export default function LoadingTimerContent() {
           })
           .eq("loading_task_id", taskData.id)
           .eq("status", "active")
-          
+
         if (assignmentUpdateError) {
           console.error("Failed to update assignments:", assignmentUpdateError)
         }
@@ -848,18 +878,25 @@ export default function LoadingTimerContent() {
           activity_type: "task_completed",
           notes: `Loading task ${taskData.id} completed and submitted`,
         }))
-        
+
         const { error: completionLogError } = await supabase
           .from("loader_activity_logs")
           .insert(completionLogs)
-          
+
         if (completionLogError) {
           console.error("Completion log error:", completionLogError)
         }
+
+        // Emit task completion event for real-time updates
+        dataSyncEmitter.emit(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, {
+          action: 'task_completed',
+          taskId: taskData.id,
+          loadersReleased: activeLoaderIds.length
+        })
       }
 
       toast.success("Loading Task Submitted Successfully!", {
-        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} kg. All active team members released.`,
+        description: `Submitted ${products.length} products with total tonnage: ${totalTonnage.toFixed(2)} T. All active team members released.`,
       })
 
       setTimeout(() => {
@@ -922,8 +959,9 @@ export default function LoadingTimerContent() {
                   <h1 className="text-sm font-bold text-white truncate">{do_master?.do_number}</h1>
                   <div className="text-xs text-blue-100 mt-0.5">Loading Task</div>
                 </div>
-                <div className="bg-white/20 backdrop-blur-sm px-3 py-2 rounded-xl border border-white/30">
-                  <div className="text-xs font-mono text-white font-bold">{elapsedTime}</div>
+<div className={`backdrop-blur-sm px-3 py-2 rounded-xl border ${isOvertime ? "bg-red-500/40 border-red-300/50" : "bg-white/20 border-white/30"}`}>
+                  <div className="text-[9px] text-white/80 mb-0.5 font-medium">{isOvertime ? "Overtime" : "Time Remaining"}</div>
+                  <div className={`text-xs font-mono font-bold ${isOvertime ? "text-red-100" : "text-white"}`}>{remainingTime}</div>
                 </div>
               </div>
             </div>
@@ -973,11 +1011,10 @@ export default function LoadingTimerContent() {
                 {assignedLoaders.map((assignment) => (
                   <div
                     key={assignment.loader_id}
-                    className={`flex items-center gap-2 rounded-xl px-3 py-2 border shadow-sm ${
-                      assignment.status === "removed"
-                        ? "bg-gray-50 border-gray-200 opacity-70"
-                        : "bg-gradient-to-r from-gray-100 to-gray-50 border-gray-200"
-                    }`}
+                    className={`flex items-center gap-2 rounded-xl px-3 py-2 border shadow-sm ${assignment.status === "removed"
+                      ? "bg-gray-50 border-gray-200 opacity-70"
+                      : "bg-gradient-to-r from-gray-100 to-gray-50 border-gray-200"
+                      }`}
                   >
                     <Avatar className="h-8 w-8 ring-2 ring-white">
                       <AvatarFallback className="text-xs bg-gradient-to-r from-blue-500 to-purple-600 text-white">
@@ -1031,41 +1068,40 @@ export default function LoadingTimerContent() {
             )}
           </div>
           {/* Main Content with Enhanced Styling */}
-          <div className="p-4 space-y-4 pb-24 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
+          <div className="p-4 space-y-4 pb-44 bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/20 min-h-screen">
             {/* Optimized Quick Stats for Mobile */}
             <div className="bg-white/70 backdrop-blur-xl rounded-2xl p-4 shadow-xl border border-white/50">
               <div className="space-y-2">
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-600">Loaded / Required:</span>
                   <span className="font-bold text-gray-900">
-                    <span className="text-green-700">{totalTonnage.toFixed(2)} kg</span> /{" "}
+                    <span className="text-green-700">{totalTonnage.toFixed(2)} T</span> /{" "}
                     <span className="text-blue-700">
-                      {products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0).toFixed(2)} kg
+                      {products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight / 1000, 0).toFixed(2)} T
                     </span>
                   </span>
                 </div>
                 {Math.abs(
-                  totalTonnage - products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0),
+                  totalTonnage - products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight / 1000, 0),
                 ) > 0.1 && (
-                  <div className="flex justify-between items-center text-sm">
-                    <span className="text-gray-600">Variance:</span>
-                    <span
-                      className={`font-bold ${
-                        totalTonnage > products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0)
+                    <div className="flex justify-between items-center text-sm">
+                      <span className="text-gray-600">Variance:</span>
+                      <span
+                        className={`font-bold ${totalTonnage > products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight / 1000, 0)
                           ? "text-orange-700"
                           : "text-red-700"
-                      }`}
-                    >
-                      {totalTonnage > products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0)
-                        ? "+"
-                        : ""}
-                      {(
-                        totalTonnage - products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight, 0)
-                      ).toFixed(2)}{" "}
-                      kg
-                    </span>
-                  </div>
-                )}
+                          }`}
+                      >
+                        {totalTonnage > products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight / 1000, 0)
+                          ? "+"
+                          : ""}
+                        {(
+                          totalTonnage - products.reduce((sum, p) => sum + p.originalQuantity * p.product.unit_weight / 1000, 0)
+                        ).toFixed(2)}{" "}
+                        T
+                      </span>
+                    </div>
+                  )}
               </div>
             </div>
             {/* Enhanced Products List */}
@@ -1125,7 +1161,7 @@ export default function LoadingTimerContent() {
                                 {product.originalQuantity} {product.product.unit}
                               </div>
                               <div className="text-xs text-blue-600">
-                                {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                                {(product.originalQuantity * product.product.unit_weight / 1000).toFixed(1)} T
                               </div>
                             </div>
                             <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl p-2 border border-purple-100">
@@ -1134,7 +1170,7 @@ export default function LoadingTimerContent() {
                                 {product.cumulativeLoaded} {product.product.unit}
                               </div>
                               <div className="text-xs text-purple-600">
-                                {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                {(product.cumulativeLoaded * product.product.unit_weight / 1000).toFixed(1)} T
                               </div>
                             </div>
                           </div>
@@ -1148,13 +1184,12 @@ export default function LoadingTimerContent() {
                         </div>
                         <div className="flex items-center gap-3 ml-3">
                           <div
-                            className={`px-2 py-1 rounded-xl text-xs font-bold shadow-sm ${
-                              currentTotalQuantity === product.originalQuantity
-                                ? "bg-gradient-to-r from-green-400 to-emerald-500 text-white"
-                                : currentTotalQuantity > product.originalQuantity
-                                  ? "bg-gradient-to-r from-orange-400 to-amber-500 text-white"
-                                  : "bg-gradient-to-r from-blue-400 to-indigo-500 text-white"
-                            }`}
+                            className={`px-2 py-1 rounded-xl text-xs font-bold shadow-sm ${currentTotalQuantity === product.originalQuantity
+                              ? "bg-gradient-to-r from-green-400 to-emerald-500 text-white"
+                              : currentTotalQuantity > product.originalQuantity
+                                ? "bg-gradient-to-r from-orange-400 to-amber-500 text-white"
+                                : "bg-gradient-to-r from-blue-400 to-indigo-500 text-white"
+                              }`}
                           >
                             {currentTotalQuantity === product.originalQuantity
                               ? "✓ Complete"
@@ -1188,13 +1223,23 @@ export default function LoadingTimerContent() {
                             />
                             <div className="absolute -bottom-6 left-0 right-0 text-center">
                               <span className="text-xs text-gray-500 bg-white/80 px-2 py-1 rounded-full">
-                                Unit Weight: {product.product.unit_weight} kg each
+                                Unit Weight: {(product.product.unit_weight / 1000).toFixed(2)} T each
                               </span>
                             </div>
                           </div>
                         </div>
                         {/* Enhanced Shift and Date */}
                         <div className="grid grid-cols-2 gap-3 mt-8">
+                          <div>
+                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
+                            <Input
+                              type="date"
+                              value={product.selectedDate || ""}
+                              onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                              className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
+                              max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
+                            />
+                          </div>
                           <div>
                             <Label className="text-xs text-gray-600 font-medium mb-2 block">Shift</Label>
                             <Select
@@ -1213,16 +1258,6 @@ export default function LoadingTimerContent() {
                               </SelectContent>
                             </Select>
                           </div>
-                          <div>
-                            <Label className="text-xs text-gray-600 font-medium mb-2 block">Date</Label>
-                            <Input
-                              type="date"
-                              value={product.selectedDate || ""}
-                              onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                              className="h-10 text-xs rounded-xl border-2 border-gray-200 bg-white/80"
-                              max={new Date().toISOString().split("T")[0]}
-                            />
-                          </div>
                         </div>
                         {/* Individual Product Snapshot Button */}
                         <div className="mt-4">
@@ -1237,11 +1272,10 @@ export default function LoadingTimerContent() {
                           >
                             <DialogTrigger asChild>
                               <Button
-                                className={`w-full h-10 rounded-xl font-bold text-sm transition-all duration-200 ${
-                                  canTakeProductSnapshot(product)
-                                    ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl"
-                                    : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                                }`}
+                                className={`w-full h-10 rounded-xl font-bold text-sm transition-all duration-200 ${canTakeProductSnapshot(product)
+                                  ? "bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-500 hover:from-amber-500 hover:via-orange-600 hover:to-yellow-600 text-white shadow-lg hover:shadow-xl"
+                                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                                  }`}
                                 disabled={!canTakeProductSnapshot(product)}
                               >
                                 <Camera className="h-4 w-4 mr-2" />📸 Take Snapshot ({product.currentInput}{" "}
@@ -1262,7 +1296,7 @@ export default function LoadingTimerContent() {
                                 <div className="bg-gradient-to-r from-gray-50 to-blue-50 rounded-xl p-4">
                                   <div className="text-sm font-medium mb-2">
                                     Loaded: {product.currentInput} {product.product.unit} (
-                                    {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                    {(product.currentInput * product.product.unit_weight / 1000).toFixed(1)} T)
                                   </div>
                                   {/* Add Old Quantity */}
                                   <div className="text-sm text-gray-600 mb-2">
@@ -1373,10 +1407,10 @@ export default function LoadingTimerContent() {
                                       {product.quantity} {product.product.unit}
                                     </div>
                                     <div className="text-sm font-bold text-blue-600">
-                                      {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                      {(product.quantity * product.product.unit_weight / 1000).toFixed(1)} T
                                     </div>
                                     <div className="text-xs text-gray-500">
-                                      @{product.product.unit_weight}kg/{product.product.unit}
+                                      @{(product.product.unit_weight / 1000).toFixed(2)}T/{product.product.unit}
                                     </div>
                                   </div>
                                 </div>
@@ -1395,9 +1429,9 @@ export default function LoadingTimerContent() {
                                   </div>
                                   <div className="text-lg font-bold text-blue-600">
                                     {snapshot.products
-                                      .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
+                                      .reduce((sum, p) => sum + p.quantity * p.product.unit_weight / 1000, 0)
                                       .toFixed(1)}{" "}
-                                    kg
+                                    T
                                   </div>
                                 </div>
                               </div>
@@ -1426,9 +1460,10 @@ export default function LoadingTimerContent() {
               />
             </div>
           </div>
-          {/* Enhanced Fixed Bottom Actions */}
-          <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-gray-200/50 p-4 space-y-3">
-            <div className="flex gap-3">
+          {/* Enhanced Fixed Bottom Actions + Supervisor Nav */}
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-xl border-t border-gray-200/50 shadow-2xl">
+            {/* Submit button row */}
+            <div className="px-4 pt-3 pb-1 flex gap-3">
               <Button
                 variant="outline"
                 onClick={handleOpenSubmissionModal}
@@ -1437,6 +1472,37 @@ export default function LoadingTimerContent() {
               >
                 {isSubmitting ? "Submitting..." : "📤 Submit Task"}
               </Button>
+            </div>
+            {/* Supervisor quick-nav tabs — same style as dashboard */}
+            <div className="flex justify-around items-center px-1 pb-2 gap-1">
+              <Link
+                href="/dashboard?tab=all"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <Package className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">All</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=pending"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <Clock className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Pending</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=active"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+              >
+                <PlayCircle className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Active</span>
+              </Link>
+              <Link
+                href="/dashboard?tab=completed"
+                className="flex flex-col items-center py-1.5 px-2 rounded-2xl transition-all duration-300 min-w-[60px] text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <CheckCircle className="h-4 w-4 mb-1" />
+                <span className="text-[9px] font-medium leading-tight">Done</span>
+              </Link>
             </div>
           </div>
           {/* Enhanced Loader Selector Modal */}
@@ -1507,10 +1573,10 @@ export default function LoadingTimerContent() {
                   <h2 className="text-2xl font-bold mb-2">Loading Task Details</h2>
                   <p className="text-blue-100">Track and manage your loading operations with team contributions</p>
                 </div>
-                <div className="bg-white/20 backdrop-blur-sm px-4 py-3 rounded-xl">
+<div className={`backdrop-blur-sm px-4 py-3 rounded-xl ${isOvertime ? "bg-red-500/30 border border-red-300/50" : "bg-white/20"}`}>
                   <div className="text-center">
-                    <p className="text-xs text-blue-100 font-medium">Elapsed Time</p>
-                    <p className="text-lg font-bold text-white">{elapsedTime}</p>
+                    <p className="text-xs font-medium" style={{color: isOvertime ? "#fecaca" : "#bfdbfe"}}>{isOvertime ? "⚠️ Overtime" : "Time Remaining"}</p>
+                    <p className={`text-lg font-bold ${isOvertime ? "text-red-200" : "text-white"}`}>{remainingTime}</p>
                   </div>
                 </div>
               </div>
@@ -1562,11 +1628,10 @@ export default function LoadingTimerContent() {
                       {assignedLoaders.map((assignment) => (
                         <div
                           key={assignment.loader_id}
-                          className={`flex items-center gap-3 px-3 py-2 text-sm rounded-lg border ${
-                            assignment.status === "removed"
-                              ? "bg-gray-50 border-gray-200 opacity-70"
-                              : "bg-gray-100 border"
-                          }`}
+                          className={`flex items-center gap-3 px-3 py-2 text-sm rounded-lg border ${assignment.status === "removed"
+                            ? "bg-gray-50 border-gray-200 opacity-70"
+                            : "bg-gray-100 border"
+                            }`}
                         >
                           <Avatar className="h-8 w-8">
                             <AvatarFallback className="text-sm bg-gradient-to-r from-blue-500 to-purple-600 text-white">
@@ -1698,8 +1763,8 @@ export default function LoadingTimerContent() {
                                   Status/Variance
                                 </th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Current Input</th>
-                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[15%]">Date</th>
+                                <th className="px-3 py-3 text-left font-medium text-gray-700 w-[12%]">Shift</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w=[10%]">Weight</th>
                                 <th className="px-3 py-3 text-left font-medium text-gray-700 w-[20%]">Action</th>
                               </tr>
@@ -1735,7 +1800,7 @@ export default function LoadingTimerContent() {
                                               Each member: ~
                                               {Math.floor(
                                                 product.currentInput /
-                                                  assignedLoaders.filter((al) => al.status === "active").length,
+                                                assignedLoaders.filter((al) => al.status === "active").length,
                                               )}{" "}
                                               {product.product.unit}
                                             </div>
@@ -1772,6 +1837,15 @@ export default function LoadingTimerContent() {
                                         />
                                       </td>
                                       <td className="px-3 py-3">
+                                        <Input
+                                          type="date"
+                                          value={product.selectedDate || ""}
+                                          onChange={(e) => handleProductDateChange(product.id, e.target.value)}
+                                          className="w-full max-w-[140px] text-sm"
+                                          max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
+                                        />
+                                      </td>
+                                      <td className="px-3 py-3">
                                         <Select
                                           value={product.selectedShift || ""}
                                           onValueChange={(value) => handleProductShiftChange(product.id, value)}
@@ -1789,26 +1863,17 @@ export default function LoadingTimerContent() {
                                         </Select>
                                       </td>
                                       <td className="px-3 py-3">
-                                        <Input
-                                          type="date"
-                                          value={product.selectedDate || ""}
-                                          onChange={(e) => handleProductDateChange(product.id, e.target.value)}
-                                          className="w-full max-w-[140px] text-sm"
-                                          max={new Date().toISOString().split("T")[0]}
-                                        />
-                                      </td>
-                                      <td className="px-3 py-3">
                                         <div className="text-sm space-y-1">
                                           <div className="font-medium text-gray-900">
                                             {(
                                               (product.cumulativeLoaded + product.currentInput) *
                                               product.product.unit_weight
                                             ).toFixed(1)}{" "}
-                                            kg
+                                            T
                                           </div>
                                           <div className="text-xs text-purple-600">
                                             Loaded:{" "}
-                                            {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                            {(product.cumulativeLoaded * product.product.unit_weight / 1000).toFixed(1)} T
                                           </div>
                                         </div>
                                       </td>
@@ -1825,11 +1890,10 @@ export default function LoadingTimerContent() {
                                           <DialogTrigger asChild>
                                             <Button
                                               size="sm"
-                                              className={`text-xs ${
-                                                canTakeProductSnapshot(product)
-                                                  ? "bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white"
-                                                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                                              }`}
+                                              className={`text-xs ${canTakeProductSnapshot(product)
+                                                ? "bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white"
+                                                : "bg-gray-200 text-gray-400 cursor-not-allowed"
+                                                }`}
                                               disabled={!canTakeProductSnapshot(product)}
                                             >
                                               <Camera className="h-3 w-3 mr-1" />
@@ -1852,7 +1916,7 @@ export default function LoadingTimerContent() {
                                               <div className="bg-gray-50 rounded-lg p-3">
                                                 <div className="text-sm font-medium mb-2">
                                                   Loaded Now: {product.currentInput} {product.product.unit} (
-                                                  {(product.currentInput * product.product.unit_weight).toFixed(1)} kg)
+                                                  {(product.currentInput * product.product.unit_weight / 1000).toFixed(1)} T)
                                                 </div>
                                                 <div className="text-sm text-gray-600 mb-2">
                                                   Shift:{" "}
@@ -1960,8 +2024,8 @@ export default function LoadingTimerContent() {
                                       <div className="text-right">
                                         <span className="font-medium">
                                           {product.quantity} ({product.product.unit}) (
-                                          {(product.quantity * product.product.unit_weight).toFixed(1)}
-                                          kg)
+                                          {(product.quantity * product.product.unit_weight / 1000).toFixed(1)}
+                                          T)
                                         </span>
                                         <div className="text-xs text-gray-500">
                                           {new Date(product.snapshot_date).toLocaleDateString()}
@@ -1973,9 +2037,9 @@ export default function LoadingTimerContent() {
                                 <div className="text-sm text-gray-600 mt-3 pt-3 border-t">
                                   Total:{" "}
                                   {snapshot.products
-                                    .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
+                                    .reduce((sum, p) => sum + p.quantity * p.product.unit_weight / 1000, 0)
                                     .toFixed(1)}{" "}
-                                  kg
+                                  T
                                 </div>
                               </div>
                             ))}

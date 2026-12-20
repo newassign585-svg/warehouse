@@ -7,13 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import Link from "next/link"
+import Image from "next/image"
 import { useUser } from "@/lib/user-context"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 
 interface DashboardHeaderProps {
   title?: string
   notificationCount?: number
+  mobileRightContent?: ReactNode
 }
 
 type Notification = {
@@ -30,8 +32,8 @@ type Notification = {
   }
 }
 
-export default function DashboardHeader({}: DashboardHeaderProps) {
-  const { user, isWareHouseIncharge } = useUser()
+export default function DashboardHeader({ mobileRightContent }: DashboardHeaderProps) {
+  const { user, isWareHouseIncharge,isViewer } = useUser()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [showModal, setShowModal] = useState(false)
   const supabase = createClientComponentClient()
@@ -100,17 +102,52 @@ export default function DashboardHeader({}: DashboardHeaderProps) {
 
   return (
     <div className="flex items-center justify-between px-3 py-2 bg-white border-b border-gray-200">
-      {/* Remove the left icon section completely */}
 
-      {/* Center - Compact Title - now taking more space */}
-      <div className="flex-1 text-center">
-        <h1 className="text-base font-semibold text-gray-900">
-          {isWareHouseIncharge ? "Warehouse Control" : "Loading Dashboard"}
-        </h1>
+      {/* Left - Profile avatar (hidden under mobile hamburger spacer for Loading Supervisor) */}
+      {!isWareHouseIncharge && !isViewer ? (
+        <>
+          <div className="md:hidden w-9 h-8 flex-shrink-0" />
+          <Link
+            href="/profile"
+            className="hidden md:flex items-center gap-2 group"
+            title="My Profile / Change Password"
+          >
+            <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
+              {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
+            </div>
+          </Link>
+        </>
+      ) : (
+        <Link
+          href="/profile"
+          className="flex items-center gap-2 group"
+          title="My Profile / Change Password"
+        >
+          <div className="h-8 w-8 rounded-lg bg-gray-800 flex items-center justify-center text-white font-bold text-sm shadow-sm group-hover:bg-gray-700 transition-colors">
+            {user?.name?.charAt(0)?.toUpperCase() ?? "?"}
+          </div>
+        </Link>
+      )}
+
+      {/* Center - Brand / Title */}
+      <div className={mobileRightContent ? "flex-1 flex items-center justify-start pl-2.5 md:pl-0 md:justify-center min-w-0" : "flex-1 flex items-center justify-center"}>
+        {isWareHouseIncharge ? (
+          <h1 className="text-base font-semibold text-gray-900">Warehouse Control</h1>
+        ) : isViewer ? (
+          <h1 className="text-base font-semibold text-gray-900">Spectator Dashboard</h1>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Image src="/icon.png" alt="DockFlow" width={24} height={24} className="object-contain rounded" />
+            <span className="text-base font-extrabold text-gray-900 tracking-tight">DockFlow</span>
+          </div>
+        )}
       </div>
 
-      {/* Right - Compact Notification */}
-      <div className="flex items-center">
+      {/* Right - Optional mobile control + Compact Notification */}
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        {mobileRightContent && (
+          <div className="md:hidden">{mobileRightContent}</div>
+        )}
         <Dialog open={showModal} onOpenChange={setShowModal}>
           <DialogTrigger asChild>
             <div className="relative">

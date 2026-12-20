@@ -144,8 +144,8 @@ export default function SubmissionReportModal({
     if (products.length > 0) {
       const summary = products.map((product, index) => {
         const totalLoaded = product.cumulativeLoaded + product.currentInput
-        const totalWeight = totalLoaded * product.product.unit_weight
-        const originalWeight = product.originalQuantity * product.product.unit_weight
+        const totalWeight = totalLoaded * product.product.unit_weight / 1000
+        const originalWeight = product.originalQuantity * product.product.unit_weight / 1000
         const varianceQuantity = totalLoaded - product.originalQuantity
         const varianceWeight = totalWeight - originalWeight
 
@@ -299,13 +299,12 @@ export default function SubmissionReportModal({
                           </td>
                           <td className="px-4 py-3 text-center">
                             <span
-                              className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                product.status === "Complete"
+                              className={`px-2 py-1 rounded-full text-xs font-medium ${product.status === "Complete"
                                   ? "bg-green-100 text-green-800"
                                   : product.status === "Over"
                                     ? "bg-orange-100 text-orange-800"
                                     : "bg-red-100 text-red-800"
-                              }`}
+                                }`}
                             >
                               {product.status}
                             </span>

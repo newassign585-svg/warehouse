@@ -66,7 +66,7 @@ export interface DOData {
   do_number: string
   do_date: string | null
   vehicle_no: string | null
-  client_name: string | null
+  client_id: number | null
   invoice_number: string | null
   transporter_id: number | null
   bay_no: string | null
@@ -120,8 +120,7 @@ export interface FormData {
   do_number: string
   do_date: string
   vehicle_no: string
-  client_name: string
-  invoice_number: string
+  client_id: string
   transporter_id: string
 }
 
@@ -162,8 +161,7 @@ export interface DOUpdateData {
   do_number: string
   do_date: string | null
   vehicle_no: string | null
-  client_name: string | null
-  invoice_number: string | null
+  client_id: number | null
   transporter_id: number | null
 }
 

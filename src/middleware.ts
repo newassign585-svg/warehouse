@@ -4,10 +4,15 @@ import type { NextRequest } from "next/server"
 // Define protected routes and their required roles
 const protectedRoutes: { [key: string]: string[] } = {
   "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
+  "/spectator": ["ReadOnly", "viewer"],  // viewer = legacy pre-rename cookie
   "/create-do": ["do_supervisor", "admin"],
+  "/supervisor-create-do": ["do_supervisor", "admin"],
+  "/simple-loading-task": ["do_supervisor", "admin"],
+  "/simple-unloading-task": ["do_supervisor", "admin"],
   "/do-management": ["do_supervisor", "admin"],
   "/loading-form": ["loading_supervisor", "admin"],
   "/loading-timer": ["loading_supervisor", "admin","warehouse_incharge"],
+  "/task-live": ["loading_supervisor", "admin", "warehouse_incharge"],
   "/loading-details": ["loading_supervisor","warehouse_incharge", "admin", "viewer"],
   "/account": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
 }
@@ -142,6 +147,10 @@ export async function middleware(request: NextRequest) {
 
     // Check permissions
     if (!hasPermission(pathname, userRole)) {
+      // ReadOnly / viewer (spectator) users can only see /spectator
+      if (userRole === "ReadOnly" || userRole === "viewer") {
+        return NextResponse.redirect(new URL("/spectator", request.url))
+      }
       return NextResponse.redirect(new URL("/dashboard", request.url))
     }
 

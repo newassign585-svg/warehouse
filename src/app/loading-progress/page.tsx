@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect, useState, useCallback, Suspense } from "react"
-import { useSearchParams } from "next/navigation"
-import { Users, ArrowLeft, History, Package, Building2, User } from "lucide-react"
+import { useSearchParams, useRouter } from "next/navigation"
+import { Users, ArrowLeft, History, Package, Building2, User, UserPlus, UserX,MapPin, FileText } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -12,7 +12,8 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { supabase } from "@/lib/supabaseClient"
 import Sidebar from "@/components/sidebar"
-// import { useUser } from "@/lib/user-context"
+import { useUser } from "@/lib/user-context"
+// import { SupabaseDoMasterResponse, SupabaseNotificationResponse, User as DatabaseUser } from "@/types/database-schema"
 
 // Database interfaces with proper typing
 
@@ -95,7 +96,8 @@ interface Snapshot {
 }
 
 function LoadingProgressPageContent() {
-  // const { user, isWareHouseIncharge } = useUser()
+  const { isWareHouseIncharge ,isViewer } = useUser()
+  const router = useRouter()
   const [taskData, setTaskData] = useState<TaskData | null>(null)
   const [products, setProducts] = useState<ProductState[]>([])
   const [elapsedTime, setElapsedTime] = useState("00:00:00")
@@ -331,6 +333,10 @@ function LoadingProgressPageContent() {
           vehicle_no,
           is_assigned,
           client:client_id (name),
+          notifications (
+            user_id,
+            users:user_id (id, name, phone_number)
+          ),
           loading_tasks!do_id (
             id,
             supervisor_id,
@@ -403,21 +409,39 @@ function LoadingProgressPageContent() {
           console.log("Found existing loading task ID", task.id, "for DO master ID", taskId)
           
         } else {
-          // No loading task exists - create a minimal task data structure
+          // No loading task exists - check notifications for supervisor info
+          let supervisorInfo: { id: number; name: string | null; phone_number: string | null } | null = null
+          // Check if notifications exist and extract supervisor info safely
+          if ('notifications' in doMasterCheck && Array.isArray(doMasterCheck.notifications) && doMasterCheck.notifications.length > 0) {
+            const notification = doMasterCheck.notifications[0]
+            if ('users' in notification && notification.users) {
+              const users = notification.users
+              const supervisorData = Array.isArray(users) ? users[0] : users
+              if (supervisorData && 'id' in supervisorData && 'name' in supervisorData && 'phone_number' in supervisorData) {
+                supervisorInfo = {
+                  id: supervisorData.id as number,
+                  name: supervisorData.name as string | null,
+                  phone_number: supervisorData.phone_number as string | null
+                }
+              }
+            }
+          }
+
+          // Create a minimal task data structure
           setTaskData({
             id: doMasterCheck.id,
             loading_date: doMasterCheck.do_date || new Date().toISOString(),
             planned_start_time: new Date().toISOString(),
             planned_end_time: new Date().toISOString(),
             is_active: false,
-            supervisor_id: 0,
+            supervisor_id: supervisorInfo?.id || 0,
             do_master: {
               id: doMasterCheck.id,
               do_number: doMasterCheck.do_number,
               vehicle_no: doMasterCheck.vehicle_no,
               client: client,
             },
-            supervisor: null,
+            supervisor: supervisorInfo,
           } as TaskData)
         }
 
@@ -640,6 +664,12 @@ function LoadingProgressPageContent() {
       return
     }
 
+    // For pending tasks (no assigned loaders), don't show timer
+    if (assignedLoaders.length === 0) {
+      setElapsedTime("00:00:00")
+      return
+    }
+
     // For not-picked DOs (no supervisor), don't show timer
     if (!taskData.supervisor) {
       setElapsedTime("00:00:00")
@@ -673,7 +703,7 @@ function LoadingProgressPageContent() {
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [taskData])
+  }, [taskData, assignedLoaders.length])
 
   // Calculate total tonnage
   const totalTonnage = products.reduce((total, product) => {
@@ -767,7 +797,7 @@ function LoadingProgressPageContent() {
                     : "bg-gradient-to-r from-red-400 to-pink-500"
                 }`}
               >
-                {taskData?.supervisor ? "🚛 In Progress" : "📋 Not Picked"}
+                {assignedLoaders.length>0 ? "🚛 In Progress" : "📋 Pending"}
               </div>
             </div>
           </div>
@@ -844,7 +874,7 @@ function LoadingProgressPageContent() {
                       </span>
                       {assignment.totalTonnageLoaded && assignment.totalTonnageLoaded > 0 && (
                         <span className="text-xs text-green-600 font-medium">
-                          {assignment.totalTonnageLoaded.toFixed(1)} kg loaded
+                          {assignment.totalTonnageLoaded.toFixed(1)} T loaded
                         </span>
                       )}
                     </div>
@@ -881,8 +911,8 @@ function LoadingProgressPageContent() {
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-600">Loaded / Required:</span>
                   <span className="font-bold text-gray-900">
-                    <span className="text-green-700">{totalTonnage.toFixed(2)} kg</span> /{" "}
-                    <span className="text-blue-700">{requiredTonnage.toFixed(2)} kg</span>
+                    <span className="text-green-700">{totalTonnage.toFixed(2)} T</span> /{" "}
+                    <span className="text-blue-700">{requiredTonnage.toFixed(2)} T</span>
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
@@ -902,7 +932,7 @@ function LoadingProgressPageContent() {
                       className={`font-bold ${totalTonnage > requiredTonnage ? "text-orange-700" : "text-red-700"}`}
                     >
                       {totalTonnage > requiredTonnage ? "+" : ""}
-                      {(totalTonnage - requiredTonnage).toFixed(2)} kg
+                      {(totalTonnage - requiredTonnage).toFixed(2)} T
                     </span>
                   </div>
                 )}
@@ -946,7 +976,7 @@ function LoadingProgressPageContent() {
                           {product.originalQuantity} {product.product.unit}
                         </div>
                         <div className="text-xs text-blue-600">
-                          {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                          {(product.originalQuantity * product.product.unit_weight).toFixed(1)} T
                         </div>
                       </div>
 
@@ -956,7 +986,7 @@ function LoadingProgressPageContent() {
                           {product.cumulativeLoaded} {product.product.unit}
                         </div>
                         <div className="text-xs text-purple-600">
-                          {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                          {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                         </div>
                       </div>
                     </div>
@@ -1046,7 +1076,7 @@ function LoadingProgressPageContent() {
                                       {product.quantity} {product.product.unit}
                                     </div>
                                     <div className="text-sm font-bold text-blue-600">
-                                      {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                      {(product.quantity * product.product.unit_weight).toFixed(1)} T
                                     </div>
                                   </div>
                                 </div>
@@ -1064,7 +1094,7 @@ function LoadingProgressPageContent() {
                                     {snapshot.products
                                       .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                       .toFixed(1)}{" "}
-                                    kg
+                                    T
                                   </div>
                                 </div>
                               </div>
@@ -1212,7 +1242,7 @@ function LoadingProgressPageContent() {
                             <p className="text-xs text-gray-500">{new Date(assignment.assigned_at).toLocaleString()}</p>
                             {assignment.totalTonnageLoaded && assignment.totalTonnageLoaded > 0 && (
                               <p className="text-xs text-green-600 font-medium">
-                                {assignment.totalTonnageLoaded.toFixed(1)} kg loaded
+                                {assignment.totalTonnageLoaded.toFixed(1)} T loaded
                               </p>
                             )}
                           </div>
@@ -1275,7 +1305,7 @@ function LoadingProgressPageContent() {
                                     <td className="px-4 py-3">
                                       <div className="font-medium text-gray-900">{product.product.name}</div>
                                       <div className="text-sm text-gray-500">
-                                        {product.product.unit_weight} kg per {product.product.unit}
+                                        {product.product.unit_weight} T per {product.product.unit}
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1283,7 +1313,7 @@ function LoadingProgressPageContent() {
                                         {product.originalQuantity} {product.product.unit}
                                       </div>
                                       <div className="text-xs text-gray-500 text-center mt-1">
-                                        {(product.originalQuantity * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.originalQuantity * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1291,12 +1321,12 @@ function LoadingProgressPageContent() {
                                         {product.cumulativeLoaded} {product.product.unit}
                                       </div>
                                       <div className="text-xs text-green-600 text-center mt-1">
-                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
                                       <div className="text-sm font-medium text-gray-900">
-                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} kg
+                                        {(product.cumulativeLoaded * product.product.unit_weight).toFixed(1)} T
                                       </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -1363,7 +1393,7 @@ function LoadingProgressPageContent() {
                                           {product.quantity} {product.product.unit}
                                         </span>
                                         <div className="text-xs text-gray-500">
-                                          {(product.quantity * product.product.unit_weight).toFixed(1)} kg
+                                          {(product.quantity * product.product.unit_weight).toFixed(1)} T
                                         </div>
                                       </div>
                                     </div>
@@ -1375,7 +1405,7 @@ function LoadingProgressPageContent() {
                                   {snapshot.products
                                     .reduce((sum, p) => sum + p.quantity * p.product.unit_weight, 0)
                                     .toFixed(1)}{" "}
-                                  kg
+                                  T
                                 </div>
                               </div>
                             ))}
@@ -1400,6 +1430,68 @@ function LoadingProgressPageContent() {
           </div>
         </div>
       </div>
+
+      {/* Mobile Bottom Navigation - Only for Warehouse Incharge */}
+      {(isWareHouseIncharge || isViewer) && (
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200/50 px-1 py-2 shadow-2xl z-50">
+          <div className="flex justify-around items-center max-w-full mx-auto gap-1">
+            <button
+              onClick={() => {
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=do`)
+              }}
+              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative bg-gradient-to-t from-blue-500 to-blue-600 text-white shadow-lg scale-105"
+            >
+              <Package className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight">DO</span>
+            </button>
+
+            <button
+              onClick={() => {
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=supervisor`)
+              }}
+              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            >
+              <UserPlus className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight text-center">Supervisor</span>
+            </button>
+
+            <button
+              onClick={() => {
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=bay`)
+              }}
+              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            >
+              <MapPin className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight">Bay</span>
+            </button>
+
+            <button
+              onClick={() => {
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=loader`)
+              }}
+              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            >
+              <UserX className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight">Loader</span>
+            </button>
+
+            <button
+              onClick={() => {
+                const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+                router.push(`/dashboard?date=${currentDate}&tab=active&bottomTab=stats`)
+              }}
+              className="flex flex-col items-center py-2 px-1 rounded-2xl transition-all duration-300 min-w-[60px] max-w-[70px] relative text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+            >
+              <FileText className="h-4 w-4 mb-1" />
+              <span className="text-[9px] font-medium leading-tight">Stats</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

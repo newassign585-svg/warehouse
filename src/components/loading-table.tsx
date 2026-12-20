@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Card, CardContent } from "@/components/ui/card"
-import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2 } from "lucide-react"
+import { Loader2, User, Calendar, Truck, Clock, Package, Play, TrendingUp, Building2, Edit, Trash2, AlertTriangle } from "lucide-react"
 import Link from "next/link"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import type { Database, DOEntry, LoadingTaskEntry, Supervisor, LoadingTableProps } from "../types/loading-table-types"
@@ -17,7 +17,10 @@ import {
   fetchSupervisors,
   assignDOToSupervisor,
   fetchDODataWithSupervisors,
+  dataSyncEmitter,
+  DATA_REFRESH_EVENTS,
 } from "../utils/loading-data-fetcher"
+import { dateUtils } from "@/lib/utils"
 
 export default function LoadingTable({
   filterStatus = "all",
@@ -25,18 +28,19 @@ export default function LoadingTable({
   assignedSubFilter = "all",
   dateFilter,
 }: LoadingTableProps) {
-  const { user, isWareHouseIncharge } = useUser()
+  const { user, isWareHouseIncharge, isViewer, isAdmin } = useUser()
   const supabase = createClientComponentClient<Database>()
   const [warehouseDOData, setWarehouseDOData] = useState<DOEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [assignModalOpen, setAssignModalOpen] = useState(false)
   const [selectedDO, setSelectedDO] = useState<DOEntry | null>(null)
   const [loadingSupervisors, setLoadingSupervisors] = useState<Supervisor[]>([])
-  const [assigning, setAssigning] = useState(false)
+  const [assigningToSupervisorId, setAssigningToSupervisorId] = useState<number | null>(null)
   const [loadingData, setLoadingData] = useState<LoadingTaskEntry[]>([])
   const [dbUser, setDbUser] = useState<number | null>(null)
-
-
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [selectedDOForDelete, setSelectedDOForDelete] = useState<DOEntry | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     const fetchDbUser = async () => {
@@ -48,53 +52,92 @@ export default function LoadingTable({
         console.error("Error fetching DB user:", error)
       } else {
         setDbUser(data.id)
+
       }
     }
 
     fetchDbUser()
   }, [user, supabase])
+  console.log("hey man db user is", dbUser)
 
   useEffect(() => {
     const loadData = async () => {
-      if (!dbUser) return
-      const data = await fetchLoadingData(dbUser)
+      if (!dbUser) {
+        console.log("hey man no db used")
+        return
+      }
+      const targetDate = dateFilter // Pass dateFilter as-is for "Show All" functionality
+      const data = await fetchLoadingData(dbUser, targetDate)
       setLoadingData(data)
     }
-
-    if (dbUser && !isWareHouseIncharge) {
+    if (dbUser && !isWareHouseIncharge && !isViewer && !isAdmin) {
       loadData()
     }
-  }, [dbUser, isWareHouseIncharge])
+  }, [dbUser, isWareHouseIncharge, isViewer, isAdmin, dateFilter])
 
   useEffect(() => {
     const loadAllLoadingTasks = async () => {
-      if (!isWareHouseIncharge) return
+      if (!isWareHouseIncharge && !isViewer && !isAdmin) return
 
       try {
-        const data = await fetchAllLoadingTasks()
+        const targetDate = dateFilter // Pass dateFilter as-is for "Show All" functionality
+        const data = await fetchAllLoadingTasks(targetDate)
         setLoadingData(data)
       } catch (error) {
         console.error("Error fetching loading tasks for warehouse:", error)
       }
     }
 
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer || isAdmin) {
       loadAllLoadingTasks()
     }
-  }, [isWareHouseIncharge])
+  }, [isWareHouseIncharge, isViewer, isAdmin, dateFilter])
 
   useEffect(() => {
+    console.log("[v0] DO loading useEffect triggered - isAdmin:", isAdmin, "isWareHouseIncharge:", isWareHouseIncharge, "isViewer:", isViewer)
     const loadDOs = async () => {
-      if (!isWareHouseIncharge) return
+      if (!isWareHouseIncharge && !isViewer && !isAdmin) {
+        console.log("[v0] Skipping DO load - not authorized role")
+        return
+      }
       setLoading(true)
-      const targetDate = dateFilter || new Date().toISOString().split('T')[0] // Use today if no date provided
-      const data = await fetchDODataWithSupervisors(targetDate)
-      setWarehouseDOData(data)
-      setLoading(false)
+      try {
+        const targetDate = dateFilter // Pass dateFilter as-is for "Show All" functionality
+        console.log("[v0] Loading DOs for date:", targetDate)
+        console.log("[v0] User role - isAdmin:", isAdmin, "isWareHouseIncharge:", isWareHouseIncharge, "isViewer:", isViewer)
+        const data = await fetchDODataWithSupervisors(targetDate)
+        console.log("[v0] Fetched warehouse DO data:", data.length, "records")
+        console.log("[v0] DO data details:", data)
+        setWarehouseDOData(data)
+      } catch (error) {
+        console.error("Error loading DOs:", error)
+      } finally {
+        setLoading(false)
+      }
     }
 
     loadDOs()
-  }, [isWareHouseIncharge, dateFilter])
+
+    // Listen for data changes and refresh automatically
+    const handleDataRefresh = (event: Event) => {
+      console.log("Loading table data refresh event:", event.type, (event as CustomEvent).detail)
+      if (isWareHouseIncharge || isViewer || isAdmin) {
+        loadDOs() // Refresh warehouse DO data
+      }
+    }
+
+    // Add listeners for data change events
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+    dataSyncEmitter.addEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+
+    return () => {
+      // Cleanup event listeners
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.DO_ASSIGNED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_TASK_CREATED, handleDataRefresh)
+      dataSyncEmitter.removeEventListener(DATA_REFRESH_EVENTS.LOADING_PROGRESS_UPDATED, handleDataRefresh)
+    }
+  }, [isWareHouseIncharge, dateFilter, isViewer, isAdmin])
 
   const handleAssignClick = async (doEntry: DOEntry) => {
     setSelectedDO(doEntry)
@@ -106,28 +149,156 @@ export default function LoadingTable({
   const assignToSupervisor = async (supervisor: Supervisor) => {
     if (!selectedDO) return
 
-    setAssigning(true)
+    setAssigningToSupervisorId(supervisor.id)
     const success = await assignDOToSupervisor(selectedDO.id, supervisor.id)
 
     if (success) {
       setAssignModalOpen(false)
       setSelectedDO(null)
-      // Refresh data with current date filter
-      const targetDate = dateFilter || new Date().toISOString().split('T')[0]
-      const data = await fetchDODataWithSupervisors(targetDate)
-      setWarehouseDOData(data)
+      // Note: Data will be automatically refreshed by the event listener
+      // No need to manually refresh here as the assignDOToSupervisor function
+      // already emits the DO_ASSIGNED event
     }
 
-    setAssigning(false)
+    setAssigningToSupervisorId(null)
+  }
+
+  // Handle Edit DO - navigate to edit page
+  const handleEditClick = (doEntry: DOEntry) => {
+    const editUrl = `/edit-do/${doEntry.id}`
+    if (dateFilter) {
+      window.location.href = `${editUrl}?date=${dateFilter}`
+    } else {
+      window.location.href = editUrl
+    }
+  }
+
+  // Handle Delete DO - open confirmation modal
+  const handleDeleteClick = (doEntry: DOEntry) => {
+    setSelectedDOForDelete(doEntry)
+    setDeleteModalOpen(true)
+  }
+
+  // Handle Delete Confirmation - delete DO and all related data
+  const handleDeleteConfirm = async () => {
+    if (!selectedDOForDelete) return
+
+    setDeleting(true)
+    try {
+      // First, delete related loading tasks and their data
+      const { data: loadingTasks } = await supabase
+        .from("loading_tasks")
+        .select("id")
+        .eq("do_id", selectedDOForDelete.id)
+
+      if (loadingTasks && loadingTasks.length > 0) {
+        for (const task of loadingTasks) {
+          // Delete loading snapshots
+          await supabase.from("loading_snapshots").delete().eq("loading_task_id", task.id)
+
+          // Delete loading task submission products
+          const { data: submissions } = await supabase
+            .from("loading_task_submissions")
+            .select("id")
+            .eq("loading_task_id", task.id)
+
+          if (submissions && submissions.length > 0) {
+            for (const submission of submissions) {
+              await supabase
+                .from("loading_task_submission_products")
+                .delete()
+                .eq("loading_task_submission_id", submission.id)
+            }
+
+            // Delete loading task submissions
+            await supabase.from("loading_task_submissions").delete().eq("loading_task_id", task.id)
+          }
+        }
+
+        // Delete loading tasks
+        await supabase.from("loading_tasks").delete().eq("do_id", selectedDOForDelete.id)
+      }
+
+      // Delete DO master products
+      await supabase.from("do_master_products").delete().eq("do_master_id", selectedDOForDelete.id)
+
+      // Delete notifications related to this DO
+      await supabase.from("notifications").delete().eq("do_id", selectedDOForDelete.id)
+
+      // Finally, delete the DO master record
+      const { error: deleteError } = await supabase.from("do_master").delete().eq("id", selectedDOForDelete.id)
+
+      if (deleteError) throw deleteError
+
+      // Refresh the data
+      const targetDate = dateFilter
+      const data = await fetchDODataWithSupervisors(targetDate)
+      setWarehouseDOData(data)
+
+      setDeleteModalOpen(false)
+      setSelectedDOForDelete(null)
+    } catch (error) {
+      console.error("Error deleting DO:", error)
+      alert("Failed to delete DO. Please try again.")
+    } finally {
+      setDeleting(false)
+    }
   }
 
   // Filter data based on status, user role, search query, and assigned sub-filter
+  // Separate filtering for mobile and desktop
+  const filteredDataMobile = useMemo(() => {
+    if (!isWareHouseIncharge && !isViewer && !isAdmin) {
+      return []
+    }
+
+    let baseData: DOEntry[] = []
+
+    switch (filterStatus) {
+      case "all":
+        baseData = warehouseDOData
+        break
+      case "unassigned":
+        baseData = warehouseDOData.filter((item) => !item.is_assigned)
+        break
+      case "assigned":
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
+        break
+      case "new":
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
+        break
+      case "in-progress":
+        // Mobile: show DOs that are in progress
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "in-progress")
+        break
+      case "completed":
+        // Mobile: show DOs that are completed
+        baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "completed")
+        break
+      default:
+        baseData = warehouseDOData
+    }
+
+    // Apply search filter
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim()
+      baseData = baseData.filter(
+        (item) =>
+          item.do_number?.toLowerCase().includes(query) ||
+          item.vehicle_no?.toLowerCase().includes(query) ||
+          item.client_name?.toLowerCase().includes(query) ||
+          item.supervisor_name?.toLowerCase().includes(query),
+      )
+    }
+
+    return baseData
+  }, [warehouseDOData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge, isViewer, isAdmin])
+
+  // Desktop filtering (original logic)
   const filteredData = useMemo(() => {
     let baseData: (DOEntry | LoadingTaskEntry)[] = []
 
-
-
-    if (isWareHouseIncharge) {
+    if (isWareHouseIncharge || isViewer || isAdmin) {
       switch (filterStatus) {
         case "all":
           // Apply assigned sub-filter to all data for warehouse incharge
@@ -152,21 +323,19 @@ export default function LoadingTable({
           baseData = warehouseDOData.filter((item) => !item.is_assigned)
           break
         case "assigned":
-          // Show DOs that are assigned but not yet picked (task_status = "not-picked")
+          // For admin/warehouse: show only assigned DOs that are not-picked
           baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "new":
           baseData = warehouseDOData.filter((item) => item.is_assigned && item.task_status === "not-picked")
           break
         case "in-progress":
-          // Show DOs that are currently being loaded (task_status = "in-progress")
-          baseData = warehouseDOData.filter((item) => item.task_status === "in-progress")
-
+          // Desktop: Show loading tasks that are in progress
+          baseData = loadingData.filter((item) => item.status === "in-progress")
           break
         case "completed":
-          // Show DOs that have been completed (task_status = "completed")
-          baseData = warehouseDOData.filter((item) => item.task_status === "completed")
-
+          // Desktop: Show loading tasks that are completed
+          baseData = loadingData.filter((item) => item.status === "completed")
           break
         default:
           baseData = warehouseDOData
@@ -187,28 +356,37 @@ export default function LoadingTable({
       }
     }
 
-
-
     // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim()
-      if (isWareHouseIncharge) {
-        baseData = (baseData as DOEntry[]).filter((item) => 
-          item.do_number?.toLowerCase().includes(query) ||
-          item.vehicle_no?.toLowerCase().includes(query) ||
-          item.client_name?.toLowerCase().includes(query) ||
-          item.supervisor_name?.toLowerCase().includes(query)
+      if (isWareHouseIncharge || isViewer || isAdmin) {
+        baseData = (baseData as DOEntry[]).filter(
+          (item) =>
+            item.do_number?.toLowerCase().includes(query) ||
+            item.vehicle_no?.toLowerCase().includes(query) ||
+            item.client_name?.toLowerCase().includes(query) ||
+            item.supervisor_name?.toLowerCase().includes(query),
         )
       } else {
-        baseData = (baseData as LoadingTaskEntry[]).filter((item) => 
-          item.vehicleNo?.toLowerCase().includes(query) ||
-          item.clientName?.toLowerCase().includes(query)
+        baseData = (baseData as LoadingTaskEntry[]).filter(
+          (item) => item.vehicleNo?.toLowerCase().includes(query) || item.clientName?.toLowerCase().includes(query),
         )
       }
     }
-    
+
+    console.log("[v0] Filtered data - filterStatus:", filterStatus, "assignedSubFilter:", assignedSubFilter, "resultCount:", baseData.length)
+    console.log("[v0] Filtered data sample:", baseData.slice(0, 2))
     return baseData
-  }, [warehouseDOData, loadingData, filterStatus, assignedSubFilter, searchQuery, isWareHouseIncharge])
+  }, [
+    warehouseDOData,
+    loadingData,
+    filterStatus,
+    assignedSubFilter,
+    searchQuery,
+    isWareHouseIncharge,
+    isViewer,
+    isAdmin,
+  ])
 
   if (!user) {
     return (
@@ -227,7 +405,7 @@ export default function LoadingTable({
         <CardContent className="p-0">
           {/* Mobile Layout */}
           <div className="block md:hidden">
-            {isWareHouseIncharge ? (
+            {isWareHouseIncharge || isViewer || isAdmin ? (
               <div className="bg-white min-h-screen">
                 {loading ? (
                   <div className="flex items-center justify-center p-8">
@@ -236,7 +414,7 @@ export default function LoadingTable({
                       <span className="text-sm">Loading DOs...</span>
                     </div>
                   </div>
-                ) : filteredData.length === 0 ? (
+                ) : filteredDataMobile.length === 0 ? (
                   <div className="text-center py-16">
                     <div className="w-20 h-20 mx-auto mb-4 bg-gradient-to-br from-blue-100 to-indigo-200 rounded-full flex items-center justify-center">
                       <Package className="h-10 w-10 text-blue-600" />
@@ -252,13 +430,11 @@ export default function LoadingTable({
                     {/* Ultra Compact WhatsApp-style List */}
                     <div className="divide-y divide-gray-100">
                       {/* Render DO entries for warehouse incharge (all tabs) */}
-                      {isWareHouseIncharge &&
-                        (filteredData as DOEntry[]).map((row) => {
+                      {(isWareHouseIncharge || isViewer || isAdmin) &&
+                        filteredDataMobile.map((row) => {
                           // Enhanced color scheme for different statuses
                           let dotColor = "bg-blue-500" // default
                           let statusText = "Assigned"
-
-
 
                           if (!row.is_assigned) {
                             dotColor = "bg-amber-500"
@@ -288,86 +464,131 @@ export default function LoadingTable({
 
                           return (
                             <div key={row.id}>
-                              {!row.is_assigned && isWareHouseIncharge ? (
+                              {!row.is_assigned && (isWareHouseIncharge || isAdmin) ? (
                                 // For unassigned DOs, show assignable card
-                                <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
-                                  {/* Enhanced Status Dot */}
-                                  <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+                                <div className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                  {/* Status Dot at the very start */}
+                                  <div
+                                    className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 mt-1 shadow-sm`}
+                                  ></div>
 
                                   {/* Main Content */}
                                   <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex-1 min-w-0">
-                                        <div className="space-y-1">
-                                          <div className="flex justify-between items-start">
-                                            <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
-                                            <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
-                                          </div>
-                                          <div className="flex justify-between items-start">
-                                            <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
-                                            {row.supervisor_name ? (
-                                              <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
-                                            )}
-                                          </div>
-                                          <div className="flex justify-between items-start">
-                                            {row.bay_no ? (
-                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
-                                            )}
-                                            {/* Show different time info based on task status */}
-                                            {row.task_status === "completed" && row.actual_duration ? (
-                                              <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
-                                            ) : row.task_status === "in-progress" && row.time_remaining ? (
-                                              <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
-                                            ) : (
-                                              <p className="text-xs text-gray-400 truncate flex-1">
-                                                {new Date(row.do_date).toLocaleDateString("en-US", {
-                                                  month: "short",
-                                                  day: "numeric",
-                                                  hour: "numeric",
-                                                  minute: "numeric",
-                                                })}
-                                              </p>
-                                            )}
-                                          </div>
-                                          {/* Show weight info for active and completed tasks */}
-                                          {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
-                                                Weight: {row.actual_weight} tons
-                                              </p>
-                                              {row.task_status === "in-progress" && row.estimated_completion && (
-                                                <p className="text-xs text-orange-600 truncate flex-1">
-                                                  ETA: {row.estimated_completion}
-                                                </p>
-                                              )}
-                                            </div>
-                                          )}
+                                    <div className="space-y-2">
+                                      {/* Row 1: DO Number | Vehicle Number | Status */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-sm font-semibold text-gray-900 truncate">{row.do_number}</p>
+                                        <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                                        <div className="flex justify-end">
+                                          <Badge
+                                            className={`text-xs px-2 py-0.5 ${!row.is_assigned
+                                              ? "bg-amber-100 text-amber-700"
+                                              : row.task_status === "completed"
+                                                ? "bg-green-100 text-green-700"
+                                                : row.task_status === "in-progress"
+                                                  ? "bg-orange-100 text-orange-700"
+                                                  : "bg-blue-100 text-blue-700"
+                                              }`}
+                                          >
+                                            {statusText}
+                                          </Badge>
                                         </div>
                                       </div>
 
-                                      {/* Status Badge with Assign Button Overlay */}
-                                      <div className="ml-2 relative">
-                                        <Badge className="text-xs px-1.5 py-0.5 bg-amber-100 text-amber-700">
-                                          {statusText}
-                                        </Badge>
-                                        <Button
-                                          onClick={(e) => {
-                                            e.stopPropagation()
-                                            handleAssignClick(row)
-                                          }}
-                                          variant="outline"
-                                          size="sm"
-                                          className="absolute -top-8 right-0 h-6 px-2 text-xs bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200 hover:from-blue-100 hover:to-indigo-100 font-medium shadow-sm"
-                                        >
-                                          <User className="h-3 w-3 mr-1" />
-                                          Assign
-                                        </Button>
+                                      {/* Row 2: Client Name | Supervisor Name | Weight */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                                        <p className="text-xs text-purple-600 truncate text-center">Not assigned</p>
+                                        <p className="text-xs text-indigo-600 truncate text-right">
+                                          {(row.task_status === "in-progress" || row.task_status === "completed") &&
+                                            row.actual_weight
+                                            ? `${row.actual_weight} tons`
+                                            : "N/A"}
+                                        </p>
+                                      </div>
+
+                                      {/* Row 3: Bay No | Overdue/Time | ETC */}
+                                      <div className="grid grid-cols-3 gap-2 items-center">
+                                        <p className="text-xs text-gray-500 truncate">
+                                          {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                                        </p>
+                                        <p className="text-xs truncate text-center">
+                                          {row.time_remaining ? (
+                                            <span className="text-blue-600">{row.time_remaining}</span>
+                                          ) : row.task_status === "completed" && row.actual_duration ? (
+                                            <span className="text-green-600">{row.actual_duration}</span>
+                                          ) : (
+                                            <span className="text-gray-400">On time</span>
+                                          )}
+                                        </p>
+                                        <p className="text-xs truncate text-right">
+                                          {row.task_status === "in-progress" && row.estimated_completion ? (
+                                            <span className="text-orange-600">ETC: {row.estimated_completion}</span>
+                                          ) : (
+                                            <span className="text-gray-400">ETC: N/A</span>
+                                          )}
+                                        </p>
                                       </div>
                                     </div>
+
+                                    {/* Action Buttons - 3 Column Grid */}
+                                    {(isWareHouseIncharge || isAdmin) && (
+                                      <div className="mt-3 grid grid-cols-3 gap-2">
+                                        {/* Assign Button - only for unassigned DOs */}
+                                        {!row.is_assigned ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleAssignClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 font-medium"
+                                          >
+                                            <User className="h-3 w-3 mr-1" />
+                                            Assign
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+
+                                        {/* Edit Button - only for admin on non-completed DOs */}
+                                        {isAdmin && row.task_status !== "completed" ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleEditClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs text-purple-600 border-purple-200 hover:bg-purple-50"
+                                          >
+                                            <Edit className="h-3 w-3 mr-1" />
+                                            Edit
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+
+                                        {/* Delete Button - only for admin on non-completed DOs */}
+                                        {isAdmin && row.task_status !== "completed" ? (
+                                          <Button
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              handleDeleteClick(row)
+                                            }}
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 text-xs text-red-600 border-red-200 hover:bg-red-50"
+                                          >
+                                            <Trash2 className="h-3 w-3 mr-1" />
+                                            Delete
+                                          </Button>
+                                        ) : (
+                                          <div></div>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               ) : (
@@ -381,90 +602,72 @@ export default function LoadingTable({
                                         : `/loading-progress?id=${row.loading_task_id || row.id}`
                                   }
                                 >
-                                  <div className="flex items-center px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
-                                    {/* Enhanced Status Dot */}
-                                    <div className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 shadow-sm`}></div>
+                                  <div className="flex items-start px-3 py-2 hover:bg-gray-50 active:bg-gray-100">
+                                    {/* Status Dot at the very start */}
+                                    <div
+                                      className={`w-3 h-3 ${dotColor} rounded-full flex-shrink-0 mr-3 mt-1 shadow-sm`}
+                                    ></div>
 
                                     {/* Main Content */}
                                     <div className="flex-1 min-w-0">
-                                      <div className="flex items-center justify-between">
-                                        <div className="flex-1 min-w-0">
-                                          <div className="space-y-1">
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-sm font-semibold text-gray-900 truncate flex-1 mr-2">{row.do_number}</p>
-                                              <p className="text-xs text-gray-600 truncate flex-1">{row.vehicle_no}</p>
-                                            </div>
-                                            <div className="flex justify-between items-start">
-                                              <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.client_name}</p>
-                                              {row.supervisor_name ? (
-                                                <p className="text-xs text-purple-600 truncate flex-1">{row.supervisor_name}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1">Not assigned</p>
-                                              )}
-                                            </div>
-                                            <div className="flex justify-between items-start">
-                                              {row.bay_no ? (
-                                                <p className="text-xs text-gray-600 truncate flex-1 mr-2">{row.bay_no}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1 mr-2">No bay</p>
-                                              )}
-                                              {/* Show different time info based on task status */}
-                                              {row.task_status === "completed" && row.actual_duration ? (
-                                                <p className="text-xs text-green-600 truncate flex-1">Took: {row.actual_duration}</p>
-                                              ) : row.task_status === "in-progress" && row.time_remaining ? (
-                                                <p className="text-xs text-blue-600 truncate flex-1">{row.time_remaining}</p>
-                                              ) : (
-                                                <p className="text-xs text-gray-400 truncate flex-1">
-                                                  {new Date(row.do_date).toLocaleDateString("en-US", {
-                                                    month: "short",
-                                                    day: "numeric",
-                                                    hour: "numeric",
-                                                    minute: "numeric",
-                                                  })}
-                                                </p>
-                                              )}
-                                            </div>
-                                            {/* Show weight info for active and completed tasks */}
-                                            {(row.task_status === "in-progress" || row.task_status === "completed") && row.actual_weight && (
-                                              <div className="flex justify-between items-start">
-                                                <p className="text-xs text-indigo-600 truncate flex-1 mr-2">
-                                                  Weight: {row.actual_weight} tons
-                                                </p>
-                                                {row.task_status === "in-progress" && row.estimated_completion && (
-                                                  <p className="text-xs text-orange-600 truncate flex-1">
-                                                    ETA: {row.estimated_completion}
-                                                  </p>
-                                                )}
-                                              </div>
-                                            )}
+                                      <div className="space-y-2">
+                                        {/* Row 1: DO Number | Vehicle Number | Status */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-sm font-semibold text-gray-900 truncate">
+                                            {row.do_number}
+                                          </p>
+                                          <p className="text-xs text-gray-600 truncate text-center">{row.vehicle_no}</p>
+                                          <div className="flex justify-end">
+                                            <Badge
+                                              className={`text-xs px-2 py-0.5 ${!row.is_assigned
+                                                ? "bg-amber-100 text-amber-700"
+                                                : row.task_status === "completed"
+                                                  ? "bg-green-100 text-green-700"
+                                                  : row.task_status === "in-progress"
+                                                    ? "bg-orange-100 text-orange-700"
+                                                    : "bg-blue-100 text-blue-700"
+                                                }`}
+                                            >
+                                              {statusText}
+                                            </Badge>
                                           </div>
                                         </div>
 
-                                        {/* Right Side - Only Date and Status Badge */}
-                                        <div className="flex flex-col items-end ml-2 space-y-1">
-                                          <span className="text-xs text-gray-400">
-                                            {new Date(row.do_date).toLocaleDateString("en-US", {
-                                              month: "short",
-                                              day: "numeric",
-                                            })}
-                                          </span>
+                                        {/* Row 2: Client Name | Supervisor Name | Weight */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-xs text-gray-600 truncate">{row.client_name}</p>
+                                          <p className="text-xs text-purple-600 truncate text-center">
+                                            {row.supervisor_name || "Supervisor TBD"}
+                                          </p>
+                                          <p className="text-xs text-indigo-600 truncate text-right">
+                                            {(row.task_status === "in-progress" || row.task_status === "completed") &&
+                                              row.actual_weight
+                                              ? `${row.actual_weight} tons`
+                                              : "N/A"}
+                                          </p>
+                                        </div>
 
-                                          {/* Status Badge */}
-                                          <Badge
-                                            className={`text-xs px-1.5 py-0.5 ${
-                                              !row.is_assigned
-                                                ? "bg-amber-100 text-amber-700"
-                                                : row.task_status === "not-picked"
-                                                  ? "bg-blue-100 text-blue-700"
-                                                  : row.task_status === "in-progress"
-                                                    ? "bg-orange-100 text-orange-700"
-                                                    : row.task_status === "completed"
-                                                      ? "bg-green-100 text-green-700"
-                                                      : "bg-blue-100 text-blue-700"
-                                            }`}
-                                          >
-                                            {statusText}
-                                          </Badge>
+                                        {/* Row 3: Bay No | Overdue/Time | ETC */}
+                                        <div className="grid grid-cols-3 gap-2 items-center">
+                                          <p className="text-xs text-gray-500 truncate">
+                                            {row.bay_no ? `Bay: ${row.bay_no}` : "No bay"}
+                                          </p>
+                                          <p className="text-xs truncate text-center">
+                                            {row.time_remaining ? (
+                                              <span className="text-blue-600">{row.time_remaining}</span>
+                                            ) : row.task_status === "completed" && row.actual_duration ? (
+                                              <span className="text-green-600">{row.actual_duration}</span>
+                                            ) : (
+                                              <span className="text-gray-400">On time</span>
+                                            )}
+                                          </p>
+                                          <p className="text-xs truncate text-right">
+                                            {row.task_status === "in-progress" && row.estimated_completion ? (
+                                              <span className="text-orange-600">ETC: {row.estimated_completion}</span>
+                                            ) : (
+                                              <span className="text-gray-400">ETC: N/A</span>
+                                            )}
+                                          </p>
                                         </div>
                                       </div>
                                     </div>
@@ -477,8 +680,9 @@ export default function LoadingTable({
 
                       {/* Render loading task entries for loading supervisors */}
                       {!isWareHouseIncharge &&
+                        !isViewer &&
+                        !isAdmin &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => {
-
                           const dotColor = row.status === "in-progress" ? "bg-orange-500" : "bg-green-500"
 
                           return (
@@ -501,11 +705,10 @@ export default function LoadingTable({
                                     <div className="flex flex-col items-end ml-2 space-y-1">
                                       <span className="text-xs text-gray-400">{row.duration}</span>
                                       <Badge
-                                        className={`text-xs px-1.5 py-0.5 ${
-                                          row.status === "in-progress"
-                                            ? "bg-orange-100 text-orange-700"
-                                            : "bg-green-100 text-green-700"
-                                        }`}
+                                        className={`text-xs px-1.5 py-0.5 ${row.status === "in-progress"
+                                          ? "bg-orange-100 text-orange-700"
+                                          : "bg-green-100 text-green-700"
+                                          }`}
                                       >
                                         {row.status === "in-progress" ? "Active" : "Done"}
                                       </Badge>
@@ -546,30 +749,24 @@ export default function LoadingTable({
                         <CardContent className="p-0">
                           <div className="relative">
                             <div
-                              className={`absolute top-0 left-0 w-1 h-full ${
-                                row.status === "in-progress"
-                                  ? "bg-gradient-to-b from-orange-400 to-amber-500"
-                                  : "bg-gradient-to-b from-emerald-400 to-green-500"
-                              }`}
+                              className={`absolute top-0 left-0 w-1 h-full ${row.status === "in-progress"
+                                ? "bg-gradient-to-b from-orange-400 to-amber-500"
+                                : "bg-gradient-to-b from-emerald-400 to-green-500"
+                                }`}
                             ></div>
                             <div className="p-5 pl-6">
                               <div className="flex items-start justify-between mb-4">
                                 <div className="flex items-center space-x-4">
                                   <div
-                                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${
-                                      row.status === "in-progress"
-                                        ? "bg-gradient-to-br from-orange-400 to-amber-500"
-                                        : "bg-gradient-to-br from-emerald-400 to-green-500"
-                                    }`}
+                                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${row.status === "in-progress"
+                                      ? "bg-gradient-to-br from-orange-400 to-amber-500"
+                                      : "bg-gradient-to-br from-emerald-400 to-green-500"
+                                      }`}
                                   >
                                     <Truck className="h-7 w-7 text-white" />
                                   </div>
                                   <div>
                                     <h3 className="font-bold text-gray-900 text-base">{row.vehicleNo}</h3>
-                                    <p className="text-xs text-gray-500 flex items-center mt-1">
-                                      <Building2 className="h-3 w-3 mr-1" />
-                                      Client: {row.clientName}
-                                    </p>
                                   </div>
                                 </div>
                                 <Badge
@@ -581,12 +778,11 @@ export default function LoadingTable({
                                 >
                                   <div className="flex items-center space-x-1">
                                     <div
-                                      className={`w-2 h-2 rounded-full ${
-                                        row.status === "in-progress" ? "bg-orange-500" : "bg-emerald-500"
-                                      }`}
+                                      className={`w-2 h-2 rounded-full ${row.status === "in-progress" ? "bg-orange-500" : "bg-emerald-500"
+                                        }`}
                                     ></div>
                                     <span className="font-medium">
-                                      {row.status === "in-progress" ? "In Progress" : "Completed"}
+                                      {row.status === "in-progress" ? "In Progress" : "Done"}
                                     </span>
                                   </div>
                                 </Badge>
@@ -595,11 +791,31 @@ export default function LoadingTable({
                               <div className="bg-gradient-to-r from-gray-50 to-blue-50/50 rounded-2xl p-4 mb-4 border border-gray-100">
                                 <div className="grid grid-cols-2 gap-3 text-sm">
                                   <div className="space-y-1">
-                                    <span className="text-gray-500 text-xs font-medium">Duration</span>
-                                    <p className="font-bold text-gray-900 flex items-center">
-                                      <Clock className="h-3 w-3 mr-1 text-blue-600" />
-                                      {row.duration}
-                                    </p>
+                                    {row.status === "in-progress" && row.plannedEndTime ? (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Est. Completion</span>
+                                        <p className="font-bold text-orange-600 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1" />
+                                          {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                        </p>
+                                      </>
+                                    ) : row.status === "completed" && row.completedAt ? (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Completed At</span>
+                                        <p className="font-bold text-green-700 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1" />
+                                          {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                        </p>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="text-gray-500 text-xs font-medium">Duration</span>
+                                        <p className="font-bold text-gray-900 flex items-center">
+                                          <Clock className="h-3 w-3 mr-1 text-blue-600" />
+                                          {row.duration}
+                                        </p>
+                                      </>
+                                    )}
                                   </div>
                                   <div className="space-y-1">
                                     <span className="text-gray-500 text-xs font-medium">Tonnage</span>
@@ -620,11 +836,10 @@ export default function LoadingTable({
                                 className="block"
                               >
                                 <Button
-                                  className={`w-full rounded-2xl py-3 font-semibold shadow-lg hover:shadow-xl transition-all duration-300 ${
-                                    row.status === "in-progress"
-                                      ? "bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700"
-                                      : "bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
-                                  } text-white`}
+                                  className={`w-full rounded-2xl py-3 font-semibold shadow-lg hover:shadow-xl transition-all duration-300 ${row.status === "in-progress"
+                                    ? "bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700"
+                                    : "bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
+                                    } text-white`}
                                 >
                                   <Play className="h-5 w-5 mr-2" />
                                   {row.status === "in-progress" ? "Continue Loading" : "View Details"}
@@ -647,7 +862,7 @@ export default function LoadingTable({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-gradient-to-r from-blue-600 to-indigo-700 border-b border-blue-700 hover:bg-gradient-to-r hover:from-blue-600 hover:to-indigo-700">
-                    {isWareHouseIncharge ? (
+                    {isWareHouseIncharge || isViewer || isAdmin ? (
                       filterStatus === "all" || filterStatus === "unassigned" || filterStatus === "assigned" ? (
                         <>
                           <TableHead className="font-bold text-white py-4 whitespace-nowrap">
@@ -723,14 +938,8 @@ export default function LoadingTable({
                         </TableHead>
                         <TableHead className="font-bold text-white whitespace-nowrap">
                           <div className="flex items-center space-x-2">
-                            <User className="h-4 w-4" />
-                            <span>Client</span>
-                          </div>
-                        </TableHead>
-                        <TableHead className="font-bold text-white whitespace-nowrap">
-                          <div className="flex items-center space-x-2">
                             <Clock className="h-4 w-4" />
-                            <span>Duration</span>
+                            <span>Time</span>
                           </div>
                         </TableHead>
                         <TableHead className="font-bold text-white whitespace-nowrap">
@@ -764,7 +973,7 @@ export default function LoadingTable({
                           </div>
                           <p className="text-gray-500 font-medium">No data found</p>
                           <p className="text-gray-400 text-sm">
-                            {isWareHouseIncharge
+                            {isWareHouseIncharge || isViewer || isAdmin
                               ? filterStatus === "in-progress" || filterStatus === "completed"
                                 ? "No loading tasks match your criteria"
                                 : "No delivery orders match your criteria"
@@ -776,7 +985,7 @@ export default function LoadingTable({
                   ) : (
                     <>
                       {/* Warehouse Incharge Desktop Table Rows */}
-                      {isWareHouseIncharge &&
+                      {(isWareHouseIncharge || isViewer || isAdmin) &&
                         (filterStatus === "all" || filterStatus === "unassigned" || filterStatus === "assigned") &&
                         (filteredData as DOEntry[]).map((row) => {
                           let rowColorClass = ""
@@ -874,7 +1083,7 @@ export default function LoadingTable({
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center space-x-2">
-                                  {!row.is_assigned ? (
+                                  {!row.is_assigned && (isWareHouseIncharge || isAdmin) ? (
                                     <Button
                                       onClick={() => handleAssignClick(row)}
                                       variant="outline"
@@ -884,32 +1093,41 @@ export default function LoadingTable({
                                       <User className="h-4 w-4 mr-1" />
                                       Assign
                                     </Button>
-                                  ) : (
+                                  ) : !row.is_assigned && isViewer ? (
+                                    <Badge className="bg-amber-100 text-amber-800">Pending Assignment</Badge>
+                                  ) : row.task_status === "in-progress" ? (
                                     <Link
-                                                                              href={
-                                          row.task_status === "in-progress"
-                                            ? `/loading-progress?id=${row.loading_task_id}`
-                                            : row.task_status === "completed"
-                                              ? `/loading-details?id=${row.loading_task_id}`
-                                              : `/loading-progress?id=${row.loading_task_id || row.id}`
-                                        }
+                                      href={`/loading-progress?id=${row.loading_task_id}`}
+                                      className="text-blue-600 hover:text-blue-800 font-medium hover:underline"
                                     >
-                                      <Button
-                                        size="sm"
-                                        className={`font-medium text-white ${
-                                          row.task_status === "new"
-                                            ? "bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700"
-                                            : row.task_status === "in-progress"
-                                              ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                              : row.task_status === "completed"
-                                                ? "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
-                                                : "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                        }`}
-                                      >
-                                        <Play className="h-4 w-4 mr-1" />
-                                        View Details
-                                      </Button>
+                                      View Progress
                                     </Link>
+                                  ) : (
+                                    <span className="text-gray-500 text-sm">-</span>
+                                  )}
+
+                                  {/* Edit/Delete Buttons for Admin */}
+                                  {isAdmin && row.task_status !== "completed" && (
+                                    <>
+                                      <Button
+                                        onClick={() => handleEditClick(row)}
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                                      >
+                                        <Edit className="h-3 w-3 mr-1" />
+                                        Edit
+                                      </Button>
+                                      <Button
+                                        onClick={() => handleDeleteClick(row)}
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-red-600 border-red-200 hover:bg-red-50"
+                                      >
+                                        <Trash2 className="h-3 w-3 mr-1" />
+                                        Delete
+                                      </Button>
+                                    </>
                                   )}
                                 </div>
                               </TableCell>
@@ -919,28 +1137,39 @@ export default function LoadingTable({
 
                       {/* Loading Supervisor Desktop Table Rows */}
                       {!isWareHouseIncharge &&
+                        !isViewer &&
+                        !isAdmin &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => (
                           <TableRow key={index} className="hover:bg-gray-50 transition-all duration-200">
                             <TableCell className="font-semibold text-gray-900 py-4">
                               <div className="flex items-center space-x-2">
                                 <div
-                                  className={`w-2 h-2 rounded-full ${
-                                    row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
-                                  }`}
+                                  className={`w-2 h-2 rounded-full ${row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
+                                    }`}
                                 ></div>
                                 <span>{row.vehicleNo}</span>
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">
                               <div className="flex items-center space-x-2">
-                                <Building2 className="h-4 w-4 text-gray-400" />
-                                <span>{row.clientName}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-gray-700">
-                              <div className="flex items-center space-x-2">
                                 <Clock className="h-4 w-4 text-blue-500" />
-                                <span>{row.duration}</span>
+                                {row.status === "in-progress" && row.plannedEndTime ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
+                                    <span className="font-medium text-orange-600">
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                    </span>
+                                  </div>
+                                ) : row.status === "completed" && row.completedAt ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
+                                    <span className="font-medium text-green-700">
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-500">{row.duration}</span>
+                                )}
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">
@@ -951,17 +1180,15 @@ export default function LoadingTable({
                             </TableCell>
                             <TableCell>
                               <Badge
-                                className={`font-medium ${
-                                  row.status === "in-progress"
-                                    ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
-                                    : "bg-green-100 text-green-700 hover:bg-green-100"
-                                }`}
+                                className={`font-medium ${row.status === "in-progress"
+                                  ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
+                                  : "bg-green-100 text-green-700 hover:bg-green-100"
+                                  }`}
                               >
                                 <div className="flex items-center space-x-1">
                                   <div
-                                    className={`w-2 h-2 rounded-full ${
-                                      row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
-                                    }`}
+                                    className={`w-2 h-2 rounded-full ${row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
+                                      }`}
                                   ></div>
                                   <span>{row.status === "in-progress" ? "Active" : "Done"}</span>
                                 </div>
@@ -977,11 +1204,10 @@ export default function LoadingTable({
                               >
                                 <Button
                                   size="sm"
-                                  className={`font-medium text-white ${
-                                    row.status === "in-progress"
-                                      ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                      : "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
-                                  }`}
+                                  className={`font-medium text-white ${row.status === "in-progress"
+                                    ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+                                    : "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
+                                    }`}
                                 >
                                   <Play className="h-4 w-4 mr-1" />
                                   {row.status === "in-progress" ? "Continue" : "View Details"}
@@ -992,30 +1218,39 @@ export default function LoadingTable({
                         ))}
 
                       {/* Loading Tasks for Warehouse Incharge (in-progress and completed tabs) */}
-                      {isWareHouseIncharge &&
+                      {(isWareHouseIncharge || isAdmin) &&
                         (filterStatus === "in-progress" || filterStatus === "completed") &&
                         (filteredData as LoadingTaskEntry[]).map((row, index) => (
                           <TableRow key={index} className="hover:bg-gray-50 transition-all duration-200">
                             <TableCell className="font-semibold text-gray-900 py-4">
                               <div className="flex items-center space-x-2">
                                 <div
-                                  className={`w-2 h-2 rounded-full ${
-                                    row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
-                                  }`}
+                                  className={`w-2 h-2 rounded-full ${row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
+                                    }`}
                                 ></div>
                                 <span>{row.vehicleNo}</span>
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">
                               <div className="flex items-center space-x-2">
-                                <Building2 className="h-4 w-4 text-gray-400" />
-                                <span>{row.clientName}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-gray-700">
-                              <div className="flex items-center space-x-2">
                                 <Clock className="h-4 w-4 text-blue-500" />
-                                <span>{row.duration}</span>
+                                {row.status === "in-progress" && row.plannedEndTime ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Est. Completion</p>
+                                    <span className="font-medium text-orange-600">
+                                      {new Date(row.plannedEndTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                    </span>
+                                  </div>
+                                ) : row.status === "completed" && row.completedAt ? (
+                                  <div>
+                                    <p className="text-xs text-gray-400 leading-none mb-0.5">Completed At</p>
+                                    <span className="font-medium text-green-700">
+                                      {new Date(row.completedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-500">{row.duration}</span>
+                                )}
                               </div>
                             </TableCell>
                             <TableCell className="text-gray-700">
@@ -1026,17 +1261,15 @@ export default function LoadingTable({
                             </TableCell>
                             <TableCell>
                               <Badge
-                                className={`font-medium ${
-                                  row.status === "in-progress"
-                                    ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
-                                    : "bg-green-100 text-green-700 hover:bg-green-100"
-                                }`}
+                                className={`font-medium ${row.status === "in-progress"
+                                  ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
+                                  : "bg-green-100 text-green-700 hover:bg-green-100"
+                                  }`}
                               >
                                 <div className="flex items-center space-x-1">
                                   <div
-                                    className={`w-2 h-2 rounded-full ${
-                                      row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
-                                    }`}
+                                    className={`w-2 h-2 rounded-full ${row.status === "in-progress" ? "bg-blue-500" : "bg-green-500"
+                                      }`}
                                   ></div>
                                   <span>{row.status === "in-progress" ? "Active" : "Done"}</span>
                                 </div>
@@ -1052,11 +1285,10 @@ export default function LoadingTable({
                               >
                                 <Button
                                   size="sm"
-                                  className={`font-medium text-white ${
-                                    row.status === "in-progress"
-                                      ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-                                      : "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
-                                  }`}
+                                  className={`font-medium text-white ${row.status === "in-progress"
+                                    ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+                                    : "bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
+                                    }`}
                                 >
                                   <Play className="h-4 w-4 mr-1" />
                                   {row.status === "in-progress" ? "Continue" : "View Details"}
@@ -1094,7 +1326,7 @@ export default function LoadingTable({
                 <button
                   key={supervisor.id}
                   onClick={() => assignToSupervisor(supervisor)}
-                  disabled={assigning}
+                  disabled={assigningToSupervisorId === supervisor.id}
                   className="w-full flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-lg transition-colors border border-gray-200 disabled:opacity-50"
                 >
                   <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center">
@@ -1104,7 +1336,9 @@ export default function LoadingTable({
                     <p className="font-medium text-gray-900">{supervisor.name || supervisor.email}</p>
                     <p className="text-sm text-gray-500">Loading Supervisor</p>
                   </div>
-                  {assigning && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
+                  {assigningToSupervisorId === supervisor.id && (
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  )}
                 </button>
               ))
             )}
@@ -1113,4 +1347,58 @@ export default function LoadingTable({
       </Dialog>
     </>
   )
+
+  {/* Delete Confirmation Modal */ }
+  <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+    <DialogContent className="sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2 text-red-600">
+          <AlertTriangle className="h-5 w-5" />
+          Delete Delivery Order
+        </DialogTitle>
+        <DialogDescription className="pt-4">
+          Are you sure you want to delete DO <strong>{selectedDOForDelete?.do_number}</strong>?
+          <br />
+          <br />
+          This will permanently delete:
+          <ul className="list-disc list-inside mt-2 space-y-1 text-sm">
+            <li>The delivery order</li>
+            <li>All loading tasks</li>
+            <li>All loading snapshots</li>
+            <li>All submissions</li>
+            <li>All notifications</li>
+          </ul>
+          <br />
+          <strong className="text-red-600">This action cannot be undone.</strong>
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex justify-end gap-3 mt-4">
+        <Button
+          variant="outline"
+          onClick={() => setDeleteModalOpen(false)}
+          disabled={deleting}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={handleDeleteConfirm}
+          disabled={deleting}
+          className="bg-red-600 hover:bg-red-700"
+        >
+          {deleting ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Deleting...
+            </>
+          ) : (
+            <>
+              <Trash2 className="h-4 w-4 mr-2" />
+              Delete DO
+            </>
+          )}
+        </Button>
+      </div>
+    </DialogContent>
+  </Dialog>
 }

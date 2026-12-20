@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toast } from "sonner"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import Sidebar from "@/components/sidebar"
+import { dateUtils } from "@/lib/utils"
 
 interface Product {
   id: number
@@ -62,10 +63,9 @@ function CreateDOContent() {
   const supabase = createClientComponentClient()
   const router = useRouter()
 
-  // Get current date and time for defaults
-  const now = new Date()
-  const currentDate = now.toISOString().split("T")[0] // YYYY-MM-DD format
-  const currentTime = now.toTimeString().slice(0, 5) // HH:MM format
+  // Get current date and time for defaults (in local timezone)
+  const currentDate = dateUtils.getCurrentLocalDate()
+  const currentTime = dateUtils.getCurrentLocalTime()
 
   const [formData, setFormData] = useState<FormData>({
     doNumber: "",
@@ -144,117 +144,117 @@ function CreateDOContent() {
   }, [supabase])
 
   // Enhanced Vehicle number validation for Indian vehicle numbers
-const validateVehicleNumber = (value: string) => {
-  if (!value) {
-    setVehicleError("");
-    return true;
-  }
-
-  const cleanValue = value.replace(/\s+/g, "").toUpperCase();
-
-const validStateCodes = [
-  "AP", "AR", "AS", "BR", "CH", "CG", "DD", "DL", "DN", "GA", "GJ", "HP", "HR",
-  "JH", "JK", "KA", "KL", "LD", "MH", "ML", "MN", "MP", "MZ", "NL", "OD", "PB",
-  "PY", "RJ", "SK", "TN", "TR", "TS", "UK", "UP", "WB", "AN"
-];
-  const stateCode = cleanValue.slice(0, 2);
-  if (!validStateCodes.includes(stateCode)) {
-    setVehicleError("Invalid state code (e.g., MH, DL, KA)");
-    return false;
-  }
-
-  const pattern = /^([A-Z]{2})(\d{2})([A-Z]{1,2})(\d{4})$/;
-  const match = cleanValue.match(pattern);
-  if (!match) {
-    setVehicleError("Use format like MH12AB1234 or MH12A1234");
-    return false;
-  }
-
-  const [, , rto, series, lastFour] = match;
-
-  if (!/^\d{2}$/.test(rto)) {
-    setVehicleError("RTO code must be exactly 2 digits");
-    return false;
-  }
-
-  if (!/^[A-Z]{1,2}$/.test(series)) {
-    setVehicleError("Series must be 1–2 English letters");
-    return false;
-  }
-
-  if (!/^\d{4}$/.test(lastFour)) {
-    setVehicleError("Last 4 digits must be exactly 4 numbers");
-    return false;
-  }
-
-  setVehicleError("");
-  return true;
-};
-
-
-const handleInputChange = (field: keyof FormData, value: string) => {
-  if (field === "vehicleNo") {
-    // Clean input: remove special chars and make uppercase
-    let cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
-
-    // Limit total length to 10 characters
-    if (cleaned.length > 10) {
-      cleaned = cleaned.slice(0, 10)
+  const validateVehicleNumber = (value: string) => {
+    if (!value) {
+      setVehicleError("");
+      return true;
     }
 
-    let formatted = ""
+    const cleanValue = value.replace(/\s+/g, "").toUpperCase();
 
-    if (cleaned.length > 0) {
-      // State code (2 chars)
-      const state = cleaned.slice(0, 2)
-      formatted += state
+    const validStateCodes = [
+      "AP", "AR", "AS", "BR", "CH", "CG", "DD", "DL", "DN", "GA", "GJ", "HP", "HR",
+      "JH", "JK", "KA", "KL", "LD", "MH", "ML", "MN", "MP", "MZ", "NL", "OD", "PB",
+      "PY", "RJ", "SK", "TN", "TR", "TS", "UK", "UP", "WB", "AN"
+    ];
+    const stateCode = cleanValue.slice(0, 2);
+    if (!validStateCodes.includes(stateCode)) {
+      setVehicleError("Invalid state code (e.g., MH, DL, KA)");
+      return false;
+    }
 
-      if (cleaned.length > 2) {
-        // RTO code (2 digits)
-        const rto = cleaned.slice(2, 4)
-        formatted += " " + rto
+    const pattern = /^([A-Z]{2})(\d{2})([A-Z]{1,2})(\d{4})$/;
+    const match = cleanValue.match(pattern);
+    if (!match) {
+      setVehicleError("Use format like MH12AB1234 or MH12A1234");
+      return false;
+    }
 
-        if (cleaned.length > 4) {
-          // Handle series part
-          const remaining = cleaned.slice(4)
-          
-          // Check if we have enough characters for 2-letter series
-          if (remaining.length >= 6) {
-            // Try 2-letter series first (XX##XX####)
-            const potentialSeries = remaining.slice(0, 2)
-            if (/^[A-Z]{2}$/.test(potentialSeries)) {
-              formatted += " " + potentialSeries
-              const numbers = remaining.slice(2)
-              if (numbers) {
-                formatted += " " + numbers
+    const [, , rto, series, lastFour] = match;
+
+    if (!/^\d{2}$/.test(rto)) {
+      setVehicleError("RTO code must be exactly 2 digits");
+      return false;
+    }
+
+    if (!/^[A-Z]{1,2}$/.test(series)) {
+      setVehicleError("Series must be 1–2 English letters");
+      return false;
+    }
+
+    if (!/^\d{4}$/.test(lastFour)) {
+      setVehicleError("Last 4 digits must be exactly 4 numbers");
+      return false;
+    }
+
+    setVehicleError("");
+    return true;
+  };
+
+
+  const handleInputChange = (field: keyof FormData, value: string) => {
+    if (field === "vehicleNo") {
+      // Clean input: remove special chars and make uppercase
+      let cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+
+      // Limit total length to 10 characters
+      if (cleaned.length > 10) {
+        cleaned = cleaned.slice(0, 10)
+      }
+
+      let formatted = ""
+
+      if (cleaned.length > 0) {
+        // State code (2 chars)
+        const state = cleaned.slice(0, 2)
+        formatted += state
+
+        if (cleaned.length > 2) {
+          // RTO code (2 digits)
+          const rto = cleaned.slice(2, 4)
+          formatted += " " + rto
+
+          if (cleaned.length > 4) {
+            // Handle series part
+            const remaining = cleaned.slice(4)
+
+            // Check if we have enough characters for 2-letter series
+            if (remaining.length >= 6) {
+              // Try 2-letter series first (XX##XX####)
+              const potentialSeries = remaining.slice(0, 2)
+              if (/^[A-Z]{2}$/.test(potentialSeries)) {
+                formatted += " " + potentialSeries
+                const numbers = remaining.slice(2)
+                if (numbers) {
+                  formatted += " " + numbers
+                }
+              } else {
+                // Fall back to 1-letter series (XX##X####)
+                formatted += " " + remaining.slice(0, 1)
+                const numbers = remaining.slice(1)
+                if (numbers) {
+                  formatted += " " + numbers
+                }
               }
             } else {
-              // Fall back to 1-letter series (XX##X####)
+              // Not enough chars for 2-letter series, use 1-letter
               formatted += " " + remaining.slice(0, 1)
               const numbers = remaining.slice(1)
               if (numbers) {
                 formatted += " " + numbers
               }
             }
-          } else {
-            // Not enough chars for 2-letter series, use 1-letter
-            formatted += " " + remaining.slice(0, 1)
-            const numbers = remaining.slice(1)
-            if (numbers) {
-              formatted += " " + numbers
-            }
           }
         }
       }
-    }
 
-    const trimmed = formatted.trim()
-    validateVehicleNumber(trimmed)
-    setFormData((prev) => ({ ...prev, [field]: trimmed }))
-  } else {
-    setFormData((prev) => ({ ...prev, [field]: value }))
+      const trimmed = formatted.trim()
+      validateVehicleNumber(trimmed)
+      setFormData((prev) => ({ ...prev, [field]: trimmed }))
+    } else {
+      setFormData((prev) => ({ ...prev, [field]: value }))
+    }
   }
-}
 
   const addProductWithScroll = () => {
     const newId = Math.max(...products.map((p) => p.id)) + 1
@@ -352,8 +352,8 @@ const handleInputChange = (field: keyof FormData, value: string) => {
     try {
       const validProducts = products.filter((p) => p.productCode && p.quantity)
 
-      // Combine date and time into a single datetime string
-      const combinedDateTime = `${formData.doDate}T${formData.doTime}:00.000Z`
+      // Combine date and time into a single datetime string (preserve local timezone)
+      const combinedDateTime = dateUtils.formatForDatabase(formData.doDate, formData.doTime)
 
       // Step 1: Insert into do_master
       const { data: doMasterData, error: doMasterError } = await supabase
@@ -476,374 +476,374 @@ const handleInputChange = (field: keyof FormData, value: string) => {
   )
 
   return (
-        <div className="flex min-h-screen bg-gray-50">
-          {/* Sidebar */}
-          <Sidebar />
-    <div className="flex-1 min-h-screen bg-gray-50 p-4">
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-            <div className="flex items-center gap-3">
-              <Link href="dashboard" className="text-gray-500 hover:text-gray-700">
-                <ArrowLeft className="h-5 w-5" />
-              </Link>
-              <h1 className="text-xl font-semibold text-gray-900">Create New DO</h1>
+    <div className="flex min-h-screen bg-gray-50">
+      {/* Sidebar */}
+      <Sidebar />
+      <div className="flex-1 min-h-screen bg-gray-50 p-4">
+        <div className="max-w-4xl mx-auto">
+          <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+              <div className="flex items-center gap-3">
+                <Link href="dashboard" className="text-gray-500 hover:text-gray-700">
+                  <ArrowLeft className="h-5 w-5" />
+                </Link>
+                <h1 className="text-xl font-semibold text-gray-900">Create New DO</h1>
+              </div>
+            </div>
+
+            <div className="p-6">
+              <form onSubmit={handleFormSubmit} className="space-y-6">
+                {/* Basic Information */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <Label htmlFor="doNumber">DO Number *</Label>
+                    <Input
+                      id="doNumber"
+                      value={formData.doNumber}
+                      onChange={(e) => handleInputChange("doNumber", e.target.value)}
+                      placeholder="DO-001"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="doDate">DO Date *</Label>
+                    <Input
+                      id="doDate"
+                      type="date"
+                      value={formData.doDate}
+                      onChange={(e) => handleInputChange("doDate", e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="doTime">DO Time *</Label>
+                    <Input
+                      id="doTime"
+                      type="time"
+                      value={formData.doTime}
+                      onChange={(e) => handleInputChange("doTime", e.target.value)}
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="vehicleNo">Vehicle Number *</Label>
+                    <Input
+                      id="vehicleNo"
+                      value={formData.vehicleNo}
+                      onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
+                      placeholder="MH 12 AB 1234"
+                      required
+                      disabled={isSubmitting}
+                      className={vehicleError ? "border-red-500" : ""}
+                      maxLength={13} // Including spaces
+                    />
+                    {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
+                  </div>
+
+                  <div>
+                    <Label htmlFor="client">Client Name *</Label>
+                    <Popover open={clientSearchOpen} onOpenChange={setClientSearchOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={clientSearchOpen}
+                          className="w-full justify-between bg-transparent"
+                          disabled={isSubmitting}
+                        >
+                          {formData.clientId ? getClientName(formData.clientId) : "Select client..."}
+                          <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-full p-0">
+                        <Command>
+                          <CommandInput
+                            placeholder="Search client..."
+                            value={clientSearchValue}
+                            onValueChange={setClientSearchValue}
+                          />
+                          <CommandList>
+                            <CommandEmpty>No client found.</CommandEmpty>
+                            <CommandGroup>
+                              {filteredClients.map((client) => (
+                                <CommandItem
+                                  key={client.id}
+                                  value={client.name}
+                                  onSelect={() => {
+                                    handleInputChange("clientId", client.id.toString())
+                                    setClientSearchOpen(false)
+                                    setClientSearchValue("")
+                                  }}
+                                >
+                                  {client.name}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <Label htmlFor="transporter">Transporter *</Label>
+                    <Select
+                      value={formData.transporterId}
+                      onValueChange={(value) => handleInputChange("transporterId", value)}
+                      disabled={isSubmitting}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select transporter" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {transporters.map((transporter) => (
+                          <SelectItem key={transporter.id} value={transporter.id.toString()}>
+                            {transporter.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Products Table */}
+                <div>
+                  <div className="mb-3">
+                    <h3 className="text-lg font-medium text-gray-900 flex items-center gap-2">
+                      <Package className="h-5 w-5" />
+                      Products
+                    </h3>
+                  </div>
+
+                  <div className="border border-gray-200 rounded-lg overflow-hidden">
+                    <table className="w-full">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Type</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Total Weight</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200">
+                        {products.map((product) => (
+                          <tr key={product.id} data-product-id={product.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-3">
+                              <Select
+                                value={product.productCode}
+                                onValueChange={(value) => updateProduct(product.id, "productCode", value)}
+                                disabled={isSubmitting}
+                              >
+                                <SelectTrigger className="w-full">
+                                  <SelectValue placeholder="Select product" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {productCodes.map((code) => (
+                                    <SelectItem key={code.value} value={code.value}>
+                                      {code.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                value={product.productName}
+                                disabled
+                                className="w-full bg-gray-50 text-gray-600"
+                                placeholder="Auto-filled"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                value={product.unit}
+                                disabled
+                                className="w-full bg-gray-50 text-gray-600"
+                                placeholder="Auto-filled"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                type="number"
+                                min="1"
+                                value={product.quantity}
+                                onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
+                                placeholder="0"
+                                disabled={isSubmitting}
+                                className="w-full"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                value={product.total_weight ? `${(product.total_weight / 1000).toFixed(2)}` : "0.00 "}
+                                disabled
+                                className="w-full bg-gray-50 text-gray-600"
+                                placeholder="Auto-calculated"
+                              />
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              {products.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => removeProduct(product.id)}
+                                  disabled={isSubmitting}
+                                  className="text-red-500 hover:text-red-700 hover:bg-red-50"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="mt-3 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={addProductWithScroll}
+                      disabled={isSubmitting}
+                    >
+                      <Plus className="h-4 w-4 mr-1" />
+                      Add Row
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
+                  <Button type="button" variant="outline" onClick={handleCancelClick} disabled={isSubmitting}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isSubmitting || !!vehicleError}>
+                    {isSubmitting ? "Creating..." : "Create DO"}
+                  </Button>
+                </div>
+              </form>
             </div>
           </div>
+        </div>
 
-          <div className="p-6">
-            <form onSubmit={handleFormSubmit} className="space-y-6">
-              {/* Basic Information */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Confirmation Dialog */}
+        <Dialog open={showConfirmation} onOpenChange={setShowConfirmation}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Check className="h-5 w-5 text-green-600" />
+                Confirm DO Creation
+              </DialogTitle>
+              <DialogDescription>Please verify all details before creating the delivery order.</DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              {/* Basic Info */}
+              <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
                 <div>
-                  <Label htmlFor="doNumber">DO Number *</Label>
-                  <Input
-                    id="doNumber"
-                    value={formData.doNumber}
-                    onChange={(e) => handleInputChange("doNumber", e.target.value)}
-                    placeholder="DO-001"
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <p className="text-sm font-medium text-gray-700">DO Number</p>
+                  <p className="text-sm text-gray-900">{formData.doNumber}</p>
                 </div>
-
                 <div>
-                  <Label htmlFor="doDate">DO Date *</Label>
-                  <Input
-                    id="doDate"
-                    type="date"
-                    value={formData.doDate}
-                    onChange={(e) => handleInputChange("doDate", e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <p className="text-sm font-medium text-gray-700">DO Date & Time</p>
+                  <p className="text-sm text-gray-900">{formatDateTime(formData.doDate, formData.doTime)}</p>
                 </div>
-
                 <div>
-                  <Label htmlFor="doTime">DO Time *</Label>
-                  <Input
-                    id="doTime"
-                    type="time"
-                    value={formData.doTime}
-                    onChange={(e) => handleInputChange("doTime", e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                  />
+                  <p className="text-sm font-medium text-gray-700">Vehicle Number</p>
+                  <p className="text-sm text-gray-900">{formData.vehicleNo}</p>
                 </div>
-
                 <div>
-                  <Label htmlFor="vehicleNo">Vehicle Number *</Label>
-                  <Input
-                    id="vehicleNo"
-                    value={formData.vehicleNo}
-                    onChange={(e) => handleInputChange("vehicleNo", e.target.value)}
-                    placeholder="MH 12 AB 1234"
-                    required
-                    disabled={isSubmitting}
-                    className={vehicleError ? "border-red-500" : ""}
-                    maxLength={13} // Including spaces
-                  />
-                  {vehicleError && <p className="text-red-500 text-xs mt-1">{vehicleError}</p>}
+                  <p className="text-sm font-medium text-gray-700">Client Name</p>
+                  <p className="text-sm text-gray-900">{getClientName(formData.clientId)}</p>
                 </div>
-
                 <div>
-                  <Label htmlFor="client">Client Name *</Label>
-                  <Popover open={clientSearchOpen} onOpenChange={setClientSearchOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        role="combobox"
-                        aria-expanded={clientSearchOpen}
-                        className="w-full justify-between bg-transparent"
-                        disabled={isSubmitting}
-                      >
-                        {formData.clientId ? getClientName(formData.clientId) : "Select client..."}
-                        <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-full p-0">
-                      <Command>
-                        <CommandInput
-                          placeholder="Search client..."
-                          value={clientSearchValue}
-                          onValueChange={setClientSearchValue}
-                        />
-                        <CommandList>
-                          <CommandEmpty>No client found.</CommandEmpty>
-                          <CommandGroup>
-                            {filteredClients.map((client) => (
-                              <CommandItem
-                                key={client.id}
-                                value={client.name}
-                                onSelect={() => {
-                                  handleInputChange("clientId", client.id.toString())
-                                  setClientSearchOpen(false)
-                                  setClientSearchValue("")
-                                }}
-                              >
-                                {client.name}
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-                </div>
-
-                <div className="md:col-span-2">
-                  <Label htmlFor="transporter">Transporter *</Label>
-                  <Select
-                    value={formData.transporterId}
-                    onValueChange={(value) => handleInputChange("transporterId", value)}
-                    disabled={isSubmitting}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select transporter" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {transporters.map((transporter) => (
-                        <SelectItem key={transporter.id} value={transporter.id.toString()}>
-                          {transporter.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <p className="text-sm font-medium text-gray-700">Transporter</p>
+                  <p className="text-sm text-gray-900">{getTransporterName(formData.transporterId)}</p>
                 </div>
               </div>
 
-              {/* Products Table */}
+              {/* Products */}
               <div>
-                <div className="mb-3">
-                  <h3 className="text-lg font-medium text-gray-900 flex items-center gap-2">
-                    <Package className="h-5 w-5" />
-                    Products
-                  </h3>
-                </div>
-
+                <p className="text-sm font-medium text-gray-700 mb-2">Products</p>
                 <div className="border border-gray-200 rounded-lg overflow-hidden">
-                  <table className="w-full">
+                  <table className="w-full text-sm">
                     <thead className="bg-gray-50">
                       <tr>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Code</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Name</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Product Type</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Quantity</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Total Weight</th>
-                        <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">Action</th>
+                        <th className="px-3 py-2 text-left">Product Code</th>
+                        <th className="px-3 py-2 text-left">Product Name</th>
+                        <th className="px-3 py-2 text-left">Product Type</th>
+                        <th className="px-3 py-2 text-left">Quantity</th>
+                        <th className="px-3 py-2 text-left">Total Weight</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
-                      {products.map((product) => (
-                        <tr key={product.id} data-product-id={product.id} className="hover:bg-gray-50">
-                          <td className="px-4 py-3">
-                            <Select
-                              value={product.productCode}
-                              onValueChange={(value) => updateProduct(product.id, "productCode", value)}
-                              disabled={isSubmitting}
-                            >
-                              <SelectTrigger className="w-full">
-                                <SelectValue placeholder="Select product" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {productCodes.map((code) => (
-                                  <SelectItem key={code.value} value={code.value}>
-                                    {code.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </td>
-                          <td className="px-4 py-3">
-                            <Input
-                              value={product.productName}
-                              disabled
-                              className="w-full bg-gray-50 text-gray-600"
-                              placeholder="Auto-filled"
-                            />
-                          </td>
-                          <td className="px-4 py-3">
-                            <Input
-                              value={product.unit}
-                              disabled
-                              className="w-full bg-gray-50 text-gray-600"
-                              placeholder="Auto-filled"
-                            />
-                          </td>
-                          <td className="px-4 py-3">
-                            <Input
-                              type="number"
-                              min="1"
-                              value={product.quantity}
-                              onChange={(e) => updateProduct(product.id, "quantity", e.target.value)}
-                              placeholder="0"
-                              disabled={isSubmitting}
-                              className="w-full"
-                            />
-                          </td>
-                          <td className="px-4 py-3">
-                            <Input
-                              value={product.total_weight ? `${product.total_weight.toFixed(2)}` : "0.00 "}
-                              disabled
-                              className="w-full bg-gray-50 text-gray-600"
-                              placeholder="Auto-calculated"
-                            />
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            {products.length > 1 && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => removeProduct(product.id)}
-                                disabled={isSubmitting}
-                                className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {products
+                        .filter((p) => p.productCode && p.quantity)
+                        .map((product) => (
+                          <tr key={product.id}>
+                            <td className="px-3 py-2">{product.productCode}</td>
+                            <td className="px-3 py-2">{product.productName}</td>
+                            <td className="px-3 py-2">{product.unit}</td>
+                            <td className="px-3 py-2">{product.quantity}</td>
+                            <td className="px-3 py-2">
+                              {product.total_weight ? `${(product.total_weight / 1000).toFixed(2)} T` : "0.00 T"}
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 </div>
-                <div className="mt-3 flex justify-center">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addProductWithScroll}
-                    disabled={isSubmitting}
-                  >
-                    <Plus className="h-4 w-4 mr-1" />
-                    Add Row
-                  </Button>
-                </div>
               </div>
+            </div>
 
-              {/* Action Buttons */}
-              <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-                <Button type="button" variant="outline" onClick={handleCancelClick} disabled={isSubmitting}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSubmitting || !!vehicleError}>
-                  {isSubmitting ? "Creating..." : "Create DO"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="flex justify-end space-x-3 pt-4">
+              <Button variant="outline" onClick={() => setShowConfirmation(false)}>
+                <X className="h-4 w-4 mr-1" />
+                Cancel
+              </Button>
+              <Button onClick={handleConfirmSubmit} disabled={isSubmitting}>
+                <Check className="h-4 w-4 mr-1" />
+                {isSubmitting ? "Creating..." : "Confirm & Create"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Cancel Confirmation Dialog */}
+        <Dialog open={showCancelConfirmation} onOpenChange={setShowCancelConfirmation}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-600" />
+                Confirm Cancel
+              </DialogTitle>
+              <DialogDescription>Are you sure you want to cancel? All unsaved changes will be lost.</DialogDescription>
+            </DialogHeader>
+
+            <div className="flex justify-end space-x-3 pt-4">
+              <Button variant="outline" onClick={() => setShowCancelConfirmation(false)}>
+                No, Continue Editing
+              </Button>
+              <Button variant="destructive" onClick={handleConfirmCancel}>
+                <X className="h-4 w-4 mr-1" />
+                Yes, Cancel
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
-
-      {/* Confirmation Dialog */}
-      <Dialog open={showConfirmation} onOpenChange={setShowConfirmation}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Check className="h-5 w-5 text-green-600" />
-              Confirm DO Creation
-            </DialogTitle>
-            <DialogDescription>Please verify all details before creating the delivery order.</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {/* Basic Info */}
-            <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
-              <div>
-                <p className="text-sm font-medium text-gray-700">DO Number</p>
-                <p className="text-sm text-gray-900">{formData.doNumber}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-700">DO Date & Time</p>
-                <p className="text-sm text-gray-900">{formatDateTime(formData.doDate, formData.doTime)}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-700">Vehicle Number</p>
-                <p className="text-sm text-gray-900">{formData.vehicleNo}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-700">Client Name</p>
-                <p className="text-sm text-gray-900">{getClientName(formData.clientId)}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-700">Transporter</p>
-                <p className="text-sm text-gray-900">{getTransporterName(formData.transporterId)}</p>
-              </div>
-            </div>
-
-            {/* Products */}
-            <div>
-              <p className="text-sm font-medium text-gray-700 mb-2">Products</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-3 py-2 text-left">Product Code</th>
-                      <th className="px-3 py-2 text-left">Product Name</th>
-                      <th className="px-3 py-2 text-left">Product Type</th>
-                      <th className="px-3 py-2 text-left">Quantity</th>
-                      <th className="px-3 py-2 text-left">Total Weight</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {products
-                      .filter((p) => p.productCode && p.quantity)
-                      .map((product) => (
-                        <tr key={product.id}>
-                          <td className="px-3 py-2">{product.productCode}</td>
-                          <td className="px-3 py-2">{product.productName}</td>
-                          <td className="px-3 py-2">{product.unit}</td>
-                          <td className="px-3 py-2">{product.quantity}</td>
-                          <td className="px-3 py-2">
-                            {product.total_weight ? `${product.total_weight.toFixed(2)} kg` : "0.00 kg"}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end space-x-3 pt-4">
-            <Button variant="outline" onClick={() => setShowConfirmation(false)}>
-              <X className="h-4 w-4 mr-1" />
-              Cancel
-            </Button>
-            <Button onClick={handleConfirmSubmit} disabled={isSubmitting}>
-              <Check className="h-4 w-4 mr-1" />
-              {isSubmitting ? "Creating..." : "Confirm & Create"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Cancel Confirmation Dialog */}
-      <Dialog open={showCancelConfirmation} onOpenChange={setShowCancelConfirmation}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-amber-600" />
-              Confirm Cancel
-            </DialogTitle>
-            <DialogDescription>Are you sure you want to cancel? All unsaved changes will be lost.</DialogDescription>
-          </DialogHeader>
-
-          <div className="flex justify-end space-x-3 pt-4">
-            <Button variant="outline" onClick={() => setShowCancelConfirmation(false)}>
-              No, Continue Editing
-            </Button>
-            <Button variant="destructive" onClick={handleConfirmCancel}>
-              <X className="h-4 w-4 mr-1" />
-              Yes, Cancel
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
-     </div>
   )
 }
 
