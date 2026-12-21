@@ -5,7 +5,7 @@ import Image from "next/image"
 import { usePathname, useSearchParams } from "next/navigation"
 import {
   LogOut, LayoutDashboard, TrendingUp, User, Plus,
-  Menu, X, Database, KeyRound, ChevronRight,
+  Menu, X, Database, ChevronRight,
   ShieldCheck, FileText, BarChart3,
 } from "lucide-react"
 import { useUser } from "@/lib/user-context"
@@ -28,10 +28,10 @@ function roleMeta(role: string) {
   return map[role] ?? { label: role, color: "text-gray-600", bg: "bg-gray-100" }
 }
 
-export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps = {}) {
+export default function Sidebar({}: SidebarProps = {}) {
   const pathname     = usePathname()
   const searchParams = useSearchParams()
-  const { user, isDOSupervisor, isAdmin, isSpectator, logout } = useUser()
+  const { user, isDOSupervisor, isAdmin, isSpectator, isWareHouseIncharge, logout } = useUser()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
 
   // ── Active item detection ─────────────────────────────────────────────────
@@ -39,6 +39,7 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     if (pathname.startsWith("/simple-loading-task"))     return "new-loading"
     if (pathname.startsWith("/simple-unloading-task"))   return "new-unloading"
     if (pathname.startsWith("/supervisor-daily-report")) return "daily-report"
+    if (pathname.startsWith("/incharge"))                return "incharge"
     if (pathname.startsWith("/dashboard"))  return "dashboard"
     if (pathname.startsWith("/spectator")) {
       if (searchParams.get("view") === "intelligence" || searchParams.get("tab") === "intelligence") {
@@ -105,8 +106,15 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
 
   const adminItems = [
     { id: "dashboard",               label: "Loading Dashboard",  icon: LayoutDashboard, href: getDashboardUrl(),        isLink: true },
+    { id: "incharge",                label: "Bay Incharge",       icon: ShieldCheck,     href: "/incharge",              isLink: true },
     { id: "loader-performance-page", label: "Loader Performance", icon: TrendingUp,      href: "/loader-performance-page", isLink: true },
     { id: "manage",                  label: "Manage Data",        icon: Database,        href: "/dashboard?tab=manage",  isLink: true },
+    profileItem,
+  ]
+
+  const inchargeItems = [
+    { id: "incharge",  label: "Bay Incharge",  icon: ShieldCheck,     href: "/incharge",  isLink: true },
+    { id: "dashboard", label: "All Tasks",     icon: LayoutDashboard, href: "/dashboard", isLink: true },
     profileItem,
   ]
 
@@ -115,7 +123,15 @@ export default function Sidebar({ onCreateUser, onCreateProduct }: SidebarProps 
     { id: "management-intelligence", label: "Management Intelligence", icon: BarChart3, href: "/spectator?view=intelligence&tab=intelligence", isLink: true },
   ]
 
-  const menuItems = isAdmin ? adminItems : isSpectator ? spectatorItems : (isDOSupervisor ? doSupervisorItems : loadingSupervisorItems)
+  const menuItems = isAdmin
+    ? adminItems
+    : isWareHouseIncharge
+      ? inchargeItems
+      : isSpectator
+        ? spectatorItems
+        : isDOSupervisor
+          ? doSupervisorItems
+          : loadingSupervisorItems
   const meta = roleMeta(user?.role ?? "")
 
   // ── Sidebar content ───────────────────────────────────────────────────────
