@@ -64,6 +64,28 @@ export const DELAY_REASON_CATEGORIES: readonly DelayCategorySpec[] = [
   },
 ] as const
 
+export const INCHARGE_DELAY_REASON_CATEGORIES: readonly DelayCategorySpec[] =
+  DELAY_REASON_CATEGORIES.map((cat) =>
+    cat.id === "manpower"
+      ? {
+          ...cat,
+          subcategories: [...cat.subcategories, "Supervisor Inefficiency"],
+        }
+      : cat,
+  )
+
+export const BAY_IDLE_REASONS = [
+  "No Truck Assigned",
+  "Truck Positioning Delay",
+  "Dock Maintenance",
+  "BOPT / Reach Truck Unavailable",
+  "Manpower / Loader Shortage",
+  "Material Pending",
+  "Shift Changeover",
+  "Supervisor Unavailable",
+  "Other",
+] as const
+
 export const UNLOAD_REASONS = [
   "Wrong products",
   "Credit blocked",
@@ -107,16 +129,22 @@ export function formatStructuredDelayReason(category: string, subcategory: strin
   return `${category.trim()} — ${subcategory.trim()}`
 }
 
-export function resolveDelayReasonFromPayload(body: {
-  delayCategory?: unknown
-  delaySubcategory?: unknown
-  delayReason?: unknown
-}): { valid: boolean; formatted: string; error?: string } {
+export function resolveDelayReasonFromPayload(
+  body: {
+    delayCategory?: unknown
+    delaySubcategory?: unknown
+    delayReason?: unknown
+  },
+  options?: { allowInchargeReasons?: boolean },
+): { valid: boolean; formatted: string; error?: string } {
+  const categories = options?.allowInchargeReasons
+    ? INCHARGE_DELAY_REASON_CATEGORIES
+    : DELAY_REASON_CATEGORIES
   const catRaw = typeof body.delayCategory === "string" ? body.delayCategory.trim() : ""
   const subRaw = typeof body.delaySubcategory === "string" ? body.delaySubcategory.trim() : ""
 
   if (catRaw || subRaw) {
-    const cat = DELAY_REASON_CATEGORIES.find(
+    const cat = categories.find(
       (c) => c.label.toLowerCase() === catRaw.toLowerCase() || c.id.toLowerCase() === catRaw.toLowerCase(),
     )
     if (!cat) {
@@ -131,7 +159,7 @@ export function resolveDelayReasonFromPayload(body: {
 
   const rawReason = typeof body.delayReason === "string" ? body.delayReason.trim() : ""
   if (rawReason) {
-    for (const cat of DELAY_REASON_CATEGORIES) {
+    for (const cat of categories) {
       for (const sub of cat.subcategories) {
         if (
           rawReason.toLowerCase() === formatStructuredDelayReason(cat.label, sub).toLowerCase() ||

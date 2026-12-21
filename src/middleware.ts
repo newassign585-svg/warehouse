@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server"
 // Define protected routes and their required roles
 const protectedRoutes: { [key: string]: string[] } = {
   "/dashboard": ["do_supervisor", "loading_supervisor", "viewer", "admin", "warehouse_incharge", "loader"],
+  "/incharge": ["warehouse_incharge", "admin"],
   "/spectator": ["ReadOnly", "viewer"],  // viewer = legacy pre-rename cookie
   "/create-do": ["do_supervisor", "admin"],
   "/supervisor-create-do": ["do_supervisor", "admin"],

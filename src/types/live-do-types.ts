@@ -418,6 +418,10 @@ export function normalizeLiveDoTask(raw: Record<string, unknown>): LiveDoTask {
 
   const rawEvents = (raw.loading_task_events as Array<Record<string, unknown>> | null) ?? []
   const events: LiveDoEvent[] = rawEvents
+    .filter((ev) => {
+      const meta = ev.metadata as Record<string, unknown> | null | undefined
+      return !meta?.incharge_type
+    })
     .map((ev) => {
       const actor = normalizeOne(ev.actor as { name?: string | null } | Array<{ name?: string | null }> | null)
       const fromSup = normalizeOne(ev.from_supervisor as { name?: string | null } | Array<{ name?: string | null }> | null)
