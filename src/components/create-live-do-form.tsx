@@ -20,6 +20,7 @@ import { TRUCK_TYPES, getTruckTypeSpec, computeProductEtcMinutes, formatEtcMinut
 import { UNLOAD_REASONS } from "@/lib/reason-masters"
 import Sidebar from "@/components/sidebar"
 import DoSupervisorNav, { readDoSupNavMemory } from "@/components/do-supervisor-nav"
+import SearchableProductPicker from "@/components/searchable-product-picker"
 import { getTaskDoNumbers, normalizeLiveDoTask, type LiveDoTask } from "@/types/live-do-types"
 
 interface ProductOption {
@@ -186,7 +187,6 @@ export default function CreateLiveDoForm({
     { key: 1, open: true, physicalDoNumber: "", products: [emptyProductRow(1)] },
   ])
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
-  const [productSearch, setProductSearch] = useState<Record<string, string>>({})
 
   // Admin-only optional crew
   const [loaders, setLoaders] = useState<LoaderItem[]>([])
@@ -504,10 +504,6 @@ export default function CreateLiveDoForm({
   }
 
   const updateProduct = (doKey: number, prodId: number, field: "productId" | "quantity", value: string) => {
-    const searchKey = `${doKey}-${prodId}`
-    if (field === "productId") {
-      setProductSearch((prev) => ({ ...prev, [searchKey]: "" }))
-    }
     setDoBlocks((prev) =>
       prev.map((d) => {
         if (d.key !== doKey) return d
@@ -1171,7 +1167,6 @@ export default function CreateLiveDoForm({
                             </thead>
                             <tbody className="divide-y divide-gray-50">
                               {doBlock.products.map((product, index) => {
-                                const searchKey = `${doBlock.key}-${product.id}`
                                 return (
                                   <tr key={product.id} className={isUnload && product.selected === false ? "opacity-45" : ""}>
                                     <td className="py-1.5 text-[11px] font-semibold text-gray-400">
@@ -1227,59 +1222,16 @@ export default function CreateLiveDoForm({
                                           )}
                                         </div>
                                       ) : (
-                                      <Select
-                                        value={product.productId ? String(product.productId) : ""}
-                                        onValueChange={(value) => updateProduct(doBlock.key, product.id, "productId", value)}
+                                      <SearchableProductPicker
+                                        options={productOptions}
+                                        selectedValue={product.productId ? String(product.productId) : ""}
+                                        matchBy="id"
+                                        onSelect={(value) => updateProduct(doBlock.key, product.id, "productId", value)}
                                         disabled={isSubmitting}
-                                      >
-                                        <SelectTrigger className="w-full max-w-full min-w-0 h-7 text-xs px-2 border-gray-200 overflow-hidden [&>span]:truncate [&>span]:block [&>span]:min-w-0">
-                                          <SelectValue placeholder="Select…" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <div
-                                            className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
-                                            onPointerDown={(e) => e.stopPropagation()}
-                                          >
-                                            <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                                            <input
-                                              autoFocus
-                                              value={productSearch[searchKey] ?? ""}
-                                              onChange={(e) =>
-                                                setProductSearch((prev) => ({
-                                                  ...prev,
-                                                  [searchKey]: e.target.value,
-                                                }))
-                                              }
-                                              onKeyDown={(e) => e.stopPropagation()}
-                                              placeholder={showProductCode ? "Search by code or name…" : "Search products…"}
-                                              className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
-                                            />
-                                          </div>
-                                          {productOptions
-                                            .filter((opt) => {
-                                              const q = (productSearch[searchKey] ?? "").toLowerCase()
-                                              return (
-                                                !q ||
-                                                opt.name.toLowerCase().includes(q) ||
-                                                opt.value.toLowerCase().includes(q)
-                                              )
-                                            })
-                                            .map((opt) => (
-                                              <SelectItem key={opt.id} value={String(opt.id)}>
-                                                {showProductCode && opt.value ? (
-                                                  <span className="font-semibold">
-                                                    <span className="font-mono text-[11px] font-bold text-purple-700 mr-1.5">
-                                                      {opt.value}
-                                                    </span>
-                                                    <span>{opt.name}</span>
-                                                  </span>
-                                                ) : (
-                                                  <span className="font-semibold">{opt.name}</span>
-                                                )}
-                                              </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                      </Select>
+                                        showProductCode={showProductCode}
+                                        placeholder="Select…"
+                                        triggerClassName="w-full max-w-full min-w-0 h-7 text-xs px-2"
+                                      />
                                       )}
                                     </td>
                                     <td className="py-1.5 text-center text-[10px] text-gray-500 truncate">

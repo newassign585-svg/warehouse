@@ -17,6 +17,7 @@ import { useUser } from "@/lib/user-context"
 import { formatVehicleNumber, getVehicleValidationError } from "@/utils/vehicle-validation"
 import Sidebar from "@/components/sidebar"
 import DoSupervisorNav from "@/components/do-supervisor-nav"
+import SearchableProductPicker from "@/components/searchable-product-picker"
 import { getOperationalDate } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -172,7 +173,6 @@ function EditTaskInner() {
   const [selectedBopts, setSelectedBopts] = useState<Person[]>([])
   const [loaderSearch, setLoaderSearch] = useState("")
   const [boptSearch, setBoptSearch] = useState("")
-  const [productSearch, setProductSearch] = useState<Record<number, string>>({})
   const [showLoaders, setShowLoaders] = useState(false)
   const [showBopts, setShowBopts] = useState(false)
 
@@ -522,7 +522,6 @@ function EditTaskInner() {
         if (field === "productCode") {
           const sel = productOptions.find((o) => o.value === value)
           const activeQty = Number(p.quantity) > 0 ? Number(p.quantity) : Number(p.plannedQuantity) || 0
-          setProductSearch((ps) => ({ ...ps, [rowKey]: "" }))
           return {
             ...p,
             productId: sel?.id ?? p.productId,
@@ -1071,45 +1070,29 @@ function EditTaskInner() {
                       >
                         <div>
                           <p className="text-[10px] text-gray-500 mb-0.5 font-medium">Product</p>
-                          <Select value={p.productCode} onValueChange={(v) => updateProduct(p.rowKey, "productCode", v)}>
-                            <SelectTrigger className="h-8 text-xs bg-white">
-                              {p.productCode ? (
-                                <div className="flex flex-col items-start text-left">
-                                  <span className="font-medium text-gray-800 text-xs leading-tight truncate max-w-full">{p.productName}</span>
-                                  <span className="text-[9px] text-gray-400 leading-tight">{p.productCode}</span>
+                          <SearchableProductPicker
+                            options={productOptions}
+                            selectedValue={p.productCode}
+                            matchBy="value"
+                            onSelect={(v) => updateProduct(p.rowKey, "productCode", v)}
+                            showProductCode
+                            placeholder="Select product"
+                            triggerClassName="w-full h-8 px-2.5 text-xs bg-white"
+                            renderTriggerContent={() =>
+                              p.productCode ? (
+                                <div className="flex flex-col items-start text-left min-w-0">
+                                  <span className="font-medium text-gray-800 text-xs leading-tight truncate max-w-full">
+                                    {p.productName}
+                                  </span>
+                                  <span className="text-[9px] text-gray-400 leading-tight truncate max-w-full">
+                                    {p.productCode}
+                                  </span>
                                 </div>
                               ) : (
                                 <span className="text-gray-400 text-xs">Select product</span>
-                              )}
-                            </SelectTrigger>
-                            <SelectContent>
-                              <div
-                                className="flex items-center gap-1.5 px-2 py-1.5 border-b border-gray-100"
-                                onPointerDown={(e) => e.stopPropagation()}
-                              >
-                                <Search className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                                <input
-                                  autoFocus
-                                  value={productSearch[p.rowKey] ?? ""}
-                                  onChange={(e) => setProductSearch((ps) => ({ ...ps, [p.rowKey]: e.target.value }))}
-                                  onKeyDown={(e) => e.stopPropagation()}
-                                  placeholder="Search products…"
-                                  className="text-xs outline-none bg-transparent flex-1 placeholder:text-gray-400"
-                                />
-                              </div>
-                              {productOptions
-                                .filter((o) => {
-                                  const q = (productSearch[p.rowKey] ?? "").toLowerCase()
-                                  return !q || o.name.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)
-                                })
-                                .map((o) => (
-                                  <SelectItem key={o.value} value={o.value}>
-                                    <span className="font-semibold">{o.name}</span>
-                                    <span className="text-gray-400 text-[10px] ml-1">{o.value}</span>
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
+                              )
+                            }
+                          />
                         </div>
 
                         {(isAdmin || isDOSupervisor) && (
