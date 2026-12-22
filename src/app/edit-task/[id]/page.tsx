@@ -624,7 +624,7 @@ function EditTaskInner() {
       toast.error("Fill in both Start and End dates/times for completed operations")
       return
     }
-    if ((startDate && !startTime) || (!startDate && startTime)) {
+    if ((!startDate && startTime) || (status !== "planned" && startDate && !startTime)) {
       toast.error("Please provide both Start Date and Start Time")
       return
     }
@@ -876,7 +876,7 @@ function EditTaskInner() {
         </div>
 
         {/* Scrollable form body */}
-        <div className="flex-1 overflow-y-auto pb-28 md:pb-24">
+        <div className={`flex-1 overflow-y-auto ${isDOSupervisor ? "pb-40 md:pb-24" : "pb-28 md:pb-24"}`}>
           <div className="w-full max-w-2xl mx-auto px-3 py-4 space-y-3">
 
             {/* Admin Controls: Type, Stage & Supervisor */}
@@ -1459,7 +1459,11 @@ function EditTaskInner() {
         </div>
 
         {/* Fixed Action Footer */}
-        <div className="fixed bottom-0 left-0 right-0 md:left-64 bg-white border-t border-gray-200 px-4 py-3 z-40">
+        <div
+          className={`fixed left-0 right-0 md:left-64 bg-white border-t border-gray-200 px-4 py-3 z-40 ${
+            isDOSupervisor ? "bottom-16 md:bottom-0" : "bottom-0"
+          }`}
+        >
           <div className="max-w-2xl mx-auto flex items-center gap-2.5">
             <Button
               type="button"

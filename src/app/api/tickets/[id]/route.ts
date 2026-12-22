@@ -15,6 +15,27 @@ function withinEditWindow(createdAt: string | null | undefined): boolean {
   return diffMs <= 24 * 60 * 60 * 1000
 }
 
+function getTicketPermissions(
+  user: { id: number; role: string },
+  task: {
+    supervisor_id?: number | null
+    created_by?: number | null
+    status?: string | null
+    created_at?: string | null
+  },
+) {
+  const isAdmin = user.role === "admin"
+  const isOwner = task.supervisor_id === user.id
+  const isCreator = task.created_by === user.id
+  const isDoDeskUnclaimed =
+    user.role === "do_supervisor" &&
+    task.supervisor_id === null &&
+    task.status === "planned"
+  const allowed = isAdmin || isOwner || isCreator || isDoDeskUnclaimed
+  const canEdit = isAdmin || isDoDeskUnclaimed || withinEditWindow(task.created_at)
+  return { isAdmin, isOwner, isCreator, isDoDeskUnclaimed, allowed, canEdit }
+}
+
 // ── GET: fetch any-stage task + master options for full editing ───────────────
 export async function GET(
   req: NextRequest,
@@ -50,20 +71,16 @@ export async function GET(
       return NextResponse.json({ error: "Task not found" }, { status: 404 })
     }
 
-    const isAdmin = user.role === "admin"
-    const isOwner = task.supervisor_id === user.id
-    const isUnclaimedDoCreator =
-      user.role === "do_supervisor" &&
-      task.supervisor_id === null &&
-      task.status === "planned" &&
-      (!(task as { created_by?: number | null }).created_by ||
-        (task as { created_by?: number | null }).created_by === user.id)
+    const { isAdmin, allowed, canEdit } = getTicketPermissions(user, task as {
+      supervisor_id?: number | null
+      created_by?: number | null
+      status?: string | null
+      created_at?: string | null
+    })
 
-    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
+    if (!allowed) {
       return NextResponse.json({ error: "Forbidden — not the ticket owner" }, { status: 403 })
     }
-
-    const canEdit = isAdmin || isUnclaimedDoCreator || withinEditWindow(task.created_at as string | null)
 
     // Load master lists alongside task so Edit page has clients, transporters & supervisors reliably
     const [supervisorsRes, clientsRes, transportersRes] = await Promise.all([
@@ -142,18 +159,12 @@ export async function PATCH(
       return NextResponse.json({ error: "Task not found" }, { status: 404 })
     }
 
-    const isAdmin = user.role === "admin"
-    const isOwner = task.supervisor_id === user.id
-    const isUnclaimedDoCreator =
-      user.role === "do_supervisor" &&
-      task.supervisor_id === null &&
-      task.status === "planned" &&
-      (!task.created_by || task.created_by === user.id)
+    const { isAdmin, isDoDeskUnclaimed, allowed, canEdit } = getTicketPermissions(user, task)
 
-    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
+    if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-    if (!isAdmin && !isUnclaimedDoCreator && !withinEditWindow(task.created_at as string | null)) {
+    if (!canEdit) {
       return NextResponse.json({ error: "Edit window expired (24 hours)" }, { status: 403 })
     }
 
@@ -222,7 +233,7 @@ export async function PATCH(
         : ((task.status as "planned" | "in_progress" | "on_hold" | "completed") || "completed")
 
     const requireCrew =
-      !isUnclaimedDoCreator && (finalStatus === "in_progress" || finalStatus === "completed" || !isAdmin)
+      !isDoDeskUnclaimed && (finalStatus === "in_progress" || finalStatus === "completed" || !isAdmin)
     if (requireCrew && (!Array.isArray(loader_ids) || loader_ids.length === 0)) {
       return NextResponse.json({ error: "At least one loader is required" }, { status: 422 })
     }
@@ -237,7 +248,7 @@ export async function PATCH(
       return NextResponse.json({ error: "At least one valid product is required" }, { status: 422 })
     }
 
-    const finalBay = isUnclaimedDoCreator
+    const finalBay = isDoDeskUnclaimed
       ? null
       : bay_number !== undefined
         ? bay_number
@@ -342,7 +353,7 @@ export async function PATCH(
       ]),
     )
 
-    if (cleanVehicle && (isAdmin || isUnclaimedDoCreator) && linkedDoIds.length > 0) {
+    if (cleanVehicle && (isAdmin || isDoDeskUnclaimed) && linkedDoIds.length > 0) {
       await adminClient.from("do_master").update({ vehicle_no: cleanVehicle }).in("id", linkedDoIds)
     }
 
@@ -685,18 +696,12 @@ export async function DELETE(
       return NextResponse.json({ error: "Task not found" }, { status: 404 })
     }
 
-    const isAdmin = user.role === "admin"
-    const isOwner = task.supervisor_id === user.id
-    const isUnclaimedDoCreator =
-      user.role === "do_supervisor" &&
-      task.supervisor_id === null &&
-      task.status === "planned" &&
-      (!task.created_by || task.created_by === user.id)
+    const { allowed, canEdit } = getTicketPermissions(user, task)
 
-    if (!isAdmin && !isOwner && !isUnclaimedDoCreator) {
+    if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-    if (!isAdmin && !isUnclaimedDoCreator && !withinEditWindow(task.created_at as string | null)) {
+    if (!canEdit) {
       return NextResponse.json({ error: "Delete window expired (24 hours)" }, { status: 403 })
     }
 
