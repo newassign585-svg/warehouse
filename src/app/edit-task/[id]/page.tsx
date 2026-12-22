@@ -624,7 +624,7 @@ function EditTaskInner() {
       toast.error("Fill in both Start and End dates/times for completed operations")
       return
     }
-    if ((startDate && !startTime) || (!startDate && startTime)) {
+    if ((!startDate && startTime) || (status !== "planned" && startDate && !startTime)) {
       toast.error("Please provide both Start Date and Start Time")
       return
     }
