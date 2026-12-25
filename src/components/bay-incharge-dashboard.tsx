@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import Link from "next/link"
 import {
   Warehouse,
@@ -13,10 +13,21 @@ import {
   RefreshCw,
   Calendar,
   Truck,
+  Bell,
+  User,
+  Home,
+  ClipboardCheck,
+  MoreHorizontal,
+  FileText,
+  Hourglass,
+  PlayCircle,
+  PackageOpen,
+  Layers,
+  ChevronRight,
+  ArrowLeft,
+  Info,
+  BarChart3,
   ExternalLink,
-  ShieldCheck,
-  PauseCircle,
-  Activity,
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
 import {
@@ -37,6 +48,7 @@ interface BayTaskSummary {
   doNumbers: string[]
   status: string
   taskType: string
+  handoverPending?: boolean
   supervisorName: string
   startedAt: string | null
   completedAt: string | null
@@ -112,17 +124,21 @@ interface VehicleOption {
   supervisorName: string
 }
 
-type ActiveTab = "bays" | "delays" | "notes"
-type BayFilter = "all" | "active" | "idle_alert" | "held"
-type DelayFilter = "all" | "pending" | "approved" | "disapproved" | "edited"
-
-function formatDurationMin(mins: number): string {
-  const m = Math.max(0, Math.round(mins))
-  if (m < 60) return `${m}m`
-  const h = Math.floor(m / 60)
-  const rem = m % 60
-  return rem > 0 ? `${h}h ${rem}m` : `${h}h`
+interface OverviewMetrics {
+  dosCreated: number
+  trucksAssigned: number
+  completedCount: number
+  pendingCount: number
+  currentlyLoading: number
+  currentlyUnloading: number
+  loadedYetToDispatchT: number
+  dispatchedT: number
+  activeBaysCount: number
+  totalBaysCount: number
 }
+
+type ActiveTab = "dashboard" | "bays" | "approvals" | "more"
+type ApprovalSubTab = "delays" | "inactivity"
 
 function formatTimeIST(iso: string | null | undefined): string {
   if (!iso) return "—"
@@ -137,12 +153,33 @@ function formatTimeIST(iso: string | null | undefined): string {
   })
 }
 
-export default function BayInchargeDashboard() {
-  const [date, setDate] = useState<string>(() => getCurrentOperationalDate())
-  const [activeTab, setActiveTab] = useState<ActiveTab>("bays")
-  const [bayFilter, setBayFilter] = useState<BayFilter>("all")
-  const [delayFilter, setDelayFilter] = useState<DelayFilter>("all")
+function formatDateLabel(dateStr: string, todayStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number)
+  const dt = new Date(y, (m || 1) - 1, d || 1)
+  const short = dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
+  return dateStr === todayStr ? `Today, ${short}` : short
+}
 
+export default function BayInchargeDashboard() {
+  const todayStr = useMemo(() => getCurrentOperationalDate(), [])
+  const [date, setDate] = useState<string>(() => getCurrentOperationalDate())
+  const dateInputRef = useRef<HTMLInputElement | null>(null)
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard")
+  const [approvalSubTab, setApprovalSubTab] = useState<ApprovalSubTab>("delays")
+
+  const [overview, setOverview] = useState<OverviewMetrics>({
+    dosCreated: 0,
+    trucksAssigned: 0,
+    completedCount: 0,
+    pendingCount: 0,
+    currentlyLoading: 0,
+    currentlyUnloading: 0,
+    loadedYetToDispatchT: 0,
+    dispatchedT: 0,
+    activeBaysCount: 0,
+    totalBaysCount: 12,
+  })
   const [bays, setBays] = useState<BayStatusItem[]>([])
   const [delayItems, setDelayItems] = useState<DelayReviewItem[]>([])
   const [vehicles, setVehicles] = useState<VehicleOption[]>([])
@@ -151,17 +188,17 @@ export default function BayInchargeDashboard() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState<boolean>(false)
 
-  // Modal: Delay Reason Review (Approve / Disapprove / Edit)
+  // Screen 4: Dedicated Bay Inactivity View
+  const [inactivityBay, setInactivityBay] = useState<BayStatusItem | null>(null)
+  const [idleReason, setIdleReason] = useState<string>("")
+  const [idleRemarks, setIdleRemarks] = useState<string>("")
+
+  // Modal: Delay Reason Review (Disapprove / Edit)
   const [reviewModalItem, setReviewModalItem] = useState<DelayReviewItem | null>(null)
   const [reviewAction, setReviewAction] = useState<"edited" | "disapproved">("edited")
   const [selectedCategory, setSelectedCategory] = useState<string>("")
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>("")
   const [reviewNote, setReviewNote] = useState<string>("")
-
-  // Modal: Bay Idle > 10m Reason
-  const [idleModalBay, setIdleModalBay] = useState<BayStatusItem | null>(null)
-  const [idleReason, setIdleReason] = useState<string>(BAY_IDLE_REASONS[0])
-  const [idleCustomDesc, setIdleCustomDesc] = useState<string>("")
 
   // Modal: Runtime Note (Bay or Vehicle)
   const [noteModalOpen, setNoteModalOpen] = useState<boolean>(false)
@@ -184,6 +221,7 @@ export default function BayInchargeDashboard() {
         setErrorMsg(json.error || "Failed to load Bay Incharge data")
         return
       }
+      if (json.overview) setOverview(json.overview)
       setBays(json.bays ?? [])
       setDelayItems(json.delayItems ?? [])
       setVehicles(json.vehicles ?? [])
@@ -202,25 +240,24 @@ export default function BayInchargeDashboard() {
     return () => clearInterval(timer)
   }, [fetchActivity])
 
-  const stats = useMemo(() => {
-    const activeBays = bays.filter((b) => b.activeTask && b.activeTask.status === "in_progress").length
-    const heldBays = bays.filter((b) => b.activeTask && b.activeTask.status === "held").length
-    const idleAlertBays = bays.filter((b) => b.needsIdleReason).length
-    const pendingDelays = delayItems.filter((d) => d.reviewStatus === "pending").length
-    return { activeBays, heldBays, idleAlertBays, pendingDelays }
-  }, [bays, delayItems])
+  const pendingDelays = useMemo(
+    () => delayItems.filter((d) => d.reviewStatus === "pending"),
+    [delayItems],
+  )
+  const inactiveAlertBays = useMemo(
+    () => bays.filter((b) => b.isIdleOver10Min),
+    [bays],
+  )
+  const needsIdleCount = useMemo(
+    () => bays.filter((b) => b.needsIdleReason).length,
+    [bays],
+  )
+  const totalBadgeCount = pendingDelays.length + needsIdleCount
 
-  const filteredBays = useMemo(() => {
-    if (bayFilter === "active") return bays.filter((b) => b.activeTask !== null)
-    if (bayFilter === "idle_alert") return bays.filter((b) => b.isIdleOver10Min)
-    if (bayFilter === "held") return bays.filter((b) => b.activeTask?.status === "held")
-    return bays
-  }, [bays, bayFilter])
-
-  const filteredDelays = useMemo(() => {
-    if (delayFilter === "all") return delayItems
-    return delayItems.filter((d) => d.reviewStatus === delayFilter)
-  }, [delayItems, delayFilter])
+  const bayUtilPct =
+    overview.totalBaysCount > 0
+      ? Math.round((overview.activeBaysCount / overview.totalBaysCount) * 100)
+      : 0
 
   const selectedCategoryObj = useMemo(
     () => INCHARGE_DELAY_REASON_CATEGORIES.find((c) => c.label === selectedCategory) ?? null,
@@ -256,7 +293,6 @@ export default function BayInchargeDashboard() {
     setReviewModalItem(item)
     setReviewAction(mode)
     setReviewNote("")
-    // Pre-populate category/subcategory if existing reason matches
     let matchedCat = ""
     let matchedSub = ""
     if (item.delayReason) {
@@ -308,8 +344,14 @@ export default function BayInchargeDashboard() {
     }
   }
 
-  const handleSubmitIdleReason = async () => {
-    if (!idleModalBay) return
+  const openInactivityScreen = (bay: BayStatusItem) => {
+    setInactivityBay(bay)
+    setIdleReason(bay.latestIdleLog?.detail || "")
+    setIdleRemarks(bay.latestIdleLog?.note || "")
+  }
+
+  const handleSubmitInactivity = async () => {
+    if (!inactivityBay || !idleReason) return
     setSaving(true)
     try {
       const res = await fetch("/api/incharge/bay-activity", {
@@ -317,20 +359,21 @@ export default function BayInchargeDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "log_bay_idle",
-          bayNumber: idleModalBay.bayNumber,
-          idleMinutes: idleModalBay.idleMinutes,
+          bayNumber: inactivityBay.bayNumber,
+          idleMinutes: inactivityBay.idleMinutes,
           reason: idleReason,
-          description: idleCustomDesc.trim(),
+          description: idleRemarks.trim(),
           operationalDate: date,
         }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setErrorMsg(j.error || "Failed to save idle reason")
+        setErrorMsg(j.error || "Failed to save inactivity reason")
         return
       }
-      setIdleModalBay(null)
-      setIdleCustomDesc("")
+      setInactivityBay(null)
+      setIdleReason("")
+      setIdleRemarks("")
       await fetchActivity()
     } finally {
       setSaving(false)
@@ -380,59 +423,236 @@ export default function BayInchargeDashboard() {
     }
   }
 
+  // Screen 4: Dedicated Bay Inactivity View
+  if (inactivityBay) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex">
+        <div className="hidden md:block">
+          <Sidebar />
+        </div>
+        <main className="flex-1 min-w-0 flex flex-col bg-gray-50">
+          {/* Purple Top Bar */}
+          <div className="bg-gradient-to-r from-purple-700 to-violet-600 text-white px-4 py-3.5 flex items-center gap-3 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setInactivityBay(null)}
+              className="p-1 -ml-1 rounded-lg hover:bg-white/15"
+              aria-label="Back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h1 className="text-base font-bold">Bay Inactivity</h1>
+          </div>
+
+          <div className="flex-1 max-w-xl w-full mx-auto p-4 flex flex-col justify-between gap-4">
+            <div className="space-y-4">
+              {/* Bay Summary Card */}
+              <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="h-11 w-11 rounded-xl bg-gray-100 text-gray-600 flex items-center justify-center flex-shrink-0">
+                    <Warehouse className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <p className="text-base font-extrabold text-gray-900">
+                      BAY {inactivityBay.bayNumber.padStart(2, "0")}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">Inactive Since</p>
+                    <p className="text-xs font-extrabold text-gray-900">
+                      {inactivityBay.lastActivityAt ? formatTimeIST(inactivityBay.lastActivityAt) : "Shift Start"}{" "}
+                      ({inactivityBay.idleMinutes} min)
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-gray-400 text-white text-[11px] font-bold">
+                  Inactive
+                </span>
+              </div>
+
+              {/* Info Banner */}
+              <div className="bg-purple-50 border border-purple-200 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-purple-900 font-medium">
+                <Info className="h-4 w-4 text-purple-700 flex-shrink-0 mt-0.5" />
+                <span>
+                  This bay has been inactive for more than 10 minutes. Please update the reason.
+                </span>
+              </div>
+
+              {/* Inactivity Reason Dropdown */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-900 block">
+                  Inactivity Reason <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  value={idleReason}
+                  onChange={(e) => setIdleReason(e.target.value)}
+                  className="w-full bg-white border-2 border-purple-400 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-900 outline-none focus:border-purple-600"
+                >
+                  <option value="">Select Reason</option>
+                  {BAY_IDLE_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Remarks */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-900 block">
+                  Remarks <span className="font-normal text-gray-500">(Optional)</span>
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={200}
+                  value={idleRemarks}
+                  onChange={(e) => setIdleRemarks(e.target.value)}
+                  placeholder="Enter additional details..."
+                  className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-purple-500"
+                />
+                <p className="text-right text-[11px] text-gray-400">{idleRemarks.length} / 200</p>
+              </div>
+            </div>
+
+            {/* Footer Cancel / Submit */}
+            <div className="grid grid-cols-2 gap-3 pt-2 pb-4">
+              <button
+                type="button"
+                onClick={() => setInactivityBay(null)}
+                className="py-3 rounded-xl border border-purple-300 bg-white text-purple-700 font-bold text-sm hover:bg-purple-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving || !idleReason}
+                onClick={handleSubmitInactivity}
+                className="py-3 rounded-xl bg-gradient-to-r from-purple-700 to-violet-600 hover:from-purple-800 hover:to-violet-700 disabled:opacity-50 text-white font-bold text-sm shadow-sm"
+              >
+                {saving ? "Submitting..." : "Submit"}
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-gray-100/70 flex">
       <div className="hidden md:block">
         <Sidebar />
       </div>
 
-      <main className="flex-1 min-w-0 pb-20 md:pb-8">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
-          {/* Header */}
-          <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-purple-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-                <ShieldCheck className="h-5 w-5" />
+      <main className="flex-1 min-w-0 flex flex-col">
+        {/* Purple Brand Header + Top 4-Tab Bar */}
+        <header className="sticky top-0 z-30 shadow-sm">
+          <div className="bg-gradient-to-r from-purple-700 via-purple-700 to-violet-600 text-white px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-white/15 flex items-center justify-center">
+                <BarChart3 className="h-5 w-5 text-white" />
               </div>
               <div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-tight">
-                  Bay Incharge Control Center
-                </h1>
-                <p className="text-xs text-gray-500">
-                  Live bay activity, delay reason approvals &amp; idle/runtime logs
-                </p>
+                <p className="text-base font-extrabold leading-none">DockFlow</p>
+                <p className="text-[11px] text-purple-100 mt-0.5">Warehouse Incharge</p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-gray-700">
-                <Calendar className="h-3.5 w-3.5 text-purple-600" />
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="bg-transparent outline-none text-xs font-bold text-gray-800"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => openRuntimeNoteModal({ targetType: "bay", bayNumber: "1" })}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm transition-colors"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                <span>Add Runtime Note</span>
-              </button>
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={fetchActivity}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700"
+                className="p-1.5 rounded-full hover:bg-white/15 text-white"
                 title="Refresh"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("approvals")
+                  setApprovalSubTab(needsIdleCount > 0 && pendingDelays.length === 0 ? "inactivity" : "delays")
+                }}
+                className="relative p-1.5 rounded-full hover:bg-white/15 text-white"
+                aria-label="Alerts"
+              >
+                <Bell className="h-5 w-5" />
+                {totalBadgeCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 h-4 min-w-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                    {totalBadgeCount}
+                  </span>
+                )}
+              </button>
+              <Link
+                href="/profile"
+                className="h-8 w-8 rounded-full bg-white text-purple-700 flex items-center justify-center shadow-sm"
+                aria-label="Profile"
+              >
+                <User className="h-4 w-4" />
+              </Link>
             </div>
           </div>
 
+          {/* 4-Tab Bar */}
+          <div className="bg-white border-b border-gray-200 px-2 sm:px-4 py-1.5 grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("dashboard")}
+              className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                activeTab === "dashboard"
+                  ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              <Home className="h-4 w-4" />
+              <span>Dashboard</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("bays")}
+              className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                activeTab === "bays"
+                  ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              <Warehouse className="h-4 w-4" />
+              <span>Bays</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("approvals")}
+              className={`relative py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                activeTab === "approvals"
+                  ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              <ClipboardCheck className="h-4 w-4" />
+              <span>Approvals</span>
+              {totalBadgeCount > 0 && (
+                <span className="absolute top-1 right-2 sm:right-6 h-4 min-w-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                  {totalBadgeCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("more")}
+              className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                activeTab === "more"
+                  ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+              <span>More</span>
+            </button>
+          </div>
+        </header>
+
+        <div className="max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-4">
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
               <span>{errorMsg}</span>
@@ -442,439 +662,462 @@ export default function BayInchargeDashboard() {
             </div>
           )}
 
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold text-gray-500">Active Bays</p>
-                <p className="text-2xl font-black text-gray-900">
-                  {stats.activeBays}
-                  <span className="text-xs font-bold text-gray-400 ml-1">/ 12</span>
-                </p>
+          {/* SCREEN 1: DASHBOARD TAB */}
+          {activeTab === "dashboard" && (
+            <div className="space-y-4">
+              {/* Operations Overview Header + Date Picker */}
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold text-gray-900">Operations Overview</h2>
+                <button
+                  type="button"
+                  onClick={() => dateInputRef.current?.showPicker?.() ?? dateInputRef.current?.click()}
+                  className="relative inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 bg-white border border-gray-200 rounded-lg px-2.5 py-1 shadow-sm"
+                >
+                  <span>{formatDateLabel(date, todayStr)}</span>
+                  <Calendar className="h-3.5 w-3.5 text-gray-500" />
+                  <input
+                    ref={dateInputRef}
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="sr-only"
+                  />
+                </button>
               </div>
-              <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <Activity className="h-4 w-4" />
+
+              {/* 2x3 KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.dosCreated}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">DOs Created</p>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                    <Truck className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.trucksAssigned}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Trucks Assigned</p>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.completedCount}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Completed</p>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                    <Hourglass className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.pendingCount}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Pending</p>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-green-50 text-green-600 flex items-center justify-center flex-shrink-0">
+                    <PlayCircle className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.currentlyLoading}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Currently Loading</p>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+                    <PackageOpen className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black text-gray-900 leading-none">{overview.currentlyUnloading}</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Currently Unloading</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tonnage Overview */}
+              <div className="space-y-2">
+                <h3 className="text-sm font-extrabold text-gray-900">Tonnage Overview</h3>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-start gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                      <Truck className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-lg font-black text-gray-900 leading-tight">
+                        {overview.loadedYetToDispatchT.toFixed(2)} T
+                      </p>
+                      <p className="text-[11px] font-bold text-gray-700">Loaded</p>
+                      <p className="text-[10px] text-gray-400">(Yet to Dispatch)</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-start gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+                      <Layers className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-lg font-black text-gray-900 leading-tight">
+                        {overview.dispatchedT.toFixed(2)} T
+                      </p>
+                      <p className="text-[11px] font-bold text-gray-700">Dispatched</p>
+                      <p className="text-[10px] text-gray-400">(Sign-off Completed)</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bay Utilisation */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-extrabold text-gray-900">Bay Utilisation</h3>
+                  <Info className="h-3.5 w-3.5 text-gray-400" />
+                </div>
+                <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-2">
+                  <div className="h-2.5 w-full rounded-full bg-gray-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-purple-700 to-violet-500 transition-all duration-500"
+                      style={{ width: `${Math.min(100, bayUtilPct)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-bold text-gray-800">
+                    <span>
+                      {overview.activeBaysCount} / {overview.totalBaysCount} Bays Utilised
+                    </span>
+                    <span className="text-gray-900">{bayUtilPct}%</span>
+                  </div>
+                </div>
               </div>
             </div>
+          )}
 
-            <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold text-gray-500">Idle &gt; 10m (Needs Reason)</p>
-                <p className={`text-2xl font-black ${stats.idleAlertBays > 0 ? "text-amber-600" : "text-gray-900"}`}>
-                  {stats.idleAlertBays}
-                </p>
-              </div>
-              <div className={`h-9 w-9 rounded-xl flex items-center justify-center ${stats.idleAlertBays > 0 ? "bg-amber-50 text-amber-600" : "bg-gray-50 text-gray-500"}`}>
-                <Clock className="h-4 w-4" />
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold text-gray-500">Pending Delay Reviews</p>
-                <p className={`text-2xl font-black ${stats.pendingDelays > 0 ? "text-purple-700" : "text-gray-900"}`}>
-                  {stats.pendingDelays}
-                </p>
-              </div>
-              <div className="h-9 w-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                <AlertTriangle className="h-4 w-4" />
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-100 rounded-2xl p-3.5 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold text-gray-500">Held / Notes Today</p>
-                <p className="text-2xl font-black text-gray-900">
-                  {stats.heldBays}
-                  <span className="text-xs font-bold text-gray-400 ml-1">held · {inchargeLogs.length} logs</span>
-                </p>
-              </div>
-              <div className="h-9 w-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                <Warehouse className="h-4 w-4" />
-              </div>
-            </div>
-          </div>
-
-          {/* Desktop Tabs */}
-          <div className="hidden md:flex items-center gap-2 bg-white border border-gray-100 rounded-2xl p-1.5 shadow-sm">
-            <button
-              type="button"
-              onClick={() => setActiveTab("bays")}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 ${
-                activeTab === "bays" ? "bg-purple-600 text-white shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              <Warehouse className="h-4 w-4" />
-              <span>Live Bay Activity (12 Bays)</span>
-              {stats.idleAlertBays > 0 && (
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${activeTab === "bays" ? "bg-white text-amber-700" : "bg-amber-100 text-amber-800"}`}>
-                  {stats.idleAlertBays} idle
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("delays")}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 ${
-                activeTab === "delays" ? "bg-purple-600 text-white shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              <AlertTriangle className="h-4 w-4" />
-              <span>Delay Reason Approvals</span>
-              {stats.pendingDelays > 0 && (
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${activeTab === "delays" ? "bg-white text-purple-700" : "bg-purple-100 text-purple-700"}`}>
-                  {stats.pendingDelays}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("notes")}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 ${
-                activeTab === "notes" ? "bg-purple-600 text-white shadow-sm" : "text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              <MessageSquarePlus className="h-4 w-4" />
-              <span>Runtime Notes &amp; Idle Logs ({inchargeLogs.length})</span>
-            </button>
-          </div>
-
-          {/* TAB 1: LIVE BAY ACTIVITY */}
+          {/* SCREEN 2: BAYS TAB */}
           {activeTab === "bays" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { key: "all", label: "All 12 Bays" },
-                    { key: "active", label: "Active / Held" },
-                    { key: "idle_alert", label: "Idle > 10m" },
-                    { key: "held", label: "On Hold" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.key}
-                    type="button"
-                    onClick={() => setBayFilter(f.key)}
-                    className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
-                      bayFilter === f.key
-                        ? "bg-gray-900 text-white border-gray-900"
-                        : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-gray-900">
+                  Bay Status ({bays.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => openRuntimeNoteModal({ targetType: "bay", bayNumber: "1" })}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-lg"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  <span>Add Bay Note</span>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {filteredBays.map((bay) => {
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {bays.map((bay) => {
                   const active = bay.activeTask
-                  const isHeld = active?.status === "held"
+                  const isHandover = active?.handoverPending || active?.status === "held"
+                  const isUnload = active?.taskType === "unloading"
+                  const isActiveLoading = active && !isHandover && !isUnload
+                  const pct =
+                    active && active.totalProducts > 0
+                      ? Math.round((active.completedProducts / active.totalProducts) * 100)
+                      : 0
+
+                  const borderClass = isActiveLoading
+                    ? "border-emerald-300"
+                    : isUnload
+                      ? "border-fuchsia-300"
+                      : isHandover
+                        ? "border-purple-200"
+                        : bay.needsIdleReason
+                          ? "border-amber-300"
+                          : "border-gray-200"
+
+                  const pillLabel = !active
+                    ? "Inactive"
+                    : isHandover
+                      ? "Handover"
+                      : isUnload
+                        ? "Unloading"
+                        : "Loading"
+
+                  const pillClass = !active
+                    ? "bg-gray-400 text-white"
+                    : isHandover
+                      ? "bg-purple-600 text-white"
+                      : isUnload
+                        ? "bg-fuchsia-600 text-white"
+                        : "bg-emerald-600 text-white"
+
+                  const barClass = isUnload
+                    ? "bg-fuchsia-600"
+                    : isHandover
+                      ? "bg-purple-600"
+                      : "bg-emerald-600"
+
                   return (
-                    <div
+                    <button
                       key={bay.bayNumber}
-                      className={`bg-white rounded-2xl border p-4 shadow-sm flex flex-col justify-between space-y-3 ${
-                        isHeld
-                          ? "border-amber-300 bg-amber-50/20"
-                          : active
-                            ? "border-emerald-200"
-                            : bay.needsIdleReason
-                              ? "border-amber-300"
-                              : "border-gray-100"
-                      }`}
+                      type="button"
+                      onClick={() => setSelectedBayDetail(bay)}
+                      className={`w-full text-left bg-white border ${borderClass} rounded-2xl p-3.5 shadow-sm hover:shadow transition-all flex items-center justify-between gap-3`}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-1 rounded-lg bg-gray-900 text-white text-xs font-extrabold">
-                            Bay {bay.bayNumber.padStart(2, "0")}
+                          <span className="text-sm font-extrabold text-gray-900">
+                            BAY {bay.bayNumber.padStart(2, "0")}
                           </span>
-                          {active ? (
-                            isHeld ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-                                <PauseCircle className="h-3 w-3" /> On Hold
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
-                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                                Active
-                              </span>
-                            )
-                          ) : (
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                bay.isIdleOver10Min
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-gray-100 text-gray-600"
-                              }`}
-                            >
-                              <Clock className="h-3 w-3" />
-                              {bay.idleMinutes > 0 ? `Idle ${formatDurationMin(bay.idleMinutes)}` : "Idle"}
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pillClass}`}>
+                            {pillLabel}
+                          </span>
+                          {bay.needsIdleReason && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              Idle {bay.idleMinutes}m
                             </span>
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBayDetail(bay)}
-                          className="text-[11px] font-bold text-purple-600 hover:text-purple-800"
-                        >
-                          {bay.totalTasksCount} tasks · View
-                        </button>
-                      </div>
-
-                      {active ? (
-                        <div className="space-y-1.5 bg-gray-50/80 rounded-xl p-2.5 border border-gray-100">
-                          <div className="flex items-center justify-between gap-2">
-                            <Link
-                              href={`/simple-task-detail/${active.taskId}`}
-                              className="text-sm font-extrabold text-gray-900 hover:text-purple-700 inline-flex items-center gap-1 truncate"
-                            >
-                              <Truck className="h-3.5 w-3.5 text-purple-600 flex-shrink-0" />
-                              <span className="truncate">{active.vehicleNo}</span>
-                              <ExternalLink className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                            </Link>
-                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
-                              {active.taskType}
+                        {active ? (
+                          <div className="flex items-center gap-2 text-xs">
+                            <Truck
+                              className={`h-4 w-4 flex-shrink-0 ${
+                                isUnload
+                                  ? "text-fuchsia-600"
+                                  : isHandover
+                                    ? "text-purple-600"
+                                    : "text-emerald-600"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-extrabold text-gray-900 truncate">{active.vehicleNo}</p>
+                              <p className="text-[11px] text-gray-500 truncate">
+                                {active.currentProduct?.name || active.supervisorName} | {active.completedProducts}/{active.totalProducts}
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 text-xs text-gray-400">
+                            <Truck className="h-4 w-4 flex-shrink-0" />
+                            <span>
+                              {bay.latestIdleLog
+                                ? `Idle: ${bay.latestIdleLog.detail}`
+                                : "No vehicle at bay"}
                             </span>
                           </div>
-                          <p className="text-[11px] text-gray-600 truncate">
-                            SV: <strong className="text-gray-800">{active.supervisorName}</strong> ·{" "}
-                            DO: <strong className="text-gray-800">{active.doNumbers.join(", ") || "—"}</strong>
-                          </p>
-                          {active.currentProduct && (
-                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-200/70">
-                              <span className="font-semibold text-gray-700 truncate pr-2">
-                                {active.currentProduct.name}
-                              </span>
-                              <span
-                                className={`font-extrabold tabular-nums flex-shrink-0 ${
-                                  active.currentProduct.etcMin > 0 &&
-                                  active.currentProduct.elapsedMin > active.currentProduct.etcMin
-                                    ? "text-rose-600"
-                                    : "text-emerald-700"
-                                }`}
-                              >
-                                {active.currentProduct.elapsedMin.toFixed(0)}m / {active.currentProduct.etcMin.toFixed(0)}m ETC
-                              </span>
-                            </div>
-                          )}
-                          {isHeld && active.holdReason && (
-                            <p className="text-[11px] text-amber-800 font-semibold">
-                              Hold: {active.holdReason}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5 bg-gray-50/60 rounded-xl p-2.5 border border-dashed border-gray-200 text-xs">
-                          <p className="text-gray-500">
-                            Completed today: <strong className="text-gray-800">{bay.completedCount}</strong>
-                            {bay.lastActivityAt && (
-                              <span> · Last active {formatTimeIST(bay.lastActivityAt)}</span>
-                            )}
-                          </p>
-                          {bay.latestIdleLog && (
-                            <p className="text-[11px] text-purple-800 font-semibold truncate">
-                              Idle Reason: {bay.latestIdleLog.detail}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openRuntimeNoteModal({ targetType: "bay", bayNumber: bay.bayNumber })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-[11px] font-bold text-gray-700"
-                          >
-                            <MessageSquarePlus className="h-3 w-3 text-purple-600" />
-                            <span>Bay Note{bay.bayNotesCount > 0 ? ` (${bay.bayNotesCount})` : ""}</span>
-                          </button>
-                          {active && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openRuntimeNoteModal({ targetType: "vehicle", taskId: active.taskId })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-[11px] font-bold text-gray-700"
-                            >
-                              <Truck className="h-3 w-3 text-blue-600" />
-                              <span>Vehicle Note</span>
-                            </button>
-                          )}
-                        </div>
-
-                        {bay.isIdleOver10Min && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIdleModalBay(bay)
-                              setIdleReason(BAY_IDLE_REASONS[0])
-                              setIdleCustomDesc("")
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${
-                              bay.needsIdleReason
-                                ? "bg-amber-500 hover:bg-amber-600 text-white"
-                                : "bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
-                            }`}
-                          >
-                            <AlertTriangle className="h-3 w-3" />
-                            <span>{bay.needsIdleReason ? "Enter Idle Reason" : "Update Idle Reason"}</span>
-                          </button>
                         )}
                       </div>
-                    </div>
+
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        {active && (
+                          <div className="w-16 text-right space-y-1">
+                            <p className="text-xs font-extrabold text-gray-900 tabular-nums">{pct}%</p>
+                            <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${barClass}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                        <ChevronRight className="h-4 w-4 text-gray-400" />
+                      </div>
+                    </button>
                   )
                 })}
               </div>
             </div>
           )}
 
-          {/* TAB 2: DELAY REASON APPROVALS */}
-          {activeTab === "delays" && (
+          {/* SCREEN 3: APPROVALS TAB */}
+          {activeTab === "approvals" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { key: "all", label: `All (${delayItems.length})` },
-                    { key: "pending", label: "Pending" },
-                    { key: "approved", label: "Approved" },
-                    { key: "disapproved", label: "Disapproved" },
-                    { key: "edited", label: "Edited" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.key}
-                    type="button"
-                    onClick={() => setDelayFilter(f.key)}
-                    className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
-                      delayFilter === f.key
-                        ? "bg-gray-900 text-white border-gray-900"
-                        : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* Sub-pill Toggle */}
+              <div className="bg-white border border-gray-200 rounded-full p-1 grid grid-cols-2 gap-1 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setApprovalSubTab("delays")}
+                  className={`py-2 px-3 rounded-full text-xs font-bold transition-colors ${
+                    approvalSubTab === "delays"
+                      ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  Delay Reasons ({delayItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalSubTab("inactivity")}
+                  className={`py-2 px-3 rounded-full text-xs font-bold transition-colors ${
+                    approvalSubTab === "inactivity"
+                      ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  Bay Inactivity ({inactiveAlertBays.length})
+                </button>
               </div>
 
-              {filteredDelays.length === 0 ? (
-                <div className="bg-white border border-gray-100 rounded-2xl p-8 text-center text-xs text-gray-400">
-                  No delayed product reasons found for this filter on {date}.
+              {approvalSubTab === "delays" ? (
+                delayItems.length === 0 ? (
+                  <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-xs text-gray-400">
+                    No delay reasons submitted for {date}.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {delayItems.map((item) => {
+                      const isReviewed = item.reviewStatus !== "pending"
+                      return (
+                        <div
+                          key={item.productLogId}
+                          className="bg-white border border-gray-200 rounded-2xl p-3.5 shadow-sm space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600">
+                              <Clock className="h-3.5 w-3.5" />
+                              <span>Delay Reason</span>
+                              {isReviewed && (
+                                <span
+                                  className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                    item.reviewStatus === "approved"
+                                      ? "bg-emerald-100 text-emerald-700"
+                                      : item.reviewStatus === "disapproved"
+                                        ? "bg-rose-100 text-rose-700"
+                                        : "bg-blue-100 text-blue-700"
+                                  }`}
+                                >
+                                  {item.reviewStatus}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-gray-500">
+                                {item.excessMin > 0 ? `${Math.round(item.excessMin)} min` : `${Math.round(item.actualMin)} min`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openReviewModal(item, "edited")}
+                                className="p-1 rounded-lg hover:bg-purple-50 text-purple-700"
+                                title="Edit Delay Reason"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-0.5 text-xs">
+                            <p className="font-extrabold text-gray-900 text-sm">
+                              {item.bayNumber ? `BAY ${item.bayNumber.padStart(2, "0")} | ` : ""}
+                              {item.vehicleNo}
+                            </p>
+                            <p className="text-gray-600">
+                              <span className="font-bold text-gray-800">Product:</span> {item.productName}
+                            </p>
+                            <p className="text-gray-600">
+                              <span className="font-bold text-gray-800">Reason:</span>{" "}
+                              {item.delayReason || "No reason submitted"}
+                            </p>
+                            <p className="text-gray-500">
+                              By: <span className="font-semibold text-gray-800">{item.supervisorName}</span> (Loading Supervisor)
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => openReviewModal(item, "disapproved")}
+                              className="py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-600 text-xs font-bold inline-flex items-center justify-center gap-1"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              <span>Disapprove</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleQuickApprove(item)}
+                              className="py-2 rounded-xl bg-gradient-to-r from-purple-700 to-violet-600 hover:from-purple-800 hover:to-violet-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Approve</span>
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              ) : inactiveAlertBays.length === 0 ? (
+                <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-xs text-gray-400">
+                  No bays are currently idle for more than 10 minutes.
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {filteredDelays.map((item) => {
-                    const badgeClass =
-                      item.reviewStatus === "approved"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : item.reviewStatus === "disapproved"
-                          ? "bg-rose-100 text-rose-700"
-                          : item.reviewStatus === "edited"
-                            ? "bg-blue-100 text-blue-700"
-                            : "bg-amber-100 text-amber-800"
-                    return (
-                      <div
-                        key={item.productLogId}
-                        className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1.5 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-extrabold text-gray-900">
-                              {item.vehicleNo}
-                            </span>
-                            {item.bayNumber && (
-                              <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px] font-bold">
-                                Bay {item.bayNumber.padStart(2, "0")}
-                              </span>
-                            )}
-                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold uppercase ${badgeClass}`}>
-                              {item.reviewStatus}
-                            </span>
-                            <span className="text-xs text-gray-500">
-                              SV: <strong className="text-gray-800">{item.supervisorName}</strong>
-                            </span>
-                          </div>
-
-                          <p className="text-xs font-semibold text-gray-800">
-                            {item.productName}
-                            {item.productCode ? ` (${item.productCode})` : ""} · {item.weightT.toFixed(2)} T
-                            <span className="text-gray-400 mx-1.5">|</span>
-                            ETC: <strong>{item.etcMin.toFixed(1)}m</strong> → Actual:{" "}
-                            <strong className="text-rose-600">{item.actualMin.toFixed(1)}m</strong>
-                            {item.excessMin > 0 && (
-                              <span className="text-rose-600 font-bold"> (+{item.excessMin.toFixed(1)}m)</span>
-                            )}
-                          </p>
-
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="text-gray-500">Reason:</span>
-                            <span className="px-2.5 py-0.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-900 font-bold">
-                              {item.delayReason || "No reason submitted"}
-                            </span>
-                            {item.reviewedBy && (
-                              <span className="text-[11px] text-gray-500">
-                                Reviewed by <strong>{item.reviewedBy}</strong> at {formatTimeIST(item.reviewedAt)}
-                                {item.reviewNote ? ` — "${item.reviewNote}"` : ""}
-                              </span>
-                            )}
-                          </div>
+                  {inactiveAlertBays.map((bay) => (
+                    <button
+                      key={bay.bayNumber}
+                      type="button"
+                      onClick={() => openInactivityScreen(bay)}
+                      className="w-full text-left bg-white border border-gray-200 rounded-2xl p-4 shadow-sm hover:border-purple-300 transition-colors flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="h-10 w-10 rounded-xl bg-gray-100 text-gray-600 flex items-center justify-center flex-shrink-0">
+                          <Warehouse className="h-5 w-5" />
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => handleQuickApprove(item)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Approve</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => openReviewModal(item, "disapproved")}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            <span>Disapprove</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => openReviewModal(item, "edited")}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-bold"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit Reason</span>
-                          </button>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-extrabold text-gray-900">
+                              BAY {bay.bayNumber.padStart(2, "0")}
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-gray-400 text-white text-[10px] font-bold">
+                              Inactive
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            Inactive Since {bay.lastActivityAt ? formatTimeIST(bay.lastActivityAt) : "Shift Start"} ({bay.idleMinutes} min)
+                          </p>
+                          {bay.latestIdleLog && (
+                            <p className="text-[11px] font-semibold text-purple-700 mt-1 truncate">
+                              Reason: {bay.latestIdleLog.detail}
+                            </p>
+                          )}
                         </div>
                       </div>
-                    )
-                  })}
+                      <span className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-bold flex-shrink-0">
+                        {bay.needsIdleReason ? "Update" : "Edit"}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           )}
 
-          {/* TAB 3: RUNTIME NOTES & IDLE LOGS */}
-          {activeTab === "notes" && (
+          {/* MORE TAB: RUNTIME NOTES & IDLE LOGS */}
+          {activeTab === "more" && (
             <div className="space-y-3">
-              <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-gray-900">
-                    Bay Idle Reasons &amp; Runtime Descriptions
+                    Runtime Notes &amp; Incharge Logs
                   </h2>
                   <p className="text-xs text-gray-500">
-                    Add runtime notes for any bay or vehicle, or inspect idle &gt; 10m and delay review logs.
+                    Add runtime descriptions for any bay or vehicle, or inspect past logs.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openRuntimeNoteModal({ targetType: "bay", bayNumber: "1" })}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold"
                   >
                     <Warehouse className="h-3.5 w-3.5" />
                     <span>Add Bay Note</span>
@@ -891,11 +1134,11 @@ export default function BayInchargeDashboard() {
               </div>
 
               {inchargeLogs.length === 0 ? (
-                <div className="bg-white border border-gray-100 rounded-2xl p-8 text-center text-xs text-gray-400">
-                  No Bay Incharge notes, idle reasons, or delay reviews logged on {date}.
+                <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-xs text-gray-400">
+                  No Bay Incharge notes, inactivity reasons, or delay reviews logged on {date}.
                 </div>
               ) : (
-                <div className="bg-white border border-gray-100 rounded-2xl divide-y divide-gray-100 shadow-sm">
+                <div className="bg-white border border-gray-200 rounded-2xl divide-y divide-gray-100 shadow-sm">
                   {inchargeLogs.map((log) => (
                     <div key={log.id} className="p-3.5 flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
@@ -913,23 +1156,18 @@ export default function BayInchargeDashboard() {
                           </span>
                           {log.bayNumber && (
                             <span className="text-xs font-bold text-gray-700">
-                              Bay {log.bayNumber.padStart(2, "0")}
+                              BAY {log.bayNumber.padStart(2, "0")}
                             </span>
                           )}
                           {log.vehicleNo && (
                             <span className="text-xs font-bold text-gray-900">{log.vehicleNo}</span>
-                          )}
-                          {log.idleMinutes !== null && (
-                            <span className="text-[11px] font-semibold text-amber-700">
-                              ({formatDurationMin(log.idleMinutes)} idle)
-                            </span>
                           )}
                         </div>
                         <p className="text-xs font-semibold text-gray-800">{log.detail}</p>
                         {log.note && log.note !== log.detail && (
                           <p className="text-xs text-gray-600">{log.note}</p>
                         )}
-                        <p className="text-[11px] text-gray-400">Logged by {log.loggedBy}</p>
+                        <p className="text-[11px] text-gray-400">By {log.loggedBy}</p>
                       </div>
                       <span className="text-[11px] font-mono text-gray-400 flex-shrink-0">
                         {formatTimeIST(log.createdAt)}
@@ -943,41 +1181,7 @@ export default function BayInchargeDashboard() {
         </div>
       </main>
 
-      {/* Mobile Sticky Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-200 grid grid-cols-3 h-14">
-        <button
-          type="button"
-          onClick={() => setActiveTab("bays")}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${
-            activeTab === "bays" ? "text-purple-700" : "text-gray-500"
-          }`}
-        >
-          <Warehouse className="h-4 w-4" />
-          <span>Bays</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("delays")}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold relative ${
-            activeTab === "delays" ? "text-purple-700" : "text-gray-500"
-          }`}
-        >
-          <AlertTriangle className="h-4 w-4" />
-          <span>Delays{stats.pendingDelays > 0 ? ` (${stats.pendingDelays})` : ""}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("notes")}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${
-            activeTab === "notes" ? "text-purple-700" : "text-gray-500"
-          }`}
-        >
-          <MessageSquarePlus className="h-4 w-4" />
-          <span>Notes &amp; Idle</span>
-        </button>
-      </nav>
-
-      {/* Modal: Edit / Disapprove Delay Reason */}
+      {/* Modal: Edit / Disapprove Delay Reason (with Supervisor Inefficiency) */}
       <Dialog open={reviewModalItem !== null} onOpenChange={(o) => !o && setReviewModalItem(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -1062,67 +1266,13 @@ export default function BayInchargeDashboard() {
                   type="button"
                   disabled={saving}
                   onClick={handleSubmitReviewModal}
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-bold"
+                  className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs font-bold"
                 >
                   {saving ? "Saving..." : "Save Decision"}
                 </button>
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal: Bay Idle > 10m Reason */}
-      <Dialog open={idleModalBay !== null} onOpenChange={(o) => !o && setIdleModalBay(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-extrabold text-gray-900">
-              Bay {idleModalBay?.bayNumber.padStart(2, "0")} Idle Reason ({formatDurationMin(idleModalBay?.idleMinutes ?? 0)})
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="space-y-1.5">
-              <label className="font-bold text-gray-700 block">Idle Reason *</label>
-              <select
-                value={idleReason}
-                onChange={(e) => setIdleReason(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold bg-white"
-              >
-                {BAY_IDLE_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-bold text-gray-700 block">Additional Description (Optional)</label>
-              <textarea
-                rows={3}
-                value={idleCustomDesc}
-                onChange={(e) => setIdleCustomDesc(e.target.value)}
-                placeholder="Explain why bay has been idle > 10 mins..."
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIdleModalBay(null)}
-                className="px-3.5 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSubmitIdleReason}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold"
-              >
-                {saving ? "Saving..." : "Submit Idle Reason"}
-              </button>
-            </div>
-          </div>
         </DialogContent>
       </Dialog>
 
@@ -1166,7 +1316,7 @@ export default function BayInchargeDashboard() {
                 >
                   {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((b) => (
                     <option key={b} value={b}>
-                      Bay {b.padStart(2, "0")}
+                      BAY {b.padStart(2, "0")}
                     </option>
                   ))}
                 </select>
@@ -1182,7 +1332,7 @@ export default function BayInchargeDashboard() {
                   <option value="">Select vehicle...</option>
                   {vehicles.map((v) => (
                     <option key={v.taskId} value={String(v.taskId)}>
-                      {v.vehicleNo} {v.bayNumber ? `(Bay ${v.bayNumber.padStart(2, "0")})` : ""} · {v.status}
+                      {v.vehicleNo} {v.bayNumber ? `(BAY ${v.bayNumber.padStart(2, "0")})` : ""} · {v.status}
                     </option>
                   ))}
                 </select>
@@ -1212,7 +1362,7 @@ export default function BayInchargeDashboard() {
                 type="button"
                 disabled={saving || !noteDescription.trim()}
                 onClick={handleSubmitRuntimeNote}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs font-bold"
               >
                 {saving ? "Saving..." : "Save Note"}
               </button>
@@ -1221,39 +1371,89 @@ export default function BayInchargeDashboard() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal: Bay Task History */}
+      {/* Modal: Bay Detail (Tasks + Quick Actions) */}
       <Dialog open={selectedBayDetail !== null} onOpenChange={(o) => !o && setSelectedBayDetail(null)}>
         <DialogContent className="sm:max-w-lg max-h-[80vh] flex flex-col">
           <DialogHeader>
             <DialogTitle className="text-base font-extrabold text-gray-900">
-              Bay {selectedBayDetail?.bayNumber.padStart(2, "0")} Activity ({selectedBayDetail?.tasks.length ?? 0} tasks)
+              BAY {selectedBayDetail?.bayNumber.padStart(2, "0")} Activity ({selectedBayDetail?.tasks.length ?? 0} tasks)
             </DialogTitle>
           </DialogHeader>
-          <div className="overflow-y-auto divide-y divide-gray-100 pr-1">
-            {(selectedBayDetail?.tasks ?? []).length === 0 ? (
-              <div className="py-8 text-center text-xs text-gray-400">
-                No tasks scheduled on this bay for {date}.
-              </div>
-            ) : (
-              (selectedBayDetail?.tasks ?? []).map((t) => (
-                <Link
-                  key={t.taskId}
-                  href={`/simple-task-detail/${t.taskId}`}
-                  className="py-2.5 flex items-center justify-between gap-2 hover:bg-gray-50 px-2 rounded-lg text-xs"
+          {selectedBayDetail && (
+            <div className="space-y-3 overflow-y-auto pr-1">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = selectedBayDetail
+                    setSelectedBayDetail(null)
+                    openRuntimeNoteModal({ targetType: "bay", bayNumber: b.bayNumber })
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-800 text-xs font-bold inline-flex items-center gap-1"
                 >
-                  <div className="min-w-0">
-                    <p className="font-extrabold text-gray-900 truncate">{t.vehicleNo}</p>
-                    <p className="text-[11px] text-gray-500 truncate">
-                      SV: {t.supervisorName} · DO: {t.doNumbers.join(", ") || "—"} · {t.completedProducts}/{t.totalProducts} products
-                    </p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px] font-bold uppercase flex-shrink-0">
-                    {t.status}
-                  </span>
-                </Link>
-              ))
-            )}
-          </div>
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  <span>Add Bay Note</span>
+                </button>
+                {selectedBayDetail.activeTask && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tId = selectedBayDetail.activeTask!.taskId
+                      setSelectedBayDetail(null)
+                      openRuntimeNoteModal({ targetType: "vehicle", taskId: tId })
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Truck className="h-3.5 w-3.5" />
+                    <span>Add Vehicle Note</span>
+                  </button>
+                )}
+                {selectedBayDetail.isIdleOver10Min && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const b = selectedBayDetail
+                      setSelectedBayDetail(null)
+                      openInactivityScreen(b)
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    <span>Log Inactivity ({selectedBayDetail.idleMinutes}m)</span>
+                  </button>
+                )}
+              </div>
+
+              {selectedBayDetail.tasks.length === 0 ? (
+                <div className="py-8 text-center text-xs text-gray-400 border border-dashed border-gray-200 rounded-xl">
+                  No tasks scheduled on this bay for {date}.
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+                  {selectedBayDetail.tasks.map((t) => (
+                    <Link
+                      key={t.taskId}
+                      href={`/simple-task-detail/${t.taskId}`}
+                      className="p-3 flex items-center justify-between gap-2 hover:bg-gray-50 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-extrabold text-gray-900 truncate flex items-center gap-1">
+                          <span>{t.vehicleNo}</span>
+                          <ExternalLink className="h-3 w-3 text-gray-400" />
+                        </p>
+                        <p className="text-[11px] text-gray-500 truncate">
+                          SV: {t.supervisorName} · DO: {t.doNumbers.join(", ") || "—"} · {t.completedProducts}/{t.totalProducts} products
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px] font-bold uppercase flex-shrink-0">
+                        {t.status}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

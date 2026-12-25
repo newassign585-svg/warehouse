@@ -121,6 +121,7 @@ export async function GET(req: NextRequest) {
         .select(`
           id, loading_date, status, task_type, bay_number, description,
           started_at, completed_at, held_at, hold_reason, created_at,
+          invoice_signed, handover_pending, source_task_id,
           supervisor_id,
           users:users!loading_tasks_supervisor_id_fkey ( id, name ),
           do_master ( do_number, physical_do_number, vehicle_no ),
@@ -191,8 +192,20 @@ export async function GET(req: NextRequest) {
     }> = []
 
     const taskMap = new Map<number, Record<string, unknown>>()
+    const unloadedBySourceTaskId = new Map<number, number>()
     for (const t of (tasks ?? []) as unknown as Array<Record<string, unknown>>) {
       taskMap.set(Number(t.id), t)
+      if (t.task_type === "unloading" && t.source_task_id && t.status === "completed") {
+        const srcId = Number(t.source_task_id)
+        const prods = (t.loading_task_products as Array<Record<string, unknown>> | null) ?? []
+        let uTon = 0
+        for (const p of prods) {
+          const prod = normalizeOne(p.product as { unit_weight?: number | null } | null)
+          const qty = Number(p.actual_quantity ?? p.planned_quantity) || 0
+          uTon += (qty * (Number(prod?.unit_weight) || 0)) / 1000
+        }
+        unloadedBySourceTaskId.set(srcId, (unloadedBySourceTaskId.get(srcId) ?? 0) + uTon)
+      }
     }
 
     for (const ev of filteredInchargeEvents) {
@@ -264,6 +277,7 @@ export async function GET(req: NextRequest) {
           doNumbers: string[]
           status: string
           taskType: string
+          handoverPending: boolean
           supervisorName: string
           startedAt: string | null
           completedAt: string | null
@@ -316,14 +330,32 @@ export async function GET(req: NextRequest) {
       supervisorName: string
     }> = []
 
+    const overviewDos = new Set<string>()
+    const overviewVehicles = new Set<string>()
+    let overviewCompleted = 0
+    let overviewPending = 0
+    let overviewCurrentlyLoading = 0
+    let overviewCurrentlyUnloading = 0
+    let loadedYetToDispatchT = 0
+    let dispatchedT = 0
+
     for (const t of (tasks ?? []) as unknown as Array<Record<string, unknown>>) {
       const taskId = Number(t.id)
       const bayNumber = normalizeBayNumber(t.bay_number as string | null)
       const { vehicleNo, doNumbers } = getTaskVehicleAndDos(t)
       const sv = normalizeOne(t.users as { id?: number; name?: string | null } | null)
       const supervisorName = sv?.name ?? "Unassigned"
-      const status = String(t.status ?? "pending")
+      const status = String(t.status ?? "planned")
       const taskType = t.task_type === "unloading" ? "unloading" : "loading"
+
+      for (const dn of doNumbers) overviewDos.add(dn)
+      if (vehicleNo && !vehicleNo.startsWith("Task #")) overviewVehicles.add(vehicleNo.replace(/\s+/g, "").toUpperCase())
+      if (status === "completed") overviewCompleted += 1
+      else if (status === "planned" || status === "pending") overviewPending += 1
+      else if (status === "in_progress") {
+        if (taskType === "unloading") overviewCurrentlyUnloading += 1
+        else overviewCurrentlyLoading += 1
+      }
 
       vehicles.push({
         taskId,
@@ -371,6 +403,7 @@ export async function GET(req: NextRequest) {
         elapsedMin: number
       } | null = null
       let completedProducts = 0
+      let taskActualT = 0
 
       for (const p of products) {
         const pid = Number(p.id)
@@ -379,6 +412,7 @@ export async function GET(req: NextRequest) {
         )
         const qty = Number(p.actual_quantity ?? p.planned_quantity) || 0
         const weightKg = qty * (Number(prod?.unit_weight) || 0)
+        taskActualT += weightKg / 1000
         const etcMin =
           p.etc_minutes !== null && p.etc_minutes !== undefined && Number(p.etc_minutes) > 0
             ? Number(p.etc_minutes)
@@ -439,6 +473,16 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      if (taskType === "loading" && status === "completed") {
+        const linkedUnloadT = unloadedBySourceTaskId.get(taskId) ?? 0
+        const netT = Math.max(0, taskActualT - linkedUnloadT)
+        if (t.invoice_signed) {
+          dispatchedT += netT
+        } else {
+          loadedYetToDispatchT += netT
+        }
+      }
+
       if (bayNumber && bayBuckets.has(bayNumber)) {
         const bucket = bayBuckets.get(bayNumber)!
         bucket.tasks.push({
@@ -447,6 +491,7 @@ export async function GET(req: NextRequest) {
           doNumbers,
           status,
           taskType,
+          handoverPending: Boolean(t.handover_pending),
           supervisorName,
           startedAt: (t.started_at as string | null) ?? null,
           completedAt: (t.completed_at as string | null) ?? null,
@@ -508,9 +553,24 @@ export async function GET(req: NextRequest) {
       }
     })
 
+    const activeBaysCount = bays.filter((b) => b.activeTask !== null).length
+    const totalTasksCount = (tasks ?? []).length
+
     return NextResponse.json({
       date: dateParam,
       today: todayStr,
+      overview: {
+        dosCreated: overviewDos.size > 0 ? overviewDos.size : totalTasksCount,
+        trucksAssigned: overviewVehicles.size,
+        completedCount: overviewCompleted,
+        pendingCount: overviewPending,
+        currentlyLoading: overviewCurrentlyLoading,
+        currentlyUnloading: overviewCurrentlyUnloading,
+        loadedYetToDispatchT: Math.round(loadedYetToDispatchT * 100) / 100,
+        dispatchedT: Math.round(dispatchedT * 100) / 100,
+        activeBaysCount,
+        totalBaysCount: 12,
+      },
       bays,
       delayItems,
       vehicles,

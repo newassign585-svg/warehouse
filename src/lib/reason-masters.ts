@@ -75,14 +75,11 @@ export const INCHARGE_DELAY_REASON_CATEGORIES: readonly DelayCategorySpec[] =
   )
 
 export const BAY_IDLE_REASONS = [
-  "No Truck Assigned",
-  "Truck Positioning Delay",
-  "Dock Maintenance",
-  "BOPT / Reach Truck Unavailable",
-  "Manpower / Loader Shortage",
-  "Material Pending",
-  "Shift Changeover",
-  "Supervisor Unavailable",
+  "No Vehicle Available",
+  "Bay Cleaning / Housekeeping",
+  "Equipment Issue (BOPT / Forklift)",
+  "Material Unavailability",
+  "Shift Change / Handover",
   "Other",
 ] as const
 
