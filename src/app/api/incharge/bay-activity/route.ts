@@ -133,6 +133,15 @@ export async function GET(req: NextRequest) {
           ),
           loading_task_product_runs (
             id, loading_task_product_id, status, started_at, ended_at, quantity_loaded
+          ),
+          loading_task_team_sessions (
+            id, loader_names, bopt_names, is_active
+          ),
+          loading_task_assignments (
+            loaders ( name )
+          ),
+          loading_task_bopt_assignments (
+            bopts ( name )
           )
         `)
         .eq("loading_date", dateParam)
@@ -279,6 +288,12 @@ export async function GET(req: NextRequest) {
           taskType: string
           handoverPending: boolean
           supervisorName: string
+          loaderNames: string[]
+          boptNames: string[]
+          loadedT: number
+          totalEtcMin: number
+          elapsedMin: number
+          delayMin: number
           startedAt: string | null
           completedAt: string | null
           heldAt: string | null
@@ -413,6 +428,9 @@ export async function GET(req: NextRequest) {
       } | null = null
       let completedProducts = 0
       let taskActualT = 0
+      let taskLoadedSoFarT = 0
+      let taskTotalEtcMin = 0
+      let taskRunningMin = 0
 
       for (const p of products) {
         const pid = Number(p.id)
@@ -422,10 +440,17 @@ export async function GET(req: NextRequest) {
         const qty = Number(p.actual_quantity ?? p.planned_quantity) || 0
         const weightKg = qty * (Number(prod?.unit_weight) || 0)
         taskActualT += weightKg / 1000
+        const unitWt = Number(prod?.unit_weight) || 0
+        if (p.status === "completed" || p.completed_at) {
+          taskLoadedSoFarT += ((Number(p.actual_quantity ?? p.planned_quantity) || 0) * unitWt) / 1000
+        } else if (Number(p.actual_quantity) > 0) {
+          taskLoadedSoFarT += (Number(p.actual_quantity) * unitWt) / 1000
+        }
         const etcMin =
           p.etc_minutes !== null && p.etc_minutes !== undefined && Number(p.etc_minutes) > 0
             ? Number(p.etc_minutes)
             : (computeProductEtcMinutes(prod?.unit, weightKg) ?? 0)
+        taskTotalEtcMin += etcMin
 
         if (p.status === "completed" || p.completed_at) {
           completedProducts += 1
@@ -453,6 +478,11 @@ export async function GET(req: NextRequest) {
           if (!Number.isNaN(ps) && !Number.isNaN(pe) && pe > ps) {
             actualMin = (pe - ps) / 60000
           }
+        }
+        if (isActiveProd && currentProduct) {
+          taskRunningMin += currentProduct.elapsedMin
+        } else {
+          taskRunningMin += actualMin
         }
         const delayReason = typeof p.delay_reason === "string" && p.delay_reason.trim() ? p.delay_reason.trim() : null
         const excessMin = etcMin > 0 && actualMin > etcMin + ETC_GRACE_MINUTES ? actualMin - etcMin : 0
@@ -493,6 +523,50 @@ export async function GET(req: NextRequest) {
       }
 
       if (bayNumber && bayBuckets.has(bayNumber)) {
+        const teamSessions = (t.loading_task_team_sessions as Array<{
+          id: number
+          loader_names?: string[] | null
+          bopt_names?: string[] | null
+          is_active?: boolean | null
+        }> | null) ?? []
+        const activeSess =
+          teamSessions.find((s) => s.is_active) ??
+          teamSessions.slice().sort((a, b) => b.id - a.id)[0] ??
+          null
+        const fallbackLoaders = (
+          (t.loading_task_assignments as Array<{ loaders?: { name?: string | null } | Array<{ name?: string | null }> | null }> | null) ?? []
+        )
+          .map((a) => normalizeOne(a.loaders)?.name)
+          .filter((n): n is string => Boolean(n && n.trim()))
+        const fallbackBopts = (
+          (t.loading_task_bopt_assignments as Array<{ bopts?: { name?: string | null } | Array<{ name?: string | null }> | null }> | null) ?? []
+        )
+          .map((a) => normalizeOne(a.bopts)?.name)
+          .filter((n): n is string => Boolean(n && n.trim()))
+
+        const loaderNames =
+          activeSess?.loader_names && activeSess.loader_names.length > 0
+            ? activeSess.loader_names
+            : fallbackLoaders
+        const boptNames =
+          activeSess?.bopt_names && activeSess.bopt_names.length > 0
+            ? activeSess.bopt_names
+            : fallbackBopts
+
+        const wallElapsedMin =
+          !Number.isNaN(startMs)
+            ? Math.max(0, ((status === "completed" && !Number.isNaN(compMs) ? compMs : nowMs) - startMs) / 60000)
+            : 0
+        const effectiveElapsedMin = taskRunningMin > 0 ? taskRunningMin : wallElapsedMin
+        const curDelay =
+          currentProduct && currentProduct.etcMin > 0 && currentProduct.elapsedMin > currentProduct.etcMin
+            ? currentProduct.elapsedMin - currentProduct.etcMin
+            : 0
+        const taskDelay =
+          taskTotalEtcMin > 0 && effectiveElapsedMin > taskTotalEtcMin
+            ? effectiveElapsedMin - taskTotalEtcMin
+            : 0
+
         const bucket = bayBuckets.get(bayNumber)!
         bucket.tasks.push({
           taskId,
@@ -502,6 +576,12 @@ export async function GET(req: NextRequest) {
           taskType,
           handoverPending: Boolean(t.handover_pending),
           supervisorName,
+          loaderNames,
+          boptNames,
+          loadedT: Math.round(taskLoadedSoFarT * 100) / 100,
+          totalEtcMin: Math.round(taskTotalEtcMin),
+          elapsedMin: Math.round(effectiveElapsedMin),
+          delayMin: Math.round(Math.max(curDelay, taskDelay)),
           startedAt: (t.started_at as string | null) ?? null,
           completedAt: (t.completed_at as string | null) ?? null,
           heldAt: (t.held_at as string | null) ?? null,
