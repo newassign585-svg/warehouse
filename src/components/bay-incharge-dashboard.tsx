@@ -28,6 +28,10 @@ import {
   Info,
   BarChart3,
   ExternalLink,
+  Search,
+  Users,
+  Weight,
+  Filter,
 } from "lucide-react"
 import Sidebar from "@/components/sidebar"
 import {
@@ -50,6 +54,12 @@ interface BayTaskSummary {
   taskType: string
   handoverPending?: boolean
   supervisorName: string
+  loaderNames?: string[]
+  boptNames?: string[]
+  loadedT?: number
+  totalEtcMin?: number
+  elapsedMin?: number
+  delayMin?: number
   startedAt: string | null
   completedAt: string | null
   heldAt: string | null
@@ -153,6 +163,13 @@ function formatTimeIST(iso: string | null | undefined): string {
   })
 }
 
+function formatClockHm(mins: number): string {
+  const m = Math.max(0, Math.round(mins))
+  const h = Math.floor(m / 60)
+  const rem = m % 60
+  return `${String(h).padStart(2, "0")}h ${String(rem).padStart(2, "0")}m`
+}
+
 function formatDateLabel(dateStr: string, todayStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number)
   const dt = new Date(y, (m || 1) - 1, d || 1)
@@ -167,6 +184,9 @@ export default function BayInchargeDashboard() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard")
   const [approvalSubTab, setApprovalSubTab] = useState<ApprovalSubTab>("delays")
+  const [baySearchOpen, setBaySearchOpen] = useState<boolean>(false)
+  const [baySearchQuery, setBaySearchQuery] = useState<string>("")
+  const [bayFilterMode, setBayFilterMode] = useState<"all" | "active" | "inactive" | "idle">("all")
 
   const [overview, setOverview] = useState<OverviewMetrics>({
     dosCreated: 0,
@@ -263,6 +283,21 @@ export default function BayInchargeDashboard() {
     () => INCHARGE_DELAY_REASON_CATEGORIES.find((c) => c.label === selectedCategory) ?? null,
     [selectedCategory],
   )
+
+  const filteredBays = useMemo(() => {
+    const q = baySearchQuery.trim().toLowerCase()
+    return bays.filter((bay) => {
+      if (bayFilterMode === "active" && !bay.activeTask) return false
+      if (bayFilterMode === "inactive" && bay.activeTask) return false
+      if (bayFilterMode === "idle" && !bay.isIdleOver10Min) return false
+      if (!q) return true
+      const bayLabel = `bay ${bay.bayNumber.padStart(2, "0")}`.toLowerCase()
+      const veh = (bay.activeTask?.vehicleNo ?? "").toLowerCase()
+      const sv = (bay.activeTask?.supervisorName ?? "").toLowerCase()
+      const prod = (bay.activeTask?.currentProduct?.name ?? "").toLowerCase()
+      return bayLabel.includes(q) || veh.includes(q) || sv.includes(q) || prod.includes(q)
+    })
+  }, [bays, bayFilterMode, baySearchQuery])
 
   const handleQuickApprove = async (item: DelayReviewItem) => {
     setSaving(true)
@@ -807,22 +842,58 @@ export default function BayInchargeDashboard() {
           {/* SCREEN 2: BAYS TAB */}
           {activeTab === "bays" && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-extrabold text-gray-900">
-                  Bay Status ({bays.length})
+                  Bay Status ({filteredBays.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => openRuntimeNoteModal({ targetType: "bay", bayNumber: "1" })}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-lg"
-                >
-                  <MessageSquarePlus className="h-3.5 w-3.5" />
-                  <span>Add Bay Note</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBaySearchOpen((p) => !p)
+                      if (baySearchOpen) setBaySearchQuery("")
+                    }}
+                    className={`p-1.5 rounded-lg border ${
+                      baySearchOpen
+                        ? "bg-purple-50 border-purple-300 text-purple-700"
+                        : "bg-white border-gray-200 text-gray-600"
+                    }`}
+                    aria-label="Search bays"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-700">
+                    <Filter className="h-3 w-3 text-gray-500" />
+                    <select
+                      value={bayFilterMode}
+                      onChange={(e) => setBayFilterMode(e.target.value as "all" | "active" | "inactive" | "idle")}
+                      className="bg-transparent outline-none text-xs font-bold text-gray-800"
+                    >
+                      <option value="all">All Bays</option>
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                      <option value="idle">Idle &gt; 10m</option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {bays.map((bay) => {
+              {baySearchOpen && (
+                <div className="bg-white border border-purple-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <Search className="h-3.5 w-3.5 text-gray-400" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={baySearchQuery}
+                    onChange={(e) => setBaySearchQuery(e.target.value)}
+                    placeholder="Search bay, vehicle no, supervisor, or product..."
+                    className="w-full text-xs outline-none bg-transparent text-gray-800"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                {filteredBays.map((bay) => {
                   const active = bay.activeTask
                   const isHandover = active?.handoverPending || active?.status === "held"
                   const isUnload = active?.taskType === "unloading"
@@ -832,15 +903,13 @@ export default function BayInchargeDashboard() {
                       ? Math.round((active.completedProducts / active.totalProducts) * 100)
                       : 0
 
-                  const borderClass = isActiveLoading
-                    ? "border-emerald-300"
+                  const cardBgBorder = isActiveLoading
+                    ? "bg-emerald-50/40 border-emerald-200"
                     : isUnload
-                      ? "border-fuchsia-300"
+                      ? "bg-fuchsia-50/40 border-fuchsia-200"
                       : isHandover
-                        ? "border-purple-200"
-                        : bay.needsIdleReason
-                          ? "border-amber-300"
-                          : "border-gray-200"
+                        ? "bg-purple-50/40 border-purple-200"
+                        : "bg-white border-gray-200"
 
                   const pillLabel = !active
                     ? "Inactive"
@@ -851,12 +920,18 @@ export default function BayInchargeDashboard() {
                         : "Loading"
 
                   const pillClass = !active
-                    ? "bg-gray-400 text-white"
+                    ? "bg-gray-500 text-white"
                     : isHandover
                       ? "bg-purple-600 text-white"
                       : isUnload
                         ? "bg-fuchsia-600 text-white"
                         : "bg-emerald-600 text-white"
+
+                  const pctColor = isUnload
+                    ? "text-fuchsia-700"
+                    : isHandover
+                      ? "text-purple-700"
+                      : "text-emerald-700"
 
                   const barClass = isUnload
                     ? "bg-fuchsia-600"
@@ -864,72 +939,144 @@ export default function BayInchargeDashboard() {
                       ? "bg-purple-600"
                       : "bg-emerald-600"
 
+                  const loadersText =
+                    active?.loaderNames && active.loaderNames.length > 0
+                      ? active.loaderNames.join(", ")
+                      : "—"
+                  const boptText =
+                    active?.boptNames && active.boptNames.length > 0
+                      ? active.boptNames.join(", ")
+                      : "—"
+                  const delayMin = active?.delayMin ?? 0
+                  const etcMin = active?.totalEtcMin ?? 0
+                  const elapsedMin = active?.elapsedMin ?? 0
+
                   return (
                     <button
                       key={bay.bayNumber}
                       type="button"
                       onClick={() => setSelectedBayDetail(bay)}
-                      className={`w-full text-left bg-white border ${borderClass} rounded-2xl p-3.5 shadow-sm hover:shadow transition-all flex items-center justify-between gap-3`}
+                      className={`w-full text-left border ${cardBgBorder} rounded-2xl p-3 shadow-sm hover:shadow transition-all flex items-stretch gap-3`}
                     >
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-extrabold text-gray-900">
-                            BAY {bay.bayNumber.padStart(2, "0")}
+                      {/* Left Column: Bay No + Status + Idle badge */}
+                      <div className="w-[74px] flex-shrink-0 flex flex-col items-start justify-center gap-1 pr-2 border-r border-gray-200/70">
+                        <span className="text-sm font-black text-gray-900 leading-none">
+                          BAY {bay.bayNumber.padStart(2, "0")}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pillClass}`}>
+                          {pillLabel}
+                        </span>
+                        {!active && bay.idleMinutes > 10 && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            <Clock className="h-2.5 w-2.5" />
+                            Idle {bay.idleMinutes}m
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pillClass}`}>
-                            {pillLabel}
-                          </span>
-                          {bay.needsIdleReason && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                              Idle {bay.idleMinutes}m
-                            </span>
-                          )}
-                        </div>
+                        )}
+                      </div>
 
-                        {active ? (
-                          <div className="flex items-center gap-2 text-xs">
-                            <Truck
-                              className={`h-4 w-4 flex-shrink-0 ${
-                                isUnload
-                                  ? "text-fuchsia-600"
-                                  : isHandover
-                                    ? "text-purple-600"
-                                    : "text-emerald-600"
-                              }`}
-                            />
-                            <div className="min-w-0">
-                              <p className="font-extrabold text-gray-900 truncate">{active.vehicleNo}</p>
-                              <p className="text-[11px] text-gray-500 truncate">
-                                {active.currentProduct?.name || active.supervisorName} | {active.completedProducts}/{active.totalProducts}
-                              </p>
+                      {/* Right Content */}
+                      {active ? (
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          {/* Row 1: Truck No + Completion % + Bar + Chevron */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Truck
+                                className={`h-4 w-4 flex-shrink-0 ${
+                                  isUnload
+                                    ? "text-fuchsia-600"
+                                    : isHandover
+                                      ? "text-purple-600"
+                                      : "text-emerald-600"
+                                }`}
+                              />
+                              <span className="text-sm font-extrabold text-gray-900 truncate">
+                                {active.vehicleNo}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <span className={`text-sm font-black tabular-nums ${pctColor}`}>
+                                {pct}%
+                              </span>
+                              <div className="w-12 h-2 bg-gray-200/80 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${barClass}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <ChevronRight className="h-4 w-4 text-gray-400" />
                             </div>
                           </div>
-                        ) : (
-                          <div className="flex items-center gap-2 text-xs text-gray-400">
+
+                          {/* Row 2: Current Product */}
+                          <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex-shrink-0 ${
+                                isHandover
+                                  ? "bg-purple-100 text-purple-800"
+                                  : isUnload
+                                    ? "bg-fuchsia-100 text-fuchsia-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              Current:
+                            </span>
+                            <span className="font-bold text-gray-800 truncate">
+                              {active.currentProduct?.name || active.doNumbers.join(", ") || "Pending start"}{" "}
+                              ({active.completedProducts}/{active.totalProducts})
+                            </span>
+                          </div>
+
+                          {/* Row 3: Supervisor, Loaders, BOPT */}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-600">
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <User className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              Sup: <strong className="text-gray-800">{active.supervisorName}</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <Users className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              Ldr: <strong className="text-gray-800">{loadersText}</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1 truncate">
+                              BOPT: <strong className="text-gray-800">{boptText}</strong>
+                            </span>
+                          </div>
+
+                          {/* Row 4: Loaded T, ETC, Elapsed, Delay */}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-gray-600 pt-0.5">
+                            <span className="inline-flex items-center gap-1">
+                              <Weight className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              Loaded: <strong className="text-gray-900">{(active.loadedT ?? 0).toFixed(2)} T</strong>
+                            </span>
+                            {etcMin > 0 && (
+                              <span>
+                                ETC: <strong className="text-gray-900">{etcMin}m</strong>
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              Elapsed: <strong className="text-gray-900">{formatClockHm(elapsedMin)}</strong>
+                            </span>
+                            {delayMin > 0 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-rose-700 text-[10px] font-extrabold">
+                                <Clock className="h-2.5 w-2.5" />
+                                Delay: {delayMin}m
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="min-w-0 flex-1 flex items-center justify-between gap-2 text-xs text-gray-400">
+                          <div className="flex items-center gap-2 min-w-0">
                             <Truck className="h-4 w-4 flex-shrink-0" />
-                            <span>
+                            <span className="truncate">
                               {bay.latestIdleLog
                                 ? `Idle: ${bay.latestIdleLog.detail}`
                                 : "No vehicle at bay"}
                             </span>
                           </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {active && (
-                          <div className="w-16 text-right space-y-1">
-                            <p className="text-xs font-extrabold text-gray-900 tabular-nums">{pct}%</p>
-                            <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${barClass}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-                        <ChevronRight className="h-4 w-4 text-gray-400" />
-                      </div>
+                          <ChevronRight className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                        </div>
+                      )}
                     </button>
                   )
                 })}
