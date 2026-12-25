@@ -330,8 +330,8 @@ export async function GET(req: NextRequest) {
       supervisorName: string
     }> = []
 
-    const overviewDos = new Set<string>()
-    const overviewVehicles = new Set<string>()
+    let overviewDosTotal = 0
+    const overviewAssignedVehicles = new Set<string>()
     let overviewCompleted = 0
     let overviewPending = 0
     let overviewCurrentlyLoading = 0
@@ -348,13 +348,22 @@ export async function GET(req: NextRequest) {
       const status = String(t.status ?? "planned")
       const taskType = t.task_type === "unloading" ? "unloading" : "loading"
 
-      for (const dn of doNumbers) overviewDos.add(dn)
-      if (vehicleNo && !vehicleNo.startsWith("Task #")) overviewVehicles.add(vehicleNo.replace(/\s+/g, "").toUpperCase())
-      if (status === "completed") overviewCompleted += 1
-      else if (status === "planned" || status === "pending") overviewPending += 1
-      else if (status === "in_progress") {
-        if (taskType === "unloading") overviewCurrentlyUnloading += 1
-        else overviewCurrentlyLoading += 1
+      const taskDoCount = Math.max(1, doNumbers.length)
+      overviewDosTotal += taskDoCount
+
+      const isTruckAssigned = t.supervisor_id != null || Boolean(bayNumber) || status !== "planned"
+      if (isTruckAssigned && vehicleNo && !vehicleNo.startsWith("Task #")) {
+        overviewAssignedVehicles.add(vehicleNo.replace(/\s+/g, "").toUpperCase())
+      }
+
+      if (status === "completed") {
+        overviewCompleted += taskDoCount
+      } else if (status === "in_progress") {
+        if (taskType === "unloading") overviewCurrentlyUnloading += taskDoCount
+        else overviewCurrentlyLoading += taskDoCount
+      } else {
+        // planned, pending, on_hold
+        overviewPending += taskDoCount
       }
 
       vehicles.push({
@@ -554,14 +563,13 @@ export async function GET(req: NextRequest) {
     })
 
     const activeBaysCount = bays.filter((b) => b.activeTask !== null).length
-    const totalTasksCount = (tasks ?? []).length
 
     return NextResponse.json({
       date: dateParam,
       today: todayStr,
       overview: {
-        dosCreated: overviewDos.size > 0 ? overviewDos.size : totalTasksCount,
-        trucksAssigned: overviewVehicles.size,
+        dosCreated: overviewDosTotal,
+        trucksAssigned: overviewAssignedVehicles.size,
         completedCount: overviewCompleted,
         pendingCount: overviewPending,
         currentlyLoading: overviewCurrentlyLoading,
