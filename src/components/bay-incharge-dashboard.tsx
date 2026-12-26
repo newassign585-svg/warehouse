@@ -622,14 +622,23 @@ export default function BayInchargeDashboard() {
               {/* Remarks */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-gray-900 block">
-                  Remarks <span className="font-normal text-gray-500">(Optional)</span>
+                  Remarks{" "}
+                  {idleReason === "Other - Please Specify" ? (
+                    <span className="text-rose-600">*</span>
+                  ) : (
+                    <span className="font-normal text-gray-500">(Optional)</span>
+                  )}
                 </label>
                 <textarea
                   rows={4}
                   maxLength={200}
                   value={idleRemarks}
                   onChange={(e) => setIdleRemarks(e.target.value)}
-                  placeholder="Enter additional details..."
+                  placeholder={
+                    idleReason === "Other - Please Specify"
+                      ? "Please specify the inactivity reason..."
+                      : "Enter additional details..."
+                  }
                   className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-purple-500"
                 />
                 <p className="text-right text-[11px] text-gray-400">{idleRemarks.length} / 200</p>
@@ -647,7 +656,7 @@ export default function BayInchargeDashboard() {
               </button>
               <button
                 type="button"
-                disabled={saving || !idleReason}
+                disabled={saving || !idleReason || (idleReason === "Other - Please Specify" && !idleRemarks.trim())}
                 onClick={handleSubmitInactivity}
                 className="py-3 rounded-xl bg-gradient-to-r from-purple-700 to-violet-600 hover:from-purple-800 hover:to-violet-700 disabled:opacity-50 text-white font-bold text-sm shadow-sm"
               >

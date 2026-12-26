@@ -75,12 +75,16 @@ export const INCHARGE_DELAY_REASON_CATEGORIES: readonly DelayCategorySpec[] =
   )
 
 export const BAY_IDLE_REASONS = [
-  "No Vehicle Available",
-  "Bay Cleaning / Housekeeping",
-  "Equipment Issue (BOPT / Forklift)",
-  "Material Unavailability",
-  "Shift Change / Handover",
-  "Other",
+  "Truck Unavailable",
+  "Parking Full",
+  "Weighbridge Issue",
+  "Security Shortage",
+  "DMC Officer Unavailable",
+  "Bay Cleaning",
+  "Loader Shortage",
+  "Supervisor Shortage",
+  "Low Indent",
+  "Other - Please Specify",
 ] as const
 
 export const UNLOAD_REASONS = [
