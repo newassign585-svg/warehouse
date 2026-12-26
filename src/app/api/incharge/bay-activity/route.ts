@@ -346,11 +346,10 @@ export async function GET(req: NextRequest) {
     }> = []
 
     let overviewDosTotal = 0
-    const overviewAssignedVehicles = new Set<string>()
-    let overviewCompleted = 0
-    let overviewPending = 0
-    let overviewCurrentlyLoading = 0
-    let overviewCurrentlyUnloading = 0
+    const vehicleStateMap = new Map<
+      string,
+      { hasInProgressLoad: boolean; hasInProgressUnload: boolean; hasCompleted: boolean; hasPendingOrHold: boolean }
+    >()
     let loadedYetToDispatchT = 0
     let dispatchedT = 0
 
@@ -366,20 +365,25 @@ export async function GET(req: NextRequest) {
       const taskDoCount = Math.max(1, doNumbers.length)
       overviewDosTotal += taskDoCount
 
-      const isTruckAssigned = t.supervisor_id != null || Boolean(bayNumber) || status !== "planned"
-      if (isTruckAssigned && vehicleNo && !vehicleNo.startsWith("Task #")) {
-        overviewAssignedVehicles.add(vehicleNo.replace(/\s+/g, "").toUpperCase())
+      const vehKey =
+        vehicleNo && !vehicleNo.startsWith("Task #")
+          ? vehicleNo.replace(/\s+/g, "").toUpperCase()
+          : `TASK-${taskId}`
+      const vState = vehicleStateMap.get(vehKey) ?? {
+        hasInProgressLoad: false,
+        hasInProgressUnload: false,
+        hasCompleted: false,
+        hasPendingOrHold: false,
       }
-
-      if (status === "completed") {
-        overviewCompleted += taskDoCount
-      } else if (status === "in_progress") {
-        if (taskType === "unloading") overviewCurrentlyUnloading += taskDoCount
-        else overviewCurrentlyLoading += taskDoCount
+      if (status === "in_progress") {
+        if (taskType === "unloading") vState.hasInProgressUnload = true
+        else vState.hasInProgressLoad = true
+      } else if (status === "completed") {
+        vState.hasCompleted = true
       } else {
-        // planned, pending, on_hold
-        overviewPending += taskDoCount
+        vState.hasPendingOrHold = true
       }
+      vehicleStateMap.set(vehKey, vState)
 
       vehicles.push({
         taskId,
@@ -642,6 +646,17 @@ export async function GET(req: NextRequest) {
       }
     })
 
+    let overviewCompleted = 0
+    let overviewPending = 0
+    let overviewCurrentlyLoading = 0
+    let overviewCurrentlyUnloading = 0
+    for (const v of vehicleStateMap.values()) {
+      if (v.hasInProgressLoad) overviewCurrentlyLoading += 1
+      else if (v.hasInProgressUnload) overviewCurrentlyUnloading += 1
+      else if (v.hasCompleted && !v.hasPendingOrHold) overviewCompleted += 1
+      else overviewPending += 1
+    }
+
     const activeBaysCount = bays.filter((b) => b.activeTask !== null).length
 
     return NextResponse.json({
@@ -649,7 +664,8 @@ export async function GET(req: NextRequest) {
       today: todayStr,
       overview: {
         dosCreated: overviewDosTotal,
-        trucksAssigned: overviewAssignedVehicles.size,
+        trucksAssigned: vehicleStateMap.size,
+        totalTrucks: vehicleStateMap.size,
         completedCount: overviewCompleted,
         pendingCount: overviewPending,
         currentlyLoading: overviewCurrentlyLoading,

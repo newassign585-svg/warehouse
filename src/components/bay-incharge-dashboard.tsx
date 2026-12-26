@@ -136,6 +136,7 @@ interface VehicleOption {
 
 interface OverviewMetrics {
   dosCreated: number
+  totalTrucks?: number
   trucksAssigned: number
   completedCount: number
   pendingCount: number
@@ -844,8 +845,10 @@ export default function BayInchargeDashboard() {
                     <Truck className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xl font-black text-gray-900 leading-none">{overview.trucksAssigned}</p>
-                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Trucks Assigned</p>
+                    <p className="text-xl font-black text-gray-900 leading-none">
+                      {overview.totalTrucks ?? overview.trucksAssigned}
+                    </p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Total Trucks</p>
                   </div>
                 </div>
 
