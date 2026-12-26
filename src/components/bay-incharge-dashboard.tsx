@@ -858,7 +858,7 @@ export default function BayInchargeDashboard() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xl font-black text-gray-900 leading-none">{overview.completedCount}</p>
-                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Completed</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Completed Trucks</p>
                   </div>
                 </div>
 
@@ -868,7 +868,7 @@ export default function BayInchargeDashboard() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xl font-black text-gray-900 leading-none">{overview.pendingCount}</p>
-                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Pending</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 truncate">Pending Trucks</p>
                   </div>
                 </div>
 
@@ -878,7 +878,7 @@ export default function BayInchargeDashboard() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xl font-black text-gray-900 leading-none">{overview.currentlyLoading}</p>
-                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Currently Loading</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Loading Trucks</p>
                   </div>
                 </div>
 
@@ -888,7 +888,7 @@ export default function BayInchargeDashboard() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xl font-black text-gray-900 leading-none">{overview.currentlyUnloading}</p>
-                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Currently Unloading</p>
+                    <p className="text-[11px] font-medium text-gray-500 mt-1 leading-tight">Unloading Trucks</p>
                   </div>
                 </div>
               </div>
