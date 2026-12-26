@@ -4,7 +4,7 @@ import { useEffect, useState, Suspense } from "react"
 import Image from "next/image"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
-import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText, Pencil, Trash2, AlertTriangle } from "lucide-react"
+import { ArrowLeft, Truck, MapPin, Clock, Timer, Package, Users, HardHat, CheckCircle, Loader2, LayoutDashboard, ClipboardList, TrendingUp, FileText, Pencil, Trash2, AlertTriangle, ChevronDown, ChevronUp, Calendar } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Sidebar from "@/components/sidebar"
 import LoadingSupervisorNav from "@/components/loading-supervisor-nav"
@@ -68,6 +68,8 @@ interface Product {
   unloadedQty?: number
   netQty?: number
   doNumber?: string | null
+  itemStatus?: string | null
+  plannedQty?: number
   startedAt?: string | null
   completedAt?: string | null
   etcMinutes?: number | null
@@ -166,9 +168,9 @@ function SimpleTaskDetailInner() {
   const searchParams = useSearchParams()
   const id = params?.id as string
   const supabase = createClientComponentClient<Database>()
-  const { user, isAdmin, isSpectator, isLoadingSupervisor, isDOSupervisor } = useUser()
+  const { user, isAdmin, isSpectator, isLoadingSupervisor, isDOSupervisor, isWareHouseIncharge } = useUser()
 
-  // back URL: preserve spectator state params (tab, date, shift) if present
+  // back URL: preserve spectator or incharge state params (tab, date, etc.) if present
   const spectatorParams = searchParams.toString()
   const [doBackHref, setDoBackHref] = useState("/dashboard?tab=dos")
   useEffect(() => {
@@ -183,13 +185,23 @@ function SimpleTaskDetailInner() {
     setDoBackHref(qs ? `/dashboard?${qs}` : "/dashboard")
   }, [isDOSupervisor])
 
-  const backHref = spectatorParams && !isLoadingSupervisor && !isDOSupervisor
-    ? `/spectator?${spectatorParams}`
-    : isDOSupervisor
-      ? doBackHref
-      : isLoadingSupervisor
-        ? "/dashboard?tab=completed"
-        : "/spectator"
+  const inchargeReturnHref = (() => {
+    const p = new URLSearchParams(searchParams.toString())
+    const fromPath = p.get("from") || "/dashboard"
+    p.delete("from")
+    const qs = p.toString()
+    return qs ? `${fromPath}?${qs}` : fromPath
+  })()
+
+  const backHref = isWareHouseIncharge
+    ? inchargeReturnHref
+    : spectatorParams && !isLoadingSupervisor && !isDOSupervisor
+      ? `/spectator?${spectatorParams}`
+      : isDOSupervisor
+        ? doBackHref
+        : isLoadingSupervisor
+          ? "/dashboard?tab=completed"
+          : "/spectator"
   // active nav tab (default to tasks since we're viewing a task)
   const activeTab = (searchParams.get('tab') ?? 'tasks') as string
 
@@ -200,6 +212,8 @@ function SimpleTaskDetailInner() {
   const [supervisorDbId, setSupervisorDbId] = useState<number | null>(null)
   const [deletingConfirm, setDeletingConfirm] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [productViewMode, setProductViewMode] = useState<"do" | "all">("do")
+  const [collapsedDos, setCollapsedDos] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (!id) return
@@ -492,6 +506,8 @@ function SimpleTaskDetailInner() {
                 unloadedQty: unlQty > 0 ? unlQty : undefined,
                 netQty: unlQty > 0 ? Math.max(0, qty - unlQty) : undefined,
                 doNumber: tpDoId ? doNumberById.get(tpDoId) ?? null : null,
+                itemStatus: (tp.status as string | null) ?? null,
+                plannedQty: Number(tp.planned_quantity) || qty,
                 startedAt: (tp.started_at as string | null) ?? null,
                 completedAt: (tp.completed_at as string | null) ?? null,
                 etcMinutes: tp.etc_minutes !== null && tp.etc_minutes !== undefined ? Number(tp.etc_minutes) : null,
@@ -849,7 +865,7 @@ function SimpleTaskDetailInner() {
                     </div>
                     <div className="bg-white/20 rounded-lg px-2.5 py-1.5 text-center flex-shrink-0">
                       <p className={`${accentText} text-[10px] font-medium flex items-center gap-0.5 justify-center whitespace-nowrap`}>
-                        <Timer className="h-3 w-3" /> Time Taken
+                        <Timer className="h-3 w-3" /> {displayTask.status === "completed" ? "Time Taken" : "Elapsed Time"}
                       </p>
                       <p className="text-white font-bold text-sm mt-0.5">{displayTask.timeTaken}</p>
                     </div>
@@ -932,27 +948,38 @@ function SimpleTaskDetailInner() {
                   )
                 })()}
 
-                {/* ── Date & Time ── */}
-                <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-2 flex items-center gap-1">
-                    <Clock className={`h-3 w-3 ${accent === "orange" ? "text-orange-500" : "text-purple-500"}`} />
-                    {label} Date &amp; Time <span className="text-[9px] font-bold text-gray-400">(IST)</span>
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="bg-gray-50 rounded-lg px-3 py-2">
-                      <p className="text-[10px] text-gray-400 font-medium mb-0.5">Start</p>
-                      <p className="text-xs font-semibold text-gray-800">{displayTask.startDate ? fmtDate(displayTask.startDate) : "—"}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{displayTask.startTime ? fmtTime(displayTask.startTime) : "—"}</p>
+                {/* ── Compact Date & Time Bar (Loading Date | Start Time | End Time) ── */}
+                <div className="bg-white border border-gray-200 rounded-xl px-3 py-2.5 grid grid-cols-3 divide-x divide-gray-100">
+                  <div className="pr-2 flex items-center gap-2 min-w-0">
+                    <Calendar className="h-3.5 w-3.5 text-purple-600 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-gray-400 font-medium leading-tight truncate">{label} Date</p>
+                      <p className="text-xs font-bold text-gray-900 truncate">
+                        {displayTask.startDate ? fmtDate(displayTask.startDate) : "—"}
+                      </p>
                     </div>
-                    <div className="bg-gray-50 rounded-lg px-3 py-2">
-                      <p className="text-[10px] text-gray-400 font-medium mb-0.5">End</p>
-                      <p className="text-xs font-semibold text-gray-800">{displayTask.endDate ? fmtDate(displayTask.endDate) : "—"}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{displayTask.endTime ? fmtTime(displayTask.endTime) : "—"}</p>
+                  </div>
+                  <div className="px-2 flex items-center gap-2 min-w-0">
+                    <Clock className="h-3.5 w-3.5 text-purple-600 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-gray-400 font-medium leading-tight truncate">Start Time</p>
+                      <p className="text-xs font-bold text-gray-900 truncate">
+                        {displayTask.startTime ? fmtTime(displayTask.startTime) : "—"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="pl-2 flex items-center gap-2 min-w-0">
+                    <Clock className="h-3.5 w-3.5 text-purple-600 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-gray-400 font-medium leading-tight truncate">End Time</p>
+                      <p className="text-xs font-bold text-gray-900 truncate">
+                        {displayTask.endTime ? fmtTime(displayTask.endTime) : "—"}
+                      </p>
                     </div>
                   </div>
                 </div>
 
-                {/* ── Products Table (fixed viewport width — zero horizontal scroll, Start & End IST columns) ── */}
+                {/* ── Products: DO-wise View vs All Products Toggle ── */}
                 {displayTask.products.length > 0 ? (() => {
                   const totalGrossQty = displayTask.products.reduce((s, p) => s + (Number(p.quantity) || 0), 0)
                   const totalUnloadedQty = displayTask.products.reduce((s, p) => s + (p.unloadedQty ?? 0), 0)
@@ -964,7 +991,218 @@ function SimpleTaskDetailInner() {
                   const netTableQty = Math.max(0, totalGrossQty - totalUnloadedQty)
                   const netTableWeightT = Math.max(0, displayTask.totalWeightTonnes - totalUnloadedWeightKg / 1000)
 
+                  const doGroupsMap = new Map<string, Product[]>()
+                  const fallbackDo = displayTask.doNumbers[0] || `Task #${id}`
+                  for (const p of displayTask.products) {
+                    const key = p.doNumber || fallbackDo
+                    const list = doGroupsMap.get(key) ?? []
+                    list.push(p)
+                    doGroupsMap.set(key, list)
+                  }
+                  const doGroups = Array.from(doGroupsMap.entries()).map(([doNum, items]) => {
+                    const totalT = items.reduce((s, p) => s + (p.total_weight || 0), 0) / 1000
+                    const loadedT =
+                      items.reduce((s, p) => {
+                        const isDone = p.itemStatus === "completed" || Boolean(p.completedAt)
+                        return s + (isDone ? p.total_weight || 0 : 0)
+                      }, 0) / 1000
+                    const completedCnt = items.filter(
+                      (p) => p.itemStatus === "completed" || Boolean(p.completedAt),
+                    ).length
+                    const pct = items.length > 0 ? Math.round((completedCnt / items.length) * 100) : 0
+                    return { doNum, items, totalT, loadedT, pct }
+                  })
+
+                  const renderStatusIcon = (p: Product) => {
+                    const isDone = p.itemStatus === "completed" || Boolean(p.completedAt)
+                    if (p.delayReason) {
+                      return <Clock className="h-3.5 w-3.5 text-amber-500 mx-auto" />
+                    }
+                    if (isDone) {
+                      return <CheckCircle className="h-3.5 w-3.5 text-emerald-600 mx-auto" />
+                    }
+                    if (p.itemStatus === "in_progress" || p.startedAt) {
+                      return <Clock className="h-3.5 w-3.5 text-purple-600 mx-auto" />
+                    }
+                    return <span className="inline-block h-2 w-2 rounded-full bg-gray-300" />
+                  }
+
                   return (
+                  <div className="space-y-2.5">
+                    {/* Segmented Switcher */}
+                    <div className="bg-white border border-gray-200 rounded-xl p-1 grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setProductViewMode("do")}
+                        className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-colors ${
+                          productViewMode === "do"
+                            ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                            : "text-gray-600 hover:bg-gray-50"
+                        }`}
+                      >
+                        DO-wise View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProductViewMode("all")}
+                        className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-colors ${
+                          productViewMode === "all"
+                            ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
+                            : "text-gray-600 hover:bg-gray-50"
+                        }`}
+                      >
+                        All Products ({displayTask.products.length})
+                      </button>
+                    </div>
+
+                    {productViewMode === "do" ? (
+                      <div className="space-y-2.5">
+                        {doGroups.map((grp) => {
+                          const isCollapsed = Boolean(collapsedDos[grp.doNum])
+                          return (
+                            <div
+                              key={grp.doNum}
+                              className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedDos((prev) => ({ ...prev, [grp.doNum]: !prev[grp.doNum] }))
+                                }
+                                className="w-full px-3.5 py-2.5 bg-purple-50/50 border-b border-gray-100 flex items-center justify-between gap-2 text-left"
+                              >
+                                <span className="text-xs sm:text-sm font-extrabold text-purple-800">
+                                  DO: {grp.doNum}
+                                </span>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="text-right">
+                                    <p className="text-[11px] font-bold text-gray-800 tabular-nums">
+                                      {grp.items.length} Product{grp.items.length !== 1 ? "s" : ""}{" "}
+                                      <span className="text-gray-300">|</span>{" "}
+                                      <span className="text-purple-700">{grp.pct}%</span>{" "}
+                                      <span className="text-[10px] font-semibold text-gray-500">
+                                        ({grp.loadedT.toFixed(2)} / {grp.totalT.toFixed(2)} T)
+                                      </span>
+                                    </p>
+                                    <div className="h-1.5 w-full bg-gray-200 rounded-full overflow-hidden mt-1">
+                                      <div
+                                        className="h-full rounded-full bg-gradient-to-r from-purple-700 to-violet-500 transition-all"
+                                        style={{ width: `${grp.pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  {isCollapsed ? (
+                                    <ChevronDown className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                                  ) : (
+                                    <ChevronUp className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                                  )}
+                                </div>
+                              </button>
+
+                              {!isCollapsed && (
+                                <table className="w-full table-fixed text-xs">
+                                  <colgroup>
+                                    <col className="w-[24px]" />
+                                    <col />
+                                    <col className="w-[54px] sm:w-[68px]" />
+                                    <col className="w-[54px] sm:w-[68px]" />
+                                    <col className="w-[52px] sm:w-[64px]" />
+                                    <col className="w-[46px] sm:w-[58px]" />
+                                    <col className="w-[26px]" />
+                                  </colgroup>
+                                  <thead>
+                                    <tr className="bg-gray-50/70 border-b border-gray-100 text-[10px] text-gray-500 font-semibold">
+                                      <th className="pl-2.5 py-1.5 text-left">#</th>
+                                      <th className="px-1 py-1.5 text-left">Product</th>
+                                      <th className="px-0.5 py-1.5 text-center">Start</th>
+                                      <th className="px-0.5 py-1.5 text-center">End</th>
+                                      <th className="px-0.5 py-1.5 text-center">Qty</th>
+                                      <th className="px-0.5 py-1.5 text-right">Wt(T)</th>
+                                      <th className="pr-2 py-1.5 text-center" />
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-100">
+                                    {grp.items.map((p, idx) => {
+                                      const hasUnl = (p.unloadedQty ?? 0) > 0
+                                      const netQty = hasUnl ? (p.netQty ?? 0) : Number(p.quantity) || 0
+                                      const wtT = ((hasUnl ? netQty * (Number(p.unitWeight) || 0) : p.total_weight) / 1000).toFixed(2)
+                                      return (
+                                        <tr key={p.id} className="align-top">
+                                          <td className="pl-2.5 py-2 text-[11px] text-gray-500 tabular-nums">
+                                            {idx + 1}.
+                                          </td>
+                                          <td className="px-1 py-2 min-w-0">
+                                            <p className="text-[11px] font-bold text-gray-900 break-words leading-snug">
+                                              {p.productName || p.productCode}
+                                            </p>
+                                            {p.delayReason && (
+                                              <p className="text-[9px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 inline-flex items-center gap-1">
+                                                <Clock className="h-2.5 w-2.5 text-amber-600 flex-shrink-0" />
+                                                <span>Delay: {p.delayReason}</span>
+                                              </p>
+                                            )}
+                                            {hasUnl && (
+                                              <p className="text-[9px] text-orange-800 bg-orange-50 border border-orange-100 rounded px-1.5 py-0.5 mt-1 font-semibold">
+                                                Loaded: {p.quantity} · Unloaded: -{p.unloadedQty} · Net: {netQty}
+                                              </p>
+                                            )}
+                                          </td>
+                                          <td className="px-0.5 py-2 text-center text-[10px] text-gray-700 whitespace-nowrap tabular-nums">
+                                            {p.startedAt ? fmtTime(p.startedAt) : "—"}
+                                          </td>
+                                          <td className="px-0.5 py-2 text-center text-[10px] text-gray-700 whitespace-nowrap tabular-nums">
+                                            {p.completedAt ? fmtTime(p.completedAt) : "—"}
+                                          </td>
+                                          <td className="px-0.5 py-2 text-center">
+                                            <span className="text-[11px] font-extrabold text-gray-900 tabular-nums">
+                                              {hasUnl ? netQty : p.quantity}
+                                            </span>
+                                            <span className="text-[9px] text-gray-400 uppercase ml-0.5">
+                                              {p.unit}
+                                            </span>
+                                          </td>
+                                          <td className="px-0.5 py-2 text-right font-mono text-[11px] font-semibold text-gray-800 tabular-nums">
+                                            {wtT}
+                                          </td>
+                                          <td className="pr-2 py-2 text-center align-middle">
+                                            {renderStatusIcon(p)}
+                                          </td>
+                                        </tr>
+                                      )
+                                    })}
+                                  </tbody>
+                                </table>
+                              )}
+                            </div>
+                          )
+                        })}
+
+                        {/* Bottom Total Summary Strip */}
+                        <div className="bg-purple-50/70 border border-purple-200 rounded-xl px-3.5 py-2.5 grid grid-cols-4 items-center gap-2 text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <Package className="h-4 w-4 text-purple-700 flex-shrink-0" />
+                            <div>
+                              <p className="font-extrabold text-purple-900 leading-tight">Total</p>
+                              <p className="text-[10px] text-purple-700">(All DOs)</p>
+                            </div>
+                          </div>
+                          <div className="text-center font-extrabold text-gray-900">
+                            {doGroups.length} DO{doGroups.length !== 1 ? "s" : ""}
+                          </div>
+                          <div className="text-center font-extrabold text-gray-900">
+                            {displayTask.products.length} Products
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[10px] text-gray-500 font-medium">
+                              {hasCompletedUnloads ? "Net Wt" : "Loaded Wt"}
+                            </p>
+                            <p className="font-black text-purple-900 tabular-nums">
+                              {(hasCompletedUnloads ? netTableWeightT : displayTask.totalWeightTonnes).toFixed(2)} T
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
                   <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                     <div className="px-4 py-2.5 flex items-center justify-between border-b border-gray-100">
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
@@ -1114,6 +1352,8 @@ function SimpleTaskDetailInner() {
                         </tr>
                       </tfoot>
                     </table>
+                  </div>
+                    )}
                   </div>
                   )
                 })() : (

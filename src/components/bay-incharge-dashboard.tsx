@@ -2,13 +2,13 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import Link from "next/link"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
   Warehouse,
   Clock,
   AlertTriangle,
   CheckCircle2,
   XCircle,
-  Pencil,
   MessageSquarePlus,
   RefreshCw,
   Calendar,
@@ -170,6 +170,14 @@ function formatClockHm(mins: number): string {
   return `${String(h).padStart(2, "0")}h ${String(rem).padStart(2, "0")}m`
 }
 
+function formatShortPersonName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean)
+  if (parts.length <= 1) return parts[0] ?? ""
+  const first = parts[0]
+  const lastInitial = parts[parts.length - 1].charAt(0).toUpperCase()
+  return `${first} ${lastInitial}.`
+}
+
 function formatDateLabel(dateStr: string, todayStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number)
   const dt = new Date(y, (m || 1) - 1, d || 1)
@@ -178,15 +186,85 @@ function formatDateLabel(dateStr: string, todayStr: string): string {
 }
 
 export default function BayInchargeDashboard() {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
   const todayStr = useMemo(() => getCurrentOperationalDate(), [])
-  const [date, setDate] = useState<string>(() => getCurrentOperationalDate())
+
+  const parseTab = (raw: string | null): ActiveTab =>
+    raw === "bays" || raw === "approvals" || raw === "more" ? raw : "dashboard"
+  const parseSubTab = (raw: string | null): ApprovalSubTab =>
+    raw === "inactivity" ? "inactivity" : "delays"
+  const parseBayFilter = (raw: string | null): "all" | "active" | "inactive" | "idle" =>
+    raw === "active" || raw === "inactive" || raw === "idle" ? raw : "all"
+
+  const [date, setDate] = useState<string>(() => searchParams.get("date") || getCurrentOperationalDate())
   const dateInputRef = useRef<HTMLInputElement | null>(null)
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard")
-  const [approvalSubTab, setApprovalSubTab] = useState<ApprovalSubTab>("delays")
-  const [baySearchOpen, setBaySearchOpen] = useState<boolean>(false)
-  const [baySearchQuery, setBaySearchQuery] = useState<string>("")
-  const [bayFilterMode, setBayFilterMode] = useState<"all" | "active" | "inactive" | "idle">("all")
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => parseTab(searchParams.get("tab")))
+  const [approvalSubTab, setApprovalSubTab] = useState<ApprovalSubTab>(() => parseSubTab(searchParams.get("subTab")))
+  const [baySearchOpen, setBaySearchOpen] = useState<boolean>(() => Boolean(searchParams.get("q")))
+  const [baySearchQuery, setBaySearchQuery] = useState<string>(() => searchParams.get("q") || "")
+  const [bayFilterMode, setBayFilterMode] = useState<"all" | "active" | "inactive" | "idle">(
+    () => parseBayFilter(searchParams.get("bayFilter")),
+  )
+  const [idleBayParam, setIdleBayParam] = useState<string | null>(() => searchParams.get("idleBay"))
+
+  // Sync local state when browser Back/Forward changes URL searchParams
+  useEffect(() => {
+    const nextDate = searchParams.get("date") || todayStr
+    const nextTab = parseTab(searchParams.get("tab"))
+    const nextSub = parseSubTab(searchParams.get("subTab"))
+    const nextBayFilter = parseBayFilter(searchParams.get("bayFilter"))
+    const nextQ = searchParams.get("q") || ""
+    const nextIdleBay = searchParams.get("idleBay")
+
+    setDate(nextDate)
+    setActiveTab(nextTab)
+    setApprovalSubTab(nextSub)
+    setBayFilterMode(nextBayFilter)
+    setBaySearchQuery(nextQ)
+    if (nextQ) setBaySearchOpen(true)
+    setIdleBayParam(nextIdleBay)
+  }, [searchParams, todayStr])
+
+  const updateUrlParams = useCallback(
+    (
+      updates: {
+        date?: string
+        tab?: ActiveTab
+        subTab?: ApprovalSubTab
+        bayFilter?: "all" | "active" | "inactive" | "idle"
+        q?: string
+        idleBay?: string | null
+      },
+      mode: "push" | "replace" = "push",
+    ) => {
+      const nextDate = updates.date !== undefined ? updates.date : date
+      const nextTab = updates.tab !== undefined ? updates.tab : activeTab
+      const nextSub = updates.subTab !== undefined ? updates.subTab : approvalSubTab
+      const nextBayFilter = updates.bayFilter !== undefined ? updates.bayFilter : bayFilterMode
+      const nextQ = updates.q !== undefined ? updates.q : baySearchQuery
+      const nextIdleBay = updates.idleBay !== undefined ? updates.idleBay : idleBayParam
+
+      const params = new URLSearchParams()
+      if (nextDate) params.set("date", nextDate)
+      if (nextTab !== "dashboard") params.set("tab", nextTab)
+      if (nextTab === "approvals" && nextSub !== "delays") params.set("subTab", nextSub)
+      if (nextTab === "bays" && nextBayFilter !== "all") params.set("bayFilter", nextBayFilter)
+      if (nextTab === "bays" && nextQ.trim()) params.set("q", nextQ.trim())
+      if (nextIdleBay) params.set("idleBay", nextIdleBay)
+
+      const qs = params.toString()
+      const href = qs ? `${pathname}?${qs}` : pathname
+      if (mode === "replace") {
+        router.replace(href, { scroll: false })
+      } else {
+        router.push(href, { scroll: false })
+      }
+    },
+    [activeTab, approvalSubTab, bayFilterMode, baySearchQuery, date, idleBayParam, pathname, router],
+  )
 
   const [overview, setOverview] = useState<OverviewMetrics>({
     dosCreated: 0,
@@ -208,10 +286,13 @@ export default function BayInchargeDashboard() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState<boolean>(false)
 
-  // Screen 4: Dedicated Bay Inactivity View
-  const [inactivityBay, setInactivityBay] = useState<BayStatusItem | null>(null)
+  // Screen 4: Dedicated Bay Inactivity View (synced with ?idleBay=)
   const [idleReason, setIdleReason] = useState<string>("")
   const [idleRemarks, setIdleRemarks] = useState<string>("")
+  const inactivityBay = useMemo(
+    () => (idleBayParam ? bays.find((b) => b.bayNumber === idleBayParam) ?? null : null),
+    [bays, idleBayParam],
+  )
 
   // Modal: Delay Reason Review (Disapprove / Edit)
   const [reviewModalItem, setReviewModalItem] = useState<DelayReviewItem | null>(null)
@@ -380,9 +461,15 @@ export default function BayInchargeDashboard() {
   }
 
   const openInactivityScreen = (bay: BayStatusItem) => {
-    setInactivityBay(bay)
     setIdleReason(bay.latestIdleLog?.detail || "")
     setIdleRemarks(bay.latestIdleLog?.note || "")
+    setIdleBayParam(bay.bayNumber)
+    updateUrlParams({ idleBay: bay.bayNumber }, "push")
+  }
+
+  const closeInactivityScreen = () => {
+    setIdleBayParam(null)
+    updateUrlParams({ idleBay: null }, "push")
   }
 
   const handleSubmitInactivity = async () => {
@@ -406,9 +493,10 @@ export default function BayInchargeDashboard() {
         setErrorMsg(j.error || "Failed to save inactivity reason")
         return
       }
-      setInactivityBay(null)
+      setIdleBayParam(null)
       setIdleReason("")
       setIdleRemarks("")
+      updateUrlParams({ idleBay: null }, "replace")
       await fetchActivity()
     } finally {
       setSaving(false)
@@ -470,7 +558,7 @@ export default function BayInchargeDashboard() {
           <div className="bg-gradient-to-r from-purple-700 to-violet-600 text-white px-4 py-3.5 flex items-center gap-3 shadow-sm">
             <button
               type="button"
-              onClick={() => setInactivityBay(null)}
+              onClick={closeInactivityScreen}
               className="p-1 -ml-1 rounded-lg hover:bg-white/15"
               aria-label="Back"
             >
@@ -551,7 +639,7 @@ export default function BayInchargeDashboard() {
             <div className="grid grid-cols-2 gap-3 pt-2 pb-4">
               <button
                 type="button"
-                onClick={() => setInactivityBay(null)}
+                onClick={closeInactivityScreen}
                 className="py-3 rounded-xl border border-purple-300 bg-white text-purple-700 font-bold text-sm hover:bg-purple-50"
               >
                 Cancel
@@ -603,8 +691,11 @@ export default function BayInchargeDashboard() {
               <button
                 type="button"
                 onClick={() => {
+                  const nextSub: ApprovalSubTab =
+                    needsIdleCount > 0 && pendingDelays.length === 0 ? "inactivity" : "delays"
                   setActiveTab("approvals")
-                  setApprovalSubTab(needsIdleCount > 0 && pendingDelays.length === 0 ? "inactivity" : "delays")
+                  setApprovalSubTab(nextSub)
+                  updateUrlParams({ tab: "approvals", subTab: nextSub }, "push")
                 }}
                 className="relative p-1.5 rounded-full hover:bg-white/15 text-white"
                 aria-label="Alerts"
@@ -630,7 +721,10 @@ export default function BayInchargeDashboard() {
           <div className="bg-white border-b border-gray-200 px-2 sm:px-4 py-1.5 grid grid-cols-4 gap-1.5">
             <button
               type="button"
-              onClick={() => setActiveTab("dashboard")}
+              onClick={() => {
+                setActiveTab("dashboard")
+                updateUrlParams({ tab: "dashboard" }, "push")
+              }}
               className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
                 activeTab === "dashboard"
                   ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -643,7 +737,10 @@ export default function BayInchargeDashboard() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("bays")}
+              onClick={() => {
+                setActiveTab("bays")
+                updateUrlParams({ tab: "bays" }, "push")
+              }}
               className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
                 activeTab === "bays"
                   ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -656,7 +753,10 @@ export default function BayInchargeDashboard() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("approvals")}
+              onClick={() => {
+                setActiveTab("approvals")
+                updateUrlParams({ tab: "approvals" }, "push")
+              }}
               className={`relative py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
                 activeTab === "approvals"
                   ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -674,7 +774,10 @@ export default function BayInchargeDashboard() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("more")}
+              onClick={() => {
+                setActiveTab("more")
+                updateUrlParams({ tab: "more" }, "push")
+              }}
               className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
                 activeTab === "more"
                   ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -714,7 +817,11 @@ export default function BayInchargeDashboard() {
                     ref={dateInputRef}
                     type="date"
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setDate(next)
+                      updateUrlParams({ date: next }, "push")
+                    }}
                     className="sr-only"
                   />
                 </button>
@@ -850,8 +957,12 @@ export default function BayInchargeDashboard() {
                   <button
                     type="button"
                     onClick={() => {
-                      setBaySearchOpen((p) => !p)
-                      if (baySearchOpen) setBaySearchQuery("")
+                      const nextOpen = !baySearchOpen
+                      setBaySearchOpen(nextOpen)
+                      if (!nextOpen) {
+                        setBaySearchQuery("")
+                        updateUrlParams({ q: "" }, "replace")
+                      }
                     }}
                     className={`p-1.5 rounded-lg border ${
                       baySearchOpen
@@ -866,7 +977,11 @@ export default function BayInchargeDashboard() {
                     <Filter className="h-3 w-3 text-gray-500" />
                     <select
                       value={bayFilterMode}
-                      onChange={(e) => setBayFilterMode(e.target.value as "all" | "active" | "inactive" | "idle")}
+                      onChange={(e) => {
+                        const next = e.target.value as "all" | "active" | "inactive" | "idle"
+                        setBayFilterMode(next)
+                        updateUrlParams({ bayFilter: next }, "replace")
+                      }}
                       className="bg-transparent outline-none text-xs font-bold text-gray-800"
                     >
                       <option value="all">All Bays</option>
@@ -885,7 +1000,11 @@ export default function BayInchargeDashboard() {
                     type="text"
                     autoFocus
                     value={baySearchQuery}
-                    onChange={(e) => setBaySearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setBaySearchQuery(next)
+                      updateUrlParams({ q: next }, "replace")
+                    }}
                     placeholder="Search bay, vehicle no, supervisor, or product..."
                     className="w-full text-xs outline-none bg-transparent text-gray-800"
                   />
@@ -941,11 +1060,11 @@ export default function BayInchargeDashboard() {
 
                   const loadersText =
                     active?.loaderNames && active.loaderNames.length > 0
-                      ? active.loaderNames.join(", ")
+                      ? active.loaderNames.map(formatShortPersonName).join(", ")
                       : "—"
                   const boptText =
                     active?.boptNames && active.boptNames.length > 0
-                      ? active.boptNames.join(", ")
+                      ? active.boptNames.map(formatShortPersonName).join(", ")
                       : "—"
                   const delayMin = active?.delayMin ?? 0
                   const etcMin = active?.totalEtcMin ?? 0
@@ -956,27 +1075,42 @@ export default function BayInchargeDashboard() {
                       key={bay.bayNumber}
                       type="button"
                       onClick={() => setSelectedBayDetail(bay)}
-                      className={`w-full text-left border ${cardBgBorder} rounded-2xl p-3 shadow-sm hover:shadow transition-all flex items-stretch gap-3`}
+                      className={`w-full text-left border ${cardBgBorder} rounded-2xl p-3.5 shadow-sm hover:shadow transition-all flex items-stretch gap-3`}
                     >
-                      {/* Left Column: Bay No + Status + Idle badge */}
-                      <div className="w-[74px] flex-shrink-0 flex flex-col items-start justify-center gap-1 pr-2 border-r border-gray-200/70">
+                      {/* Left Column: Bay No + Status + Loaded T / Delay or Idle */}
+                      <div className="w-[88px] flex-shrink-0 flex flex-col items-start justify-center gap-1.5 pr-2.5 border-r border-gray-200/70">
                         <span className="text-sm font-black text-gray-900 leading-none">
                           BAY {bay.bayNumber.padStart(2, "0")}
                         </span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pillClass}`}>
                           {pillLabel}
                         </span>
-                        {!active && bay.idleMinutes > 10 && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
-                            <Clock className="h-2.5 w-2.5" />
-                            Idle {bay.idleMinutes}m
-                          </span>
+                        {active ? (
+                          <div className="space-y-1 pt-0.5 w-full">
+                            <p className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-800">
+                              <Weight className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              <span>{(active.loadedT ?? 0).toFixed(2)} T</span>
+                            </p>
+                            {delayMin > 0 && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-rose-700 text-[10px] font-extrabold">
+                                <Clock className="h-2.5 w-2.5 flex-shrink-0" />
+                                Delay {delayMin}m
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          bay.idleMinutes > 10 && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              <Clock className="h-2.5 w-2.5" />
+                              Idle {bay.idleMinutes}m
+                            </span>
+                          )
                         )}
                       </div>
 
                       {/* Right Content */}
                       {active ? (
-                        <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="min-w-0 flex-1 space-y-2">
                           {/* Row 1: Truck No + Completion % + Bar + Chevron */}
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -1018,7 +1152,7 @@ export default function BayInchargeDashboard() {
                                     : "bg-emerald-100 text-emerald-800"
                               }`}
                             >
-                              Current:
+                              Current
                             </span>
                             <span className="font-bold text-gray-800 truncate">
                               {active.currentProduct?.name || active.doNumbers.join(", ") || "Pending start"}{" "}
@@ -1026,42 +1160,34 @@ export default function BayInchargeDashboard() {
                             </span>
                           </div>
 
-                          {/* Row 3: Supervisor, Loaders, BOPT */}
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-600">
+                          {/* Row 3: Supervisor & BOPT */}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-600">
                             <span className="inline-flex items-center gap-1 truncate">
                               <User className="h-3 w-3 text-gray-400 flex-shrink-0" />
                               Sup: <strong className="text-gray-800">{active.supervisorName}</strong>
-                            </span>
-                            <span className="inline-flex items-center gap-1 truncate">
-                              <Users className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                              Ldr: <strong className="text-gray-800">{loadersText}</strong>
                             </span>
                             <span className="inline-flex items-center gap-1 truncate">
                               BOPT: <strong className="text-gray-800">{boptText}</strong>
                             </span>
                           </div>
 
-                          {/* Row 4: Loaded T, ETC, Elapsed, Delay */}
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-gray-600 pt-0.5">
-                            <span className="inline-flex items-center gap-1">
-                              <Weight className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                              Loaded: <strong className="text-gray-900">{(active.loadedT ?? 0).toFixed(2)} T</strong>
+                          {/* Row 4: Loaders + Time */}
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-gray-600 pt-0.5 border-t border-gray-200/50">
+                            <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                              <Users className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                              Ldr: <strong className="text-gray-800 truncate">{loadersText}</strong>
                             </span>
-                            {etcMin > 0 && (
-                              <span>
-                                ETC: <strong className="text-gray-900">{etcMin}m</strong>
+                            <div className="flex items-center gap-2.5 flex-shrink-0">
+                              {etcMin > 0 && (
+                                <span>
+                                  ETC: <strong className="text-gray-900">{etcMin}m</strong>
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                                <strong className="text-gray-900">{formatClockHm(elapsedMin)}</strong>
                               </span>
-                            )}
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="h-3 w-3 text-gray-400 flex-shrink-0" />
-                              Elapsed: <strong className="text-gray-900">{formatClockHm(elapsedMin)}</strong>
-                            </span>
-                            {delayMin > 0 && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-rose-700 text-[10px] font-extrabold">
-                                <Clock className="h-2.5 w-2.5" />
-                                Delay: {delayMin}m
-                              </span>
-                            )}
+                            </div>
                           </div>
                         </div>
                       ) : (
@@ -1091,7 +1217,10 @@ export default function BayInchargeDashboard() {
               <div className="bg-white border border-gray-200 rounded-full p-1 grid grid-cols-2 gap-1 shadow-sm">
                 <button
                   type="button"
-                  onClick={() => setApprovalSubTab("delays")}
+                  onClick={() => {
+                    setApprovalSubTab("delays")
+                    updateUrlParams({ subTab: "delays" }, "push")
+                  }}
                   className={`py-2 px-3 rounded-full text-xs font-bold transition-colors ${
                     approvalSubTab === "delays"
                       ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -1102,7 +1231,10 @@ export default function BayInchargeDashboard() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setApprovalSubTab("inactivity")}
+                  onClick={() => {
+                    setApprovalSubTab("inactivity")
+                    updateUrlParams({ subTab: "inactivity" }, "push")
+                  }}
                   className={`py-2 px-3 rounded-full text-xs font-bold transition-colors ${
                     approvalSubTab === "inactivity"
                       ? "bg-gradient-to-r from-purple-700 to-violet-600 text-white shadow-sm"
@@ -1122,6 +1254,8 @@ export default function BayInchargeDashboard() {
                   <div className="space-y-2.5">
                     {delayItems.map((item) => {
                       const isReviewed = item.reviewStatus !== "pending"
+                      const rawDelayMin = item.excessMin > 0 ? item.excessMin : item.actualMin
+                      const displayDelayMin = Math.max(1, Math.ceil(rawDelayMin))
                       return (
                         <div
                           key={item.productLogId}
@@ -1130,34 +1264,21 @@ export default function BayInchargeDashboard() {
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600">
                               <Clock className="h-3.5 w-3.5" />
-                              <span>Delay Reason</span>
-                              {isReviewed && (
-                                <span
-                                  className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                                    item.reviewStatus === "approved"
-                                      ? "bg-emerald-100 text-emerald-700"
-                                      : item.reviewStatus === "disapproved"
-                                        ? "bg-rose-100 text-rose-700"
-                                        : "bg-blue-100 text-blue-700"
-                                  }`}
-                                >
-                                  {item.reviewStatus}
-                                </span>
-                              )}
+                              <span>Delay by {displayDelayMin} min</span>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-gray-500">
-                                {item.excessMin > 0 ? `${Math.round(item.excessMin)} min` : `${Math.round(item.actualMin)} min`}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => openReviewModal(item, "edited")}
-                                className="p-1 rounded-lg hover:bg-purple-50 text-purple-700"
-                                title="Edit Delay Reason"
+                            {isReviewed && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                  item.reviewStatus === "approved"
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : item.reviewStatus === "disapproved"
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-blue-100 text-blue-700"
+                                }`}
                               >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
+                                {item.reviewStatus}
+                              </span>
+                            )}
                           </div>
 
                           <div className="space-y-0.5 text-xs">
@@ -1577,10 +1698,13 @@ export default function BayInchargeDashboard() {
                 </div>
               ) : (
                 <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
-                  {selectedBayDetail.tasks.map((t) => (
+                  {selectedBayDetail.tasks.map((t) => {
+                    const returnParams = new URLSearchParams(searchParams.toString())
+                    returnParams.set("from", pathname)
+                    return (
                     <Link
                       key={t.taskId}
-                      href={`/simple-task-detail/${t.taskId}`}
+                      href={`/simple-task-detail/${t.taskId}?${returnParams.toString()}`}
                       className="p-3 flex items-center justify-between gap-2 hover:bg-gray-50 text-xs"
                     >
                       <div className="min-w-0">
@@ -1596,7 +1720,8 @@ export default function BayInchargeDashboard() {
                         {t.status}
                       </span>
                     </Link>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
